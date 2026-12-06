@@ -644,6 +644,12 @@ final class FanControlService: ObservableObject {
         let generation = beginRequest()
         send { proxy, reply in proxy.status(withReply: reply) } completion: { response in
             guard self.finishRequest(generation, response: response) else { return }
+            // Any decoded reply proves that the installed helper speaks this
+            // protocol, even when the hardware itself is unsupported.
+            if response != nil {
+                UserDefaults.standard.set(Self.helperVersion,
+                                          forKey: DefaultsKey.fanControlHelperVersion)
+            }
             if !AppFeature.fanControl.isAvailable || self.checkingUnregister {
                 if self.hadActiveControl { self.restoreThenUnregister() }
                 else { self.checkUnregisterStatus(response) }
@@ -651,10 +657,6 @@ final class FanControlService: ObservableObject {
             }
             guard let response else { return }
             self.applyStatus(response)
-            // Any decoded reply proves that the installed helper speaks this
-            // protocol, even when the hardware itself is unsupported.
-            UserDefaults.standard.set(Self.helperVersion,
-                                      forKey: DefaultsKey.fanControlHelperVersion)
         }
     }
 
