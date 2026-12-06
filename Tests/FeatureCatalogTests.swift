@@ -386,14 +386,14 @@ enum FeatureCatalogTests {
 
         // MARK: Features hub catalog
 
-        suite.expect(AppFeature.allCases.count == 80, "feature catalog has 80 features")
+        suite.expect(AppFeature.allCases.count == 81, "feature catalog has 81 features")
         suite.expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         suite.expect(AppFeature.allCases.map(\.rawValue) == [
             "switcher", "dockPreview", "dockClick", "windowMaximizer", "windowLayout", "autoQuit", "spacesOrder",
             "scrollInverter", "scrollHorizontal", "scrollZoom", "focusFollowsMouse", "smoothScroll", "linearScroll", "scrollSpeed", "mouseAcceleration", "mouseNavigation", "mouseButtonShortcuts", "middleClick",
             "mouseClickDebounce", "keyboardDebounce", "textSnippets", "superKey", "quitWindowProtection",
-            "clipboardHistory", "pastePlain", "finderCutPaste", "finderRename", "shelf", "urlCleaner",
+            "clipboardHistory", "pastePlain", "finderCutPaste", "finderRename", "finderNewFile", "shelf", "urlCleaner",
             "diskImageInstaller",
             "mixer", "soundOutputSwitcher", "audioPriority", "micMute", "musicBlock",
             "keepAwake", "brightness", "extraBrightness", "bluetoothSleep",
@@ -1234,6 +1234,12 @@ enum FeatureCatalogTests {
         suite.expect(decodedIdle?.availableTemperatureSources == [.hottestCPU, .hottestGPU]
                         && decodedIdle?.temperatures == [.init(source: .hottestCPU, celsius: 45)],
                      "a sleeping GPU remains selectable after an IPC round trip without a temperature to display")
+        let rampPoints = FanControlConfiguration.defaultCurve.points
+        suite.expect(rampPoints.count == FanControlPolicy.maximumCurvePointCount
+                && (rampPoints[0].temperature...rampPoints[1].temperature).allSatisfy {
+                    FanControlPolicy.addingCurvePoint(to: rampPoints, at: $0) == nil
+                },
+               "clicking the curve never adds a point to the two-point sensor ramp")
         let m3FanTemperatures = FanControlPolicy.aggregatedTemperatures(
             cpuReadings: [("Te05", 44), ("Tf4E", 53), ("Tf4F", 76)],
             gpuReadings: [48],
@@ -2442,6 +2448,7 @@ enum FeatureCatalogTests {
                "single-feature pages follow their feature")
         suite.expect(pageVisible(.cutPaste, available: [.finderRename])
                 && pageVisible(.cutPaste, available: [.finderCutPaste])
+                 && pageVisible(.cutPaste, available: [.finderNewFile])
                 && !pageVisible(.cutPaste, available: []),
                "either Finder shortcut keeps their shared page visible")
         suite.expect(!pageVisible(.cleaner,
@@ -2463,10 +2470,12 @@ enum FeatureCatalogTests {
         suite.expect(Set(AppFeature.allCases.compactMap(\.settingsDestination.sectionAnchor))
                 == Set(SettingsSectionAnchor.allCases).subtracting([
                     .panelConfiguration, .keyboardBrightnessShortcuts, .monitorAlerts, .screenshotScrolling,
+                    .screenQR,
                 ])
                 && SettingsSectionAnchor.panelConfiguration.page == .general
                 && SettingsSectionAnchor.keyboardBrightnessShortcuts.page == .shortcuts
                 && SettingsSectionAnchor.screenshotScrolling.page == .screenshot
+                && SettingsSectionAnchor.screenQR.page == .screenshot
                 && SettingsSectionAnchor.monitorAlerts.page == .monitor,
                "feature anchors and standalone Settings anchors reach their pages")
         suite.expect(AppFeature.dockPreview.settingsDestination
@@ -2866,7 +2875,10 @@ enum FeatureCatalogTests {
             (displayIndex: 1, serviceOrdinal: 2, score: 4),
         ])
         suite.expect(assignment == [0: 2, 1: 1],
-               "greedy assignment gives each display its best free service")
+               "each display gets its strongest unambiguous service")
+        suite.expect(BrightnessSupport.assignServices(scores: [(0, 1, 11), (0, 2, 3), (1, 2, 1)])
+                == [0: 1],
+               "a spare service with stronger evidence for the first display cannot go to the second")
         suite.expect(BrightnessSupport.assignServices(scores: [(displayIndex: 0, serviceOrdinal: 1, score: 0)])
                 .isEmpty,
                "zero-score pairs never pair up")
@@ -2894,6 +2906,18 @@ enum FeatureCatalogTests {
                 && BrightnessSupport.ddcProbeWriteCycles(classifyingChannel: false)
                 == BrightnessSupport.writeCycles,
                "answering channels retain their field-proven read and write retries")
+        let hardware: [UInt32: String] = [1: "7:8:10", 2: "7:8:11", 3: "7:9:0",
+                                          4: "7:9:12", 5: "7:9:12"]
+        suite.expect(BrightnessSupport.renameableDisplays(hardware) == [1: "7:8:10", 2: "7:8:11"],
+                     "monitor aliases distinguish serials and skip missing or duplicated identities")
+        let online: [UInt32: String] = [1: "7:8:10", 2: "7:8:11"]
+        suite.expect(BrightnessSupport.renameableDisplays(online, offline: [3: "7:8:12"])
+                     == [1: "7:8:10", 2: "7:8:11", 3: "7:8:12"],
+                     "a switched-off monitor keeps its label beside the connected monitors")
+        suite.expect(BrightnessSupport.renameableDisplays(online, offline: [3: "7:8:11", 4: "7:9:0"])
+                     == [1: "7:8:10"],
+                     "an offline row cannot share an alias with a live monitor or claim a missing serial")
+
         let ddcPath = BrightnessSupport.ddcPathKey(
             displayFingerprint: "1507:9218:245",
             ioDisplayLocation: "IOService:/port/1")
