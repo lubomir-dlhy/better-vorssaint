@@ -92,6 +92,7 @@ def rebrand_plist(text):
 def main():
     changed = []
     targets = [(p, rebrand_swift) for p in sorted((ROOT / "Sources/Vorssaint").rglob("*.swift"))]
+    targets += [(p, rebrand_swift) for p in sorted((ROOT / "Sources/FinderNewFileExtension").rglob("*.swift"))]
     targets += [(p, rebrand_strings_file) for p in sorted((ROOT / "Resources").glob("*.lproj/*.strings"))]
     targets += [(p, rebrand_strings_file)
                 for p in sorted((ROOT / "Resources/FinderNewFileExtension").glob("*.lproj/*.strings"))]
