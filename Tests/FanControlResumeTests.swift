@@ -415,19 +415,23 @@ enum FanControlResumeContract {
         suite.expect(service.applied.isEmpty && service.events == ["wake refresh"]
                         && service.proxy.statusReads == 0 && service.proxy.ownedRestores == 0,
                      "a retained closed-lid session refreshes its SMC connection instead of resuming")
-        reset(recovery: true)
+        reset(recovery: false)
         service.resumeDidFail(.failure(.controlFailed, retryableApply: true))
+        let closedLidRetryPending = !service.scheduledResumes.isEmpty
+        defaults.set(true, forKey: DefaultsKey.fanControlRecoveryNeeded)
         KeepAwakeManager.shared.isActive = true
         KeepAwakeManager.shared.clamshellActive = true
         service.workspaceWillSleep()
-        suite.expect(service.scheduledResumes.isEmpty && service.proxy.statusReads == 0
+        suite.expect(closedLidRetryPending && service.scheduledResumes.isEmpty && service.proxy.statusReads == 0
                         && service.proxy.restores == 0 && service.proxy.ownedRestores == 0,
                      "a retained closed-lid sleep cancels a pending retry without restoring the session")
-        reset(recovery: true)
+        reset(recovery: false)
         service.statusResponse = .success(.empty)
         service.resumeDidFail(.failure(.controlFailed, retryableApply: true))
+        let ordinaryRetryPending = !service.scheduledResumes.isEmpty
+        defaults.set(true, forKey: DefaultsKey.fanControlRecoveryNeeded)
         service.workspaceWillSleep()
-        suite.expect(service.scheduledResumes.isEmpty && service.proxy.statusReads == 1,
+        suite.expect(ordinaryRetryPending && service.scheduledResumes.isEmpty && service.proxy.statusReads == 1,
                      "an ordinary sleep cancels a pending retry and still returns the fans to the system")
 
         let retryableRefusal = FanControlResponse.failure(.controlFailed, retryableApply: true)
@@ -823,16 +827,10 @@ enum FanControlResumeContract {
             checkLostDisableRead(suite, lost: lost)
         }
         for legacy in [false, true] {
-            reset(stored: nil)
-            checkSwapWithOwner(suite, legacy: legacy)
-        }
-        for event in [SwapInterleaving.takeover, .panelCloses, .connectionLost, .approvalLost] {
-            reset(stored: nil)
-            checkSwapInterleaving(suite, event: event)
-        }
-        for outcome in [SwapOutcome.success, .unregisterFailed, .registerFailed, .panelClosed, .featureDisabled, .reenabled] {
-            reset(stored: nil)
-            checkIdleSwap(suite, outcome: outcome)
+            for otherOwner in [false, true] {
+                reset(stored: nil)
+                checkNoRegistrationSwap(suite, legacy: legacy, otherOwner: otherOwner)
+            }
         }
         for panelOpen in [false, true] {
             reset(resume: panelOpen, stored: nil)
@@ -1169,7 +1167,9 @@ enum FanControlResumeContract {
         suite.expect(pressed && service.proxy.writes == previousWrites + [manual] && service.interruptedStop == nil
                         && defaults.string(forKey: DefaultsKey.fanControlResumeConfiguration) == nil,
                      "an explicit manual Apply starts a fresh session without granting consent before a verified release")
-        expectFeedback(status: "\(strings.manualControl) · 65%", message: nil,
+        let manualTarget = manuallyControlled.fans.first(where: \.isManuallyControlled)
+            .map { String(format: strings.targetRPMFormat, Int($0.targetRPM.rounded())) } ?? "65%"
+        expectFeedback(status: "\(strings.manualControl) · \(manualTarget)", message: nil,
                        "the card shows the newly accepted manual speed")
         guard panelOpen else { return }
 
@@ -1195,7 +1195,7 @@ enum FanControlResumeContract {
         service.requestStatus()
         expectFeedback(status: strings.systemControl, message: strings.controlStopped,
                        "a different global stop shows a neutral message after dismissal")
-        controller.hardware?.temperatures = [.init(source: .hottestSoC, celsius: 60)]
+        controller.hardware?.temperatures = [.init(source: .cpuProximity, celsius: 60)]
         let otherCurve = controller.applyConfiguration(session: otherClient, configuration: curve, duration: nil)
         controller.hardware?.temperatures = []
         for _ in 0..<FanControlPolicy.temperatureFailureLimit { controller.watchdogTick() }
@@ -1237,7 +1237,7 @@ enum FanControlResumeContract {
         controller.activeConfiguration = nil
         controller.ownership.marker = false
         controller.hardware?.isManual = false
-        controller.hardware?.writeError = .unsafeControlState
+        controller.hardware?.failUpdate = true
         controller.hardware?.restoreResults = [false]
         let session = UUID()
         service.proxy.onApply = { [unowned service] configuration in
@@ -1387,150 +1387,36 @@ enum FanControlResumeContract {
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
     }
 
-    private static func checkSwapWithOwner(_ suite: TestSuite, legacy: Bool) {
+    private static func checkNoRegistrationSwap(_ suite: TestSuite, legacy: Bool, otherOwner: Bool) {
         let helper = idleHelper()
         let client = Service.shared
         let requester = UUID(), other = UUID()
         let registration = Service.appService
-        let defaults = UserDefaults.standard
-        defaults.set("previous", forKey: DefaultsKey.fanControlHelperVersion)
+        let key = DefaultsKey.fanControlHelperVersion
+        UserDefaults.standard.set("previous", forKey: key)
         connect(client, to: helper, session: requester, legacy: legacy)
         let manual = FanControlConfiguration.manual(level: 65)
-        let started = helper.applyConfiguration(session: other, configuration: manual, duration: nil)
-        var shutdowns = 0
-        registration.onUnregister = {
-            // Model unloading the daemon by delivering its termination and connection-close events.
-            helper.shutdown { _ in shutdowns += 1 }
-            helper.connectionClosed(other)
-        }
+        let started = otherOwner ? helper.applyConfiguration(session: other, configuration: manual, duration: nil) : nil
+        registration.onUnregister = { helper.connectionClosed(other) }
         client.panelDidAppear()
         deliverRegistrationCallbacks()
-        var heartbeat: FanControlResponse?
-        helper.heartbeat(session: other) { heartbeat = FanControlIPC.decode($0) }
-        let restored = helper.hardware?.restores ?? 0
-        let writes = helper.hardware?.updates ?? []
-        suite.expect(started.succeeded && helper.owner == other && heartbeat?.snapshot.configuration == manual
-                        && heartbeat?.succeeded == true && registration.unregisterAttempts == 0
-                        && shutdowns == 0 && restored == 0 && writes == [65]
-                        && defaults.string(forKey: DefaultsKey.fanControlHelperVersion) == "previous",
-                     "opening A's panel keeps B running: legacy=\(legacy), unregister=\(registration.unregisterCalls), shutdown=\(shutdowns), owns=\(helper.owner == other), writes=\(writes), restores=\(restored), stop=\(String(describing: helper.lastStopReason))")
-        helper.restore { _ in } // B chooses System before A next refreshes.
         client.refresh()
         deliverRegistrationCallbacks()
-        if legacy {
-            suite.expect(registration.unregisterAttempts == 0 && client.proxy.preparationCount == 0
-                            && !client.isWorking && !client.snapshot.isCooling
-                            && defaults.string(forKey: DefaultsKey.fanControlHelperVersion) == "previous",
-                         "an idle compatible legacy helper stays registered without claiming the bundled version")
-            client.applyConfiguration(manual)
-            suite.expect(helper.owner == requester && client.snapshot.isCooling && client.proxy.writes == [manual],
-                         "A can still use explicit Apply with the compatible legacy registration")
+        let context = "legacy=\(legacy), otherOwner=\(otherOwner)"
+        suite.expect(registration.unregisterAttempts == 0 && registration.registerAttempts == 0
+                        && client.proxy.preparationCount == 0 && helper.unregisterSession == nil
+                        && helper.hardware?.restores == 0,
+                     "a version change never unregisters or re-registers the approved helper (\(context))")
+        if let started {
+            suite.expect(started.succeeded && helper.owner == other && helper.hardware?.updates == [65],
+                         "opening A's panel keeps B's session running (\(context))")
         }
-    }
-
-    private enum SwapInterleaving { case takeover, panelCloses, connectionLost, approvalLost }
-
-    private static func checkSwapInterleaving(_ suite: TestSuite, event: SwapInterleaving) {
-        let helper = idleHelper()
-        let client = Service.shared
-        let requester = UUID(), other = UUID()
-        let registration = Service.appService
-        let key = DefaultsKey.fanControlHelperVersion
-        UserDefaults.standard.set("previous", forKey: key)
-        connect(client, to: helper, session: requester)
-        client.panelIsVisible = false
-        client.refresh()
-        deliverRegistrationCallbacks()
-        suite.expect(registration.unregisterAttempts == 0 && client.proxy.preparationCount == 0,
-                     "a refresh outside the panel cannot start a registration swap")
-        connect(client, to: helper, session: requester)
-        client.proxy.holdNextStatus = event == .takeover
-        client.proxy.holdPreparation = event != .takeover
-        client.panelDidAppear()
-        deliverRegistrationCallbacks()
-        if event == .takeover {
-            let held = client.proxy.heldStatus
-            client.proxy.heldStatus = nil
-            let accepted = helper.applyConfiguration(session: other, configuration: .manual(level: 45), duration: nil)
-            held?()
-            suite.expect(held != nil && accepted.succeeded && helper.owner == other && client.proxy.preparationCount == 1
-                            && registration.unregisterAttempts == 0 && helper.hardware?.restores == 0,
-                         "B taking over after A's idle status makes the daemon refuse the swap reservation")
-            helper.restore { _ in }
-            client.refresh()
-            deliverRegistrationCallbacks()
-            suite.expect(registration.unregisterCalls == 1 && registration.registerCalls == 1
-                            && UserDefaults.standard.string(forKey: key) == Service.helperVersion,
-                         "a later visible idle refresh can safely complete the previously contested swap")
-        } else {
-            let held = client.proxy.heldPreparation
-            client.proxy.heldPreparation = nil
-            suite.expect(held != nil && helper.unregisterSession == requester, "the idle reservation reply is in flight")
-            if event == .approvalLost {
-                client.accessState = .requiresApproval
-                held?() // The callback must recheck authorization before unregistering.
-            } else if event == .panelCloses {
-                client.panelDidDisappear()
-            } else {
-                client.connection?.invalidate()
-            }
-            let accepted = helper.applyConfiguration(session: other, configuration: .manual(level: 45), duration: nil)
-            if event != .approvalLost { held?() }
-            suite.expect(accepted.succeeded && helper.owner == other && helper.unregisterSession == nil
-                            && registration.unregisterAttempts == 0 && !client.awaitingSystemControl && !client.isWorking
-                            && UserDefaults.standard.string(forKey: key) == "previous",
-                         "a stale reservation reply after \(event) cannot remove B's helper or claim a swap")
-        }
-    }
-
-    private enum SwapOutcome { case success, unregisterFailed, registerFailed, panelClosed, featureDisabled, reenabled }
-
-    private static func checkIdleSwap(_ suite: TestSuite, outcome: SwapOutcome) {
-        let helper = idleHelper()
-        let client = Service.shared
-        let requester = UUID(), other = UUID()
-        let registration = Service.appService
-        let key = DefaultsKey.fanControlHelperVersion
-        UserDefaults.standard.set("previous", forKey: key)
-        connect(client, to: helper, session: requester)
-        registration.fails = outcome == .unregisterFailed
-        registration.registerFails = outcome == .registerFailed
-        registration.holdUnregister = true
-        var reservedWhenUnregistered = false
-        registration.onUnregister = {
-            let denied = helper.applyConfiguration(session: other, configuration: .manual(level: 45), duration: nil)
-            reservedWhenUnregistered = helper.unregisterSession == requester && denied.error == .alreadyControlled
-            helper.shutdown { _ in }
-        }
-        client.panelDidAppear()
-        if outcome == .panelClosed { client.panelDidDisappear() }
-        if outcome == .featureDisabled || outcome == .reenabled {
-            Environment.available = false
-            client.syncWithPreferences()
-            if outcome == .reenabled {
-                Environment.available = true
-                client.syncWithPreferences()
-            }
-        }
-        suite.expect(registration.heldUnregister != nil && registration.registerAttempts == 0
-                        && helper.unregisterSession == requester,
-                     "registration waits for the OS to finish unregistering the reserved daemon (\(outcome))")
-        registration.heldUnregister?()
-        registration.heldUnregister = nil
-        deliverRegistrationCallbacks()
-        let shouldRegister = outcome != .unregisterFailed && outcome != .featureDisabled
-        let registered = shouldRegister && outcome != .registerFailed
-        suite.expect(client.proxy.preparationCount == 1 && registration.unregisterAttempts == 1
-                        && registration.registerAttempts == (shouldRegister ? 1 : 0)
-                        && registration.registerCalls == (registered ? 1 : 0)
-                        && reservedWhenUnregistered == (outcome != .unregisterFailed) && helper.unregisterSession == nil
-                        && helper.hardware?.updates.isEmpty == true && !client.isWorking,
-                     "swap with \(outcome) keeps B out until unregister and releases the reservation afterwards")
-        let recorded = UserDefaults.standard.string(forKey: key)
-        suite.expect((recorded == Service.helperVersion) == registered
-                        && (outcome != .unregisterFailed || recorded == "previous")
-                        && client.accessState == (registered || outcome == .unregisterFailed ? .enabled : .notRegistered),
-                     "the recorded version and access state reflect the actual registration outcome (\(outcome))")
+        suite.expect(UserDefaults.standard.string(forKey: key) == Service.helperVersion,
+                     "any decoded status reply records the bundled helper version (\(context))")
+        helper.restore { _ in }
+        client.applyConfiguration(manual)
+        suite.expect(helper.owner == requester && client.snapshot.isCooling && client.proxy.writes == [manual],
+                     "A can still Apply through the kept registration (\(context))")
     }
 
     private static func checkDisableWithOtherOwner(_ suite: TestSuite, legacy: Bool) {
@@ -1828,7 +1714,7 @@ enum FanControlResumeContract {
                                  "B explicitly returns to System, leaving an idle reply without a stop reason")
                 }
             }
-            helper.hardware?.temperatures = [.init(source: .hottestSoC, celsius: 60)]
+            helper.hardware?.temperatures = [.init(source: .cpuProximity, celsius: 60)]
         }
         let restores = helper.hardware?.restores ?? 0
         if exiting { Service.restoreBeforeTerminationIfNeeded() } else { original.workspaceWillSleep() }
@@ -1981,7 +1867,7 @@ enum FanControlResumeContract {
                      "a clean refusal at wake reads status without changing fan control")
         service.workspaceWillSleep()
         reply()
-        hardware?.temperatures = [.init(source: .hottestSoC, celsius: 60)]
+        hardware?.temperatures = [.init(source: .cpuProximity, celsius: 60)]
         service.retryResume()
         suite.expect(helper.owner == nil && service.scheduledResumes.isEmpty && service.proxy.writes == [curve, curve],
                      "an idle status arriving during sleep can neither schedule nor execute a resume retry")
@@ -2013,7 +1899,7 @@ enum FanControlResumeContract {
             for _ in 0..<FanControlPolicy.temperatureFailureLimit { helper.watchdogTick() }
         case .recovery:
             helper.restore(session: sessionB) { _ in }
-            device?.writeError = .unsafeControlState
+            device?.failUpdate = true
             device?.restoreResults = [false, true]
             _ = helper.applyConfiguration(session: sessionB, configuration: curve, duration: nil)
             helper.watchdogTick()
@@ -2028,8 +1914,9 @@ enum FanControlResumeContract {
         let newSession = UUID()
         connect(client, to: helper, session: newSession, legacy: legacy)
         let restores = device?.restores ?? 0
-        device?.temperatures = [.init(source: .hottestSoC, celsius: 60)]
+        device?.temperatures = [.init(source: .cpuProximity, celsius: 60)]
         device?.writeError = .operationFailed
+        device?.failUpdate = false
         var refusal: FanControlResponse?
         let write = client.proxy.onApply
         client.proxy.onApply = { [unowned client] choice in
@@ -2136,7 +2023,7 @@ enum FanControlResumeContract {
         let sessionB = UUID()
         connect(service, to: helper, session: sessionA)
         let connection = service.connection
-        let reading = FanControlTemperatureReading(source: .hottestSoC, celsius: 60)
+        let reading = FanControlTemperatureReading(source: .cpuProximity, celsius: 60)
         let curve = FanControlConfiguration.curve([FanControlConfiguration.defaultCurve])
         let strings = FanControlFeatureStrings.enUS
         let defaults = UserDefaults.standard

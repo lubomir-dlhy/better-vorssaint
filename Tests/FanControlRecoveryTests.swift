@@ -29,18 +29,26 @@ enum FanControlRecoveryContract {
         private(set) var activeCoolingTargets: [Double] = []
         var failNextRPMRead = false
         var snapshotError: FanControlHardwareError?
+        var writeError: FanControlHardwareError?
+        var temperatures = [FanControlTemperatureReading(source: .cpuProximity, celsius: 60)]
 
         func validateAutomaticControl() throws {
             if isManual { throw FanControlHardwareError.alreadyControlled }
         }
 
         func coolingRequest(for configuration: FanControlConfiguration) throws -> FanControlCoolingRequest? {
-            request
+            guard let request else { return nil }
+            switch configuration.mode {
+            case .system: return nil
+            case .manual: return .init(level: configuration.manualLevel, targets: request.targets)
+            case .curve: return temperatures.isEmpty ? nil : request
+            }
         }
 
         func startCooling(_ request: FanControlCoolingRequest) throws -> [FanControlFanReading] {
             updates.append(request.level)
-            isManual = true
+            if writeError == nil { isManual = true }
+            if let writeError { throw writeError }
             if failUpdate { throw Failure.write }
             activeCoolingTargets = request.targets
             return []
@@ -48,6 +56,7 @@ enum FanControlRecoveryContract {
 
         func updateCooling(_ request: FanControlCoolingRequest) throws -> [FanControlFanReading] {
             updates.append(request.level)
+            if let writeError { throw writeError }
             if failUpdate { throw Failure.write }
             activeCoolingTargets = request.targets
             isManual = true
@@ -80,7 +89,7 @@ enum FanControlRecoveryContract {
                                            maximumRPM: 5_800, targetRPM: 1_800, isManuallyControlled: isManual)
             return FanControlSnapshot(fans: [fan], isCooling: isCooling, endsAt: endsAt, stopReason: stopReason,
                                       coolingLevel: coolingLevel, configuration: configuration,
-                                      temperatures: nil)
+                                      temperatures: temperatures)
         }
     }
 
