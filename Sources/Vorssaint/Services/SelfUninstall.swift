@@ -261,7 +261,7 @@ enum SelfUninstall {
     private static func resetTCC() -> Bool {
         let tcc = Shell.run("/usr/bin/tccutil", ["reset", "All", bundleID])
         if tcc.status != 0 {
-            NSLog("Vorssaint TCC reset failed: %@", tcc.output)
+            NSLog("Vorst TCC reset failed: %@", tcc.output)
         }
         return tcc.status == 0
     }

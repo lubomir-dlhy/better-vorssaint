@@ -93,7 +93,10 @@ def main():
     changed = []
     targets = [(p, rebrand_swift) for p in sorted((ROOT / "Sources/Vorssaint").rglob("*.swift"))]
     targets += [(p, rebrand_strings_file) for p in sorted((ROOT / "Resources").glob("*.lproj/*.strings"))]
-    targets += [(ROOT / "Resources/Info.plist", rebrand_plist)]
+    targets += [(p, rebrand_strings_file)
+                for p in sorted((ROOT / "Resources/FinderNewFileExtension").glob("*.lproj/*.strings"))]
+    targets += [(ROOT / "Resources/Info.plist", rebrand_plist),
+                (ROOT / "Resources/FinderNewFileExtension/Info.plist", rebrand_plist)]
     for path, transform in targets:
         rel = path.relative_to(ROOT).as_posix()
         if rel in EXCLUDE:

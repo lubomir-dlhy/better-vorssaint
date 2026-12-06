@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>com.vorssaint.utils.finder-new-file</string>
-    <key>CFBundleName</key><string>Vorssaint New File</string>
-    <key>CFBundleDisplayName</key><string>Vorssaint New File</string>
+    <key>CFBundleName</key><string>Vorst New File</string>
+    <key>CFBundleDisplayName</key><string>Vorst New File</string>
     <key>CFBundleExecutable</key><string>VorssaintFinderNewFile</string>
     <key>CFBundlePackageType</key><string>XPC!</string>
     <key>CFBundleVersion</key><string>1</string>
