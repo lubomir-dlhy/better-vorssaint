@@ -2149,6 +2149,8 @@ enum FeatureCatalogTests {
                "loginwindow is protected")
         suite.expect(KillProcessSupport.isProtected(pid: ProcessInfo.processInfo.processIdentifier, name: "Vorssaint"),
                "current app PID is protected")
+        suite.expect(KillProcessSupport.isProtected(pid: 12345, name: "Vorst"),
+               "another Vorst process, such as the developer build, is protected")
         suite.expect(!KillProcessSupport.isProtected(pid: 12345, name: "Safari", path: "/Applications/Safari.app/Contents/MacOS/Safari"),
                "ordinary user app is not protected")
         suite.expect(KillProcessSupport.numberComesBefore(90, 10, lhsPID: 2, rhsPID: 1,
