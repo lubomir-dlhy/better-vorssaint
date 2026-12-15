@@ -436,7 +436,7 @@ extension CommandBarFeatureStrings {
         aliasTakenFormat: "%@ reageert al op die naam",
         sourcesTitle: "Waarin de balk zoekt",
         sourcesCaption: "Schakel uit wat je nooit wilt zien. Je eigen acties blijven altijd beschikbaar.",
-        sourceActions: "Vorssaint-acties",
+        sourceActions: "Vorst-acties",
         sourceApps: "Apps",
         sourceMenus: "Menuopdrachten van de voorste app",
         sourceWindows: "Open vensters",

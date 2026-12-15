@@ -667,7 +667,7 @@ extension ScreenshotFeatureStrings {
         previewPositionBottomRight: "Rechtsonder",
         previewFocusToggle: "Geef de voorvertoning automatisch focus",
         previewFocusCaption: "Sneltoetsen werken zodra de voorvertoning verschijnt, maar het toetsenbord verlaat de gebruikte app totdat de voorvertoning sluit.",
-        hideVorssaintWindowsToggle: "Verberg Vorssaint-vensters",
+        hideVorssaintWindowsToggle: "Verberg Vorst-vensters",
         shareEnabledToggle: "Sta tijdelijke links toe",
         editClipboardImage: "Wijzig klembordafbeelding",
         largeImageTitle: "Grote afbeelding",

@@ -213,7 +213,7 @@ extension FeatureStrings {
             enableSettingFormat: "Schakel ‘%@’ in bij de eigen instellingen.",
             showPageFormat: "Toon ‘%@’ op het tabblad ‘Inhoud’.",
             keyboardLightUnavailable: "Toetsenbordverlichting kan niet worden geregeld op deze Mac.",
-            appPanelHint: "Kies waar klikken op het Vorssaint-menubalksymbool het apppaneel opent, op elk beeldscherm.",
+            appPanelHint: "Kies waar klikken op het Vorst-menubalksymbool het apppaneel opent, op elk beeldscherm.",
             hideMenuBarIcon: "Verberg het menubalksymbool",
             hideMenuBarIconHint: "Instellingen en het apppaneel openen vanuit Dynamic Island. Het symbool keert terug als het eiland uitstaat of verborgen is bij schermvullende weergave, bij een beschikbare update of als de microfoon gedempt is.",
             sections: "Secties",

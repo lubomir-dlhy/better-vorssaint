@@ -11,7 +11,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-WORD = re.compile(r"(?<![A-Za-z0-9_.])Vorssaint(?![A-Z0-9_/]|\.[A-Za-z]|:\S|-[a-z0-9])")
+WORD = re.compile(r"(?<![A-Za-z0-9_.])Vorssaint(?![A-Z0-9_/]|\.[A-Za-z]|:\S|-update[.-])")
 # Literals other code matches by value: internal audio devices, the legacy
 # bundle name and upstream's release-note footer.
 KEEP_LITERAL = re.compile(r"^Vorssaint (Mixer|AirPlay|Island Levels|Recorder)$|^Vorssaint Utils\.app$|drag Vorssaint to Applications\.$")

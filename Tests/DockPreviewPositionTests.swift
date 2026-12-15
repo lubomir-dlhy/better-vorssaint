@@ -38,6 +38,8 @@ enum DockPreviewPositionTests {
         let app: App
         let iconFrame: CGRect
         let preferences: DockPreviewPreferences
+        var displayName: String? = nil
+        var icon: NSImage? = nil
     }
     enum Zone {
         case panel, openingPath, ownIcon, otherIcon(DockHit), outside
@@ -213,6 +215,7 @@ enum DockPreviewPositionTests {
 
         let openDelay = 0.2
         var currentAppName: String?
+        var currentAppIcon: NSImage?
         var selectedWindowID: CGWindowID?
         var previews: [CGWindowID: CGImage] = [:]
         var previewCaptureTask: Task<Void, Never>?

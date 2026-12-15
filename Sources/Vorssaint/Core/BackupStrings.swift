@@ -121,7 +121,7 @@ extension BackupFeatureStrings {
         importConfigFileNotice: "Na het herstarten krijgen de instellingen in je XDG-bestand voorrang op de geïmporteerde waarden.",
         importMissingIslandBody: "Deze reservekopie bevat geen Dynamic Island-instellingen. De eilandinstellingen van deze Mac blijven behouden. Exporteer opnieuw met Vorst 3.4 of nieuwer op de andere Mac om ze mee te nemen. Andere instellingen worden geïmporteerd en de app wordt herstart.",
         importAction: "Importeer en herstart",
-        invalidFile: "Dit bestand is geen geldige Vorssaint-reservekopie.",
+        invalidFile: "Dit bestand is geen geldige Vorst-reservekopie.",
         configFileButton: "Bewaar in instellingenbestand…",
         configFileConfirmTitle: "Bewaren in het instellingenbestand?",
         configFileConfirmFormat: "Je huidige instellingen worden als volledige momentopname naar %@ geschreven. Als het bestand al bestaat, wordt het vervangen. Vorst past het bestand bij elke start toe. Bewaar daarom opnieuw nadat je hier instellingen hebt gewijzigd.",

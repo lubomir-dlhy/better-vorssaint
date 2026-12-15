@@ -262,7 +262,7 @@ extension RadialMenuFeatureStrings {
         kindFile: "Open een bestand of map",
         kindURL: "Open een link",
         kindShortcut: "Voer een sneltoets uit",
-        kindTool: "Vorssaint-hulpmiddel",
+        kindTool: "Vorst-hulpmiddel",
         kindMedia: "Mediabediening",
         kindSubmenu: "Submenu",
         chooseButton: "Kies…",
