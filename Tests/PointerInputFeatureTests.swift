@@ -13,6 +13,74 @@ import IOKit
 import VMStatisticsCompat
 
 enum PointerInputFeatureTests {
+    private static func checkFilePanelNavigation(_ suite: TestSuite, layout: (String) -> Data?) {
+        typealias Panel = MouseNavigationSupport.FilePanel
+        typealias Route = MouseNavigationSupport.Route
+        let sheet = NSObject()
+        guard let open = Panel(pid: 11, windowID: 20, identifier: "open-panel", element: sheet),
+              let save = Panel(pid: 11, windowID: 20, identifier: "save-panel", element: sheet)
+        else { return suite.expect(false, "both file panel identifiers must be routable") }
+        func press(_ panel: Panel?, native: Bool = true, excluded: Bool = false,
+                   front: pid_t? = 11, receiver: UInt32? = 20, owner: pid_t? = 11) -> Route {
+            Route.press(native: native, excluded: excluded, frontPID: front,
+                        panel: panel, receiver: receiver, owner: owner)
+        }
+        suite.expect(press(nil) == .native && press(nil, native: false) == .menu,
+                     "ordinary windows and unreadable focus keep the app's usual route")
+        suite.expect(Panel(pid: 11, windowID: nil, identifier: "open-panel", element: sheet) == nil
+                     && Panel(pid: 0, windowID: 20, identifier: "open-panel", element: sheet) == nil,
+                     "a panel needs a known window and process")
+        for native in [true, false] {
+            for target in [open, save] {
+                let route = press(target, native: native)
+                suite.expect(route == .panel(target)
+                             && route.stillTargets(target, frontPID: 11, receiver: 20, owner: 11),
+                             "the same focused panel receives the command on either app route")
+                suite.expect(press(target, native: native, excluded: true) == .native
+                             && press(target, native: native, owner: 12) == .native
+                             && press(target, native: native, receiver: 21) == .native
+                             && press(target, native: native, front: 12) == .native
+                             && press(target, native: native, owner: nil) == .native,
+                             "exceptions and an unverified receiver keep the original Down")
+                let reopened = Panel(pid: 11, windowID: 20, identifier: target.identifier, element: NSObject())
+                suite.expect(!route.stillTargets(reopened, frontPID: 11, receiver: 20, owner: 11)
+                             && !route.stillTargets(nil, frontPID: 11, receiver: 20, owner: 11)
+                             && !route.stillTargets(target, frontPID: 12, receiver: 20, owner: 11)
+                             && !route.stillTargets(target, frontPID: 11, receiver: 21, owner: 11)
+                             && !route.stillTargets(target, frontPID: 11, receiver: 20, owner: 12),
+                             "a closed, replaced or unreadable sheet and changes of window or PID cancel the command")
+            }
+        }
+        suite.expect(!press(open).stillTargets(save, frontPID: 11, receiver: 20, owner: 11)
+                     && !press(nil, native: false).stillTargets(open, frontPID: 11, receiver: 20, owner: 11),
+                     "a new panel cannot inherit a pending press")
+        for (consumed, raw) in [(Int64(3), Int64(4)), (4, 3)] {
+            var gestures = MouseNavigationSupport.Gestures()
+            gestures.begin(consumed, route: press(open))
+            gestures.begin(raw, route: press(nil))
+            suite.expect(gestures.consumes(consumed, released: false)
+                         && !gestures.consumes(raw, released: false)
+                         && !gestures.consumes(raw, released: true)
+                         && gestures.consumes(consumed, released: true)
+                         && !gestures.consumes(consumed, released: true),
+                         "each drag and release follows its own Down even when both buttons are held")
+        }
+        guard let commandMap = layout("com.apple.keylayout.DVORAK-QWERTYCMD"),
+              let german = layout("com.apple.keylayout.German") else {
+            return suite.expect(false, "file panel keyboard fixtures must be available")
+        }
+        func code(_ character: String, _ data: Data, modifiers: UInt32 = 0) -> CGKeyCode? {
+            MouseNavigationKeys.commandStroke(for: .init(character: character, menuModifiers: modifiers),
+                                               layout: data)?.keyCode
+        }
+        suite.expect(code("[", commandMap) == CGKeyCode(kVK_ANSI_LeftBracket)
+                     && code("]", commandMap) == CGKeyCode(kVK_ANSI_RightBracket),
+                     "both directions use the Command map when it differs from the typing layout")
+        suite.expect(code("ö", german) == CGKeyCode(kVK_ANSI_Semicolon)
+                     && code("ö", german, modifiers: 8) == nil,
+                     "a localized command uses its actual key and never drops a modifier")
+    }
+
     static func run(_ suite: TestSuite) {
         func expectFormat(_ format: String, _ expected: [String], _ label: String,
                           file: StaticString = #filePath, line: UInt = #line) {
@@ -428,6 +496,15 @@ enum PointerInputFeatureTests {
                "Back uses the standard Command left bracket menu command")
         suite.expect(MouseNavigationSupport.commandCharacter(for: .forward) == "]",
                "Forward uses the standard Command right bracket menu command")
+        checkFilePanelNavigation(suite, layout: testLayoutData)
+        suite.expect(MouseNavigationSupport.isFilePanel(identifier: "open-panel")
+                        && MouseNavigationSupport.isFilePanel(identifier: "save-panel"),
+               "open and save dialogs take the side buttons as their own Back and Forward (#4635)")
+        suite.expect(!MouseNavigationSupport.isFilePanel(identifier: nil)
+                        && !MouseNavigationSupport.isFilePanel(identifier: "")
+                        && !MouseNavigationSupport.isFilePanel(identifier: "DocumentWindow?UUID=1")
+                        && !MouseNavigationSupport.isFilePanel(identifier: "Open-Panel"),
+               "ordinary windows and look-alike identifiers keep the usual side button path")
         suite.expect(MouseNavigationSupport.sanitizedCommandCharacter("ö") == "ö",
                "a key equivalent the system moved the command to is taken as it is")
         suite.expect(MouseNavigationSupport.sanitizedCommandCharacter("[") == "[",
@@ -1064,6 +1141,67 @@ enum PointerInputFeatureTests {
             targetWindowID: 42, focusedWindowID: nil, focusedWindowBlocksTarget: false,
             focusedWindowSharesRoot: false, targetAppIsFrontmost: true),
                "hover leaves the active app alone when its focused window cannot be read")
+        suite.expect(FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: nil, focusedWindowBlocksTarget: false,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: true, focusIsOnDesktop: true),
+               "hover leaves the desktop for a Finder window")
+        suite.expect(!FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: nil, focusedWindowBlocksTarget: false,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: false, focusIsOnDesktop: true),
+               "a stale desktop reading cannot bring Finder back to the front")
+        suite.expect(!FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: 43, focusedWindowBlocksTarget: false,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: true, focusIsOnDesktop: true),
+               "a different focused window invalidates the desktop reading")
+        suite.expect(!FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: 42, focusedWindowBlocksTarget: false,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: true, focusIsOnDesktop: true),
+               "hover does not reactivate Finder's focused window")
+        suite.expect(!FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: 43, focusedWindowBlocksTarget: true,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: true, focusIsOnDesktop: true),
+               "desktop focus never overrides a dialog that blocks the hovered window")
+        suite.expect(FocusFollowsMouseSupport.focusedWindowIsDesktop(.success, role: "AXScrollArea"),
+               "Finder reports its desktop as a focused scroll area")
+        for role in ["AXSheet", "AXWindow", "AXUnknown"] {
+            suite.expect(!FocusFollowsMouseSupport.focusedWindowIsDesktop(.success, role: role),
+                   "a focused \(role) without a window id is not desktop focus")
+        }
+        suite.expect(!FocusFollowsMouseSupport.focusedWindowIsDesktop(.success, role: nil),
+               "a focused element whose role cannot be read is not desktop focus")
+        for failure: AXError in [.noValue, .failure, .cannotComplete, .apiDisabled, .attributeUnsupported,
+                                 .invalidUIElement, .notImplemented] {
+            suite.expect(!FocusFollowsMouseSupport.focusedWindowIsDesktop(failure, role: nil)
+                         && !FocusFollowsMouseSupport.focusedWindowIsDesktop(failure, role: "AXScrollArea"),
+                   "a failed or empty focused-window read is not desktop focus: \(failure.rawValue)")
+        }
+        suite.expect(!FocusFollowsMouseSupport.desktopKeepsFocus(.noValue, role: nil),
+               "a missing focused window alone cannot prove that the desktop kept focus")
+        suite.expect(FocusFollowsMouseSupport.desktopKeepsFocus(.noValue, role: nil, sameGroup: true)
+                     && FocusFollowsMouseSupport.desktopKeepsFocus(.success, role: "AXScrollArea", sameGroup: true)
+                     && !FocusFollowsMouseSupport.desktopKeepsFocus(.success, role: "AXScrollArea", sameGroup: false),
+               "Finder may release its window only while the original desktop group remains focused")
+        for role in ["AXWindow", "AXSheet"] {
+            suite.expect(!FocusFollowsMouseSupport.desktopKeepsFocus(.success, role: role, sameGroup: true),
+                   "a canceled desktop handoff leaves focus on a \(role) the user focused")
+        }
+        for failure: AXError in [.failure, .cannotComplete, .apiDisabled, .invalidUIElement] {
+            suite.expect(!FocusFollowsMouseSupport.desktopKeepsFocus(failure, role: nil, sameGroup: true),
+                   "a canceled desktop handoff restores nothing when focus cannot be read: \(failure.rawValue)")
+        }
+        func desktopSurface(_ id: CGWindowID, pid: pid_t = 20, x: Int = 0,
+                            layer: Int = Int(CGWindowLevelForKey(.desktopIconWindow)), alpha: Double = 1) -> [String: Any] {
+            [kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid,
+             kCGWindowLayer as String: layer, kCGWindowAlpha as String: alpha,
+             kCGWindowBounds as String: ["X": x, "Y": 0, "Width": 100, "Height": 100]]
+        }
+        let invalidDesktops = [desktopSurface(8, pid: 30), desktopSurface(9, layer: 0),
+                               desktopSurface(10, alpha: 0), desktopSurface(0), desktopSurface(11, x: -100)]
+        let desktopPoint = CGPoint(x: 20, y: 30)
+        suite.expect(FocusFollowsMouseSupport.desktopWindow(in: invalidDesktops, at: desktopPoint, ownerPID: 20) == nil
+                     && FocusFollowsMouseSupport.desktopWindow(in: invalidDesktops + [desktopSurface(58)],
+                                                               at: desktopPoint, ownerPID: 20) == 58,
+               "only Finder's visible desktop surface on the pointer display can receive the loss record")
         suite.expect(!FocusFollowsMouseSupport.shouldActivate(
             targetWindowID: 42, focusedWindowID: 42, focusedWindowBlocksTarget: false,
             focusedWindowSharesRoot: false, targetAppIsFrontmost: true),
@@ -1925,6 +2063,60 @@ enum PointerInputFeatureTests {
 
         // MARK: Paste copied image as file (issue #429)
 
+        do {
+            var reads = [String]()
+            func read(_ types: [String], initial: Int = 10, changeAfterTypes: Bool = false,
+                      changeDuringRead: Bool = false) -> FinderPasteImageSupport.Content? {
+                var count = initial
+                reads = []
+                return FinderPasteImageSupport.read(expectedChangeCount: 10, changeCount: { count }, types: {
+                    if changeAfterTypes { count += 1 }
+                    return types
+                }, data: { type in
+                    reads.append(type)
+                    if changeDuringRead { count += 1 }
+                    return Data([UInt8(count)])
+                })
+            }
+            suite.expect(read(["public.file-url"], initial: 11) == nil,
+                   "a copy made before inspection is not a request to paste the new file")
+            suite.expect(read(["public.png", "public.file-url"]) == .normalPaste && reads.isEmpty,
+                   "a file with a preview returns to Finder without fetching the preview")
+            suite.expect(read(["public.png"]) == .image("public.png", Data([10])),
+                   "an unchanged image keeps the bytes from the original copy")
+            suite.expect(read(["public.png"], changeAfterTypes: true) == nil && reads.isEmpty,
+                   "a replacement between types and data is never read")
+            suite.expect(read(["public.png"], changeDuringRead: true) == nil && reads == ["public.png"],
+                   "a replacement PNG returned by the provider is discarded")
+            suite.expect(read(["public.file-url"], changeAfterTypes: true) == nil,
+                   "changing the copy during file detection cancels the ordinary paste")
+        }
+
+        do {
+            let center = NotificationCenter()
+            func makeDelivery() -> FinderPasteImageSupport.PasteDelivery {
+                let context = ClipboardHistoryPasteRequest(workspace: center, local: center, distributed: center)
+                return FinderPasteImageSupport.PasteDelivery(changeCount: 10, context: context)
+            }
+            let delivery = makeDelivery()
+            center.post(name: GlobalShortcut.keyboardLayoutDidChange, object: nil)
+            delivery.watchLayout(in: center)
+            suite.expect(delivery.accepts(changeCount: 10) && !delivery.accepts(changeCount: 11),
+                         "the prepared shortcut only accepts the original copy on the current layout")
+            center.post(name: GlobalShortcut.keyboardLayoutDidChange, object: nil)
+            suite.expect(!delivery.accepts(changeCount: 10),
+                         "a layout change while checking the copy cancels the prepared Finder shortcut")
+            for name in [NSWorkspace.didDeactivateApplicationNotification,
+                         NSWorkspace.sessionDidResignActiveNotification,
+                         NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
+                         Notification.Name("com.apple.screenIsLocked")] {
+                let pending = makeDelivery()
+                center.post(name: name, object: nil)
+                suite.expect(!pending.accepts(changeCount: 10) && makeDelivery().accepts(changeCount: 10),
+                             "only the pending Finder paste is cancelled by \(name.rawValue)")
+            }
+        }
+
         suite.expect(FinderPasteImageSupport.preferredImageType(in: ["public.utf8-plain-text"]) == nil,
                "text never replaces Finder's normal paste")
         suite.expect(FinderPasteImageSupport.preferredImageType(in: ["public.tiff", "public.png"])
@@ -2669,11 +2861,6 @@ enum PointerInputFeatureTests {
                 && SuperKeySupport.mappings(enablingSuperKey: true,
                                             existing: [capsMapping]) == [capsMapping],
                "an identical external Caps Lock mapping is not claimed without ownership proof, another key mapped onto F18 is no conflict, and owned source transitions stay clear")
-        suite.expect(SuperKeySupport.mappingArgument([capsMapping])
-                == "{\"UserKeyMapping\":[{\"HIDKeyboardModifierMappingSrc\":30064771129,\"HIDKeyboardModifierMappingDst\":30064771181}]}",
-               "the mapping table goes out in the form the system takes")
-        suite.expect(SuperKeySupport.mappingArgument([]) == "{\"UserKeyMapping\":[]}",
-               "an empty table clears the mapping")
         suite.expect(SuperKeySupport.parseMappings(property: nil) == []
                 && SuperKeySupport.parseMappings(property: SuperKeySupport.mappingProperty([foreignMapping]))
                     == [foreignMapping]
@@ -2681,7 +2868,6 @@ enum PointerInputFeatureTests {
                "per-device UserKeyMapping properties parse nil, arrays and reject malformed tables")
         let perKeyboard = SuperKeySupport.planPerKeyboardMappings(
             tables: [[], [foreignMapping]],
-            enabled: true,
             source: .capsLock
         )
         suite.expect(perKeyboard == .apply([
@@ -2691,33 +2877,18 @@ enum PointerInputFeatureTests {
         let secondTrigger = SuperKeyMapping(source: 0x70000003E, destination: SuperKeySupport.triggerUsage)
         suite.expect(SuperKeySupport.planPerKeyboardMappings(
             tables: [[], [secondTrigger]],
-            enabled: true,
             source: .capsLock
         ) == .apply([
             SuperKeySupport.KeyboardMappingPlan(existing: [], wanted: [capsMapping]),
             SuperKeySupport.KeyboardMappingPlan(existing: [secondTrigger], wanted: [capsMapping, secondTrigger]),
         ]) && SuperKeySupport.planPerKeyboardMappings(
             tables: [[], [SuperKeyMapping(source: SuperKeySource.capsLock.usage, destination: 0x700000029)]],
-            enabled: true,
             source: .capsLock
         ) == .foreignMapping,
         "another key mapped onto F18 keeps working, and the selected key mapped elsewhere on any keyboard refuses activation")
-        let clearingPlans = SuperKeySupport.planPerKeyboardMappings(
-            tables: [[capsMapping], [foreignMapping, capsMapping], [foreignMapping], []],
-            enabled: false,
-            source: .capsLock,
-            ownedSource: .capsLock
-        )
-        var clearingWrites: [Bool] = []
-        if case .apply(let plans) = clearingPlans { clearingWrites = plans.map(\.needsWrite) }
-        suite.expect(clearingPlans == .apply([
-            SuperKeySupport.KeyboardMappingPlan(existing: [capsMapping], wanted: []),
-            SuperKeySupport.KeyboardMappingPlan(existing: [foreignMapping, capsMapping], wanted: [foreignMapping]),
-            SuperKeySupport.KeyboardMappingPlan(existing: [foreignMapping], wanted: [foreignMapping]),
-            SuperKeySupport.KeyboardMappingPlan(existing: [], wanted: []),
-        ]) && clearingWrites == [true, true, false, false]
-                && SuperKeySupport.planPerKeyboardMappings(tables: [], enabled: false) == .noKeyboard,
-               "clearing takes only the owned entry out of each keyboard and writes no keyboard that never had it")
+        suite.expect(SuperKeySupport.planPerKeyboardMappings(tables: [[capsMapping]]) == .foreignMapping
+                     && SuperKeySupport.planPerKeyboardMappings(tables: []) == .noKeyboard,
+                     "an existing F18 rule still blocks a fresh activation and an absent device is transient")
         let twoPlanned: [UInt64: [SuperKeyMapping]] = [1: [capsMapping], 2: [capsMapping, foreignMapping]]
         suite.expect(SuperKeySupport.perKeyboardReadback(
             planned: twoPlanned, actual: [2: [foreignMapping, capsMapping], 1: [capsMapping]]) == .confirmed
@@ -2736,6 +2907,7 @@ enum PointerInputFeatureTests {
         // The crash guard clears keyboard by keyboard too. It runs here on
         // simulated keyboards, through the same code the real services get.
         final class GuardKeyboard {
+            var id: UInt64 { UInt64(UInt(bitPattern: ObjectIdentifier(self))) }
             var table: [SuperKeyMapping]
             var readable = true
             var keepsItsTable = false
@@ -2748,14 +2920,16 @@ enum PointerInputFeatureTests {
                 keyboards: {
                     list()?.map { keyboard in
                         (keyboard: keyboard,
-                         id: UInt64(UInt(bitPattern: ObjectIdentifier(keyboard).hashValue)))
+                         id: keyboard.id)
                     }
                 },
-                table: { $0.readable ? $0.table : nil },
+                table: { $0.readable ? .value($0.table) : nil },
                 write: { keyboard, mappings in
                     keyboard.writes += 1
                     if !keyboard.keepsItsTable { keyboard.table = mappings }
-                }
+                    return !keyboard.keepsItsTable
+                },
+                departed: { _ in true }
             )
         }
         let remoteOnly = SuperKeyMapping(source: 0x70000003E, destination: 0)
@@ -2764,19 +2938,21 @@ enum PointerInputFeatureTests {
         let guardOtherSource = GuardKeyboard([rightCommandMapping, capsMapping])
         let guardForeignOnly = GuardKeyboard([remoteOnly])
         let guardEmpty = GuardKeyboard([])
-        let guardBoards = [guardBuiltIn, guardRemote, guardOtherSource, guardForeignOnly, guardEmpty]
-        suite.expect(SuperKeyMappingGuard.clearPerKeyboard(source: .capsLock,
-                                                           using: guardAccess { guardBoards }) == true
+        let guardExternal = GuardKeyboard([capsMapping, remoteOnly])
+        let guardBoards = [guardBuiltIn, guardRemote, guardOtherSource, guardForeignOnly, guardEmpty, guardExternal]
+        let owned: Set<UInt64> = [guardBuiltIn.id, guardRemote.id, guardOtherSource.id]
+        suite.expect(SuperKeyMappingGuard.clearPerKeyboard(source: .capsLock, ownedIDs: owned,
+                                                           using: guardAccess { guardBoards }) == []
                 && guardBuiltIn.table.isEmpty
                 && SuperKeySupport.mappingsMatch(guardRemote.table, [remoteOnly, foreignMapping])
                 && guardOtherSource.table == [rightCommandMapping]
                 && guardForeignOnly.table == [remoteOnly] && guardForeignOnly.writes == 0
                 && guardEmpty.writes == 0
-                && guardBoards.map(\.writes) == [1, 1, 1, 0, 0],
+                && guardBoards.map(\.writes) == [1, 1, 1, 0, 0, 0] && guardExternal.table == [capsMapping, remoteOnly],
                "after a crash each keyboard loses only the entry for the guarded key, and a keyboard without it is not written")
-        suite.expect(SuperKeyMappingGuard.clearPerKeyboard(source: .capsLock,
-                                                           using: guardAccess { guardBoards }) == true
-                && guardBoards.map(\.writes) == [1, 1, 1, 0, 0],
+        suite.expect(SuperKeyMappingGuard.clearPerKeyboard(source: .capsLock, ownedIDs: owned,
+                                                           using: guardAccess { guardBoards }) == []
+                && guardBoards.map(\.writes) == [1, 1, 1, 0, 0, 0] && guardExternal.table == [capsMapping, remoteOnly],
                "a second cleanup finds nothing to clear and writes nothing")
         let guardStays = GuardKeyboard([capsMapping, remoteOnly])
         let guardLeaves = GuardKeyboard([capsMapping])
@@ -2786,36 +2962,34 @@ enum PointerInputFeatureTests {
             guardListings += 1
             return guardListings == 1 ? [guardLeaves, guardStays] : [guardArrives, guardStays]
         }
-        suite.expect(SuperKeyMappingGuard.clearPerKeyboard(source: .capsLock, using: shifting) == true
+        suite.expect(SuperKeyMappingGuard.clearPerKeyboard(
+            source: .capsLock, ownedIDs: [guardLeaves.id, guardStays.id], using: shifting) == []
                 && guardStays.table == [remoteOnly] && guardArrives.writes == 0,
                "a keyboard that leaves or arrives during the cleanup does not fail it")
         let guardStubborn = GuardKeyboard([capsMapping])
         guardStubborn.keepsItsTable = true
         let guardBesideStubborn = GuardKeyboard([capsMapping])
         suite.expect(SuperKeyMappingGuard.clearPerKeyboard(
-            source: .capsLock, using: guardAccess { [guardStubborn, guardBesideStubborn] }) == false
+            source: .capsLock, ownedIDs: [guardStubborn.id, guardBesideStubborn.id],
+            using: guardAccess { [guardStubborn, guardBesideStubborn] }) == [guardStubborn.id]
                 && guardBesideStubborn.table.isEmpty,
                "a keyboard that keeps the entry fails the cleanup, and the others are cleared all the same")
         let guardUnreadable = GuardKeyboard([capsMapping])
         guardUnreadable.readable = false
         let guardBesideUnreadable = GuardKeyboard([capsMapping])
         suite.expect(SuperKeyMappingGuard.clearPerKeyboard(
-            source: .capsLock, using: guardAccess { [guardBesideUnreadable, guardUnreadable] }) == false
-                && guardBesideUnreadable.writes == 0 && guardUnreadable.writes == 0
-                && SuperKeyMappingGuard.clearPerKeyboard(source: .capsLock, using: guardAccess { nil }) == nil
-                && SuperKeyMappingGuard.clearPerKeyboard(source: .capsLock, using: guardAccess { [] }) == true,
-               "a table that cannot be read stops the cleanup before any write, and an unreadable list leaves it to the shared table")
+            source: .capsLock, ownedIDs: [guardBesideUnreadable.id, guardUnreadable.id],
+            using: guardAccess { [guardBesideUnreadable, guardUnreadable] }) == [guardUnreadable.id]
+                && guardBesideUnreadable.table.isEmpty && guardUnreadable.writes == 0
+                && SuperKeyMappingGuard.clearPerKeyboard(
+                    source: .capsLock, ownedIDs: owned, using: guardAccess { nil }) == nil
+                && SuperKeyMappingGuard.clearPerKeyboard(
+                    source: .capsLock, ownedIDs: owned, using: guardAccess { [] }) == [],
+               "unreadable owned tables remain pending without blocking other clears or causing a broadcast")
         suite.expect(SuperKeySupport.mappingsMatch([capsMapping, foreignMapping],
                                              [foreignMapping, capsMapping])
                 && !SuperKeySupport.mappingsMatch([capsMapping], [foreignMapping]),
                "mapping readback compares the complete table without depending on its order")
-        suite.expect(SuperKeySupport.mappingMarkerAfterClear(previous: true,
-                                                       readbackConfirmed: false)
-                && !SuperKeySupport.mappingMarkerAfterClear(previous: true,
-                                                            readbackConfirmed: true)
-                && !SuperKeySupport.mappingMarkerAfterClear(previous: false,
-                                                            readbackConfirmed: false),
-               "only confirmed clear readback removes the write-ahead mapping marker")
         suite.expect(SuperKeySupport.mappingRequestIsAuthorized(
             requestGeneration: 4,
             currentGeneration: 4,
@@ -2835,126 +3009,19 @@ enum PointerInputFeatureTests {
                     stopping: false
                 ),
                "a stop or replaced event tap invalidates a queued Super key mapping")
-        suite.expect(SuperKeyMappingGuard.cleanupSource(in: [
-            "Vorssaint", SuperKeyMappingGuard.cleanupArgument, "capsLock",
-        ]) == .capsLock
-                && SuperKeyMappingGuard.cleanupSource(in: [
-                    "Vorssaint", SuperKeyMappingGuard.cleanupArgument, "rightCommand",
-                ]) == .rightCommand
-                && SuperKeyMappingGuard.cleanupSource(in: [
-                    "Vorssaint", SuperKeyMappingGuard.cleanupArgument, "invalid",
-                ]) == nil,
-               "the crash guard accepts only a real Super key source")
-
-        let mappingReport = """
-        RegistryID  Key                   Value
-        100000a84   UserKeyMapping   (
-                {
-                HIDKeyboardModifierMappingDst = 30064771181;
-                HIDKeyboardModifierMappingSrc = 30064771129;
-            }
-        )
-        100000a85   UserKeyMapping   (
-                {
-                HIDKeyboardModifierMappingDst = 30064771181;
-                HIDKeyboardModifierMappingSrc = 30064771129;
-            }
-        )
-        """
-        suite.expect(SuperKeySupport.parseMappings(mappingReport) == [capsMapping],
-               "the same entry on two keyboards is read once")
-        suite.expect(SuperKeySupport.mappingReportConfirms(mappingReport, expected: [capsMapping]),
-               "mapping readback confirms the requested table on every keyboard")
-        let partiallyMappedReport = mappingReport + """
-
-        100000a86   UserKeyMapping   (
-        )
-        """
-        suite.expect(!SuperKeySupport.mappingReportConfirms(partiallyMappedReport,
-                                                      expected: [capsMapping])
-                && !SuperKeySupport.mappingReportConfirms("", expected: []),
-               "one unmapped keyboard or a missing readback cannot confirm a global write")
-        suite.expect(SuperKeySupport.parseMappings("RegistryID  Key  Value\n100000a84 UserKeyMapping (null)").isEmpty
-                && SuperKeySupport.parseMappings("").isEmpty,
-               "a keyboard with no mapping reads as none")
-        let heterogeneousUserMappingReport = """
-        RegistryID  Key                   Value
-        100000a84   UserKeyMapping   (
-                {
-                HIDKeyboardModifierMappingDst = 30064771125;
-                HIDKeyboardModifierMappingSrc = 30064771172;
-            }
-        )
-        100000a85   UserKeyMapping   (
-        )
-        """
-        suite.expect(SuperKeySupport.consistentMappings(
-            heterogeneousUserMappingReport,
-            property: SuperKeySupport.userMappingProperty
-        ) == nil, "device-specific key mappings are never copied onto every keyboard")
-        let ownedDifferenceReport = """
-        RegistryID  Key                   Value
-        100000a84   UserKeyMapping   (
-                {
-                HIDKeyboardModifierMappingDst = 30064771181;
-                HIDKeyboardModifierMappingSrc = 30064771129;
-            }
-                {
-                HIDKeyboardModifierMappingDst = 30064771125;
-                HIDKeyboardModifierMappingSrc = 30064771172;
-            }
-        )
-        100000a85   UserKeyMapping   (
-                {
-                HIDKeyboardModifierMappingDst = 30064771125;
-                HIDKeyboardModifierMappingSrc = 30064771172;
-            }
-        )
-        """
-        suite.expect(SuperKeySupport.consistentMappings(
-            ownedDifferenceReport,
-            property: SuperKeySupport.userMappingProperty,
-            ownedSource: .capsLock
-        ) == [foreignMapping], "a newly connected keyboard can converge when only the owned mapping differs")
-        suite.expect(SuperKeyMappingGuard.mappingsAfterCleanup(
-            ownedDifferenceReport,
-            source: .capsLock
-        ) == [foreignMapping],
-               "the crash guard removes only the mapping owned by the Super key")
-
-        suite.expect(SuperKeySupport.readMappings(
-            "", property: SuperKeySupport.userMappingProperty
-        ) == .noKeyboard
-            && SuperKeySupport.readMappings(
-                "RegistryID  Key  Value\n", property: SuperKeySupport.userMappingProperty
-            ) == .noKeyboard,
-            "an empty hidutil report means no keyboard yet, not a foreign mapping")
-        suite.expect(SuperKeySupport.readMappings(
-            "unexpected output", property: SuperKeySupport.userMappingProperty
-        ) == .unreadable, "an unreadable report cannot leave the service waiting for a keyboard")
-        suite.expect(SuperKeySupport.readMappings(
-            heterogeneousUserMappingReport,
-            property: SuperKeySupport.userMappingProperty
-        ) == .foreignMapping,
-            "keyboards that disagree still read as a foreign mapping")
-        suite.expect(SuperKeySupport.readMappings(
-            mappingReport, property: SuperKeySupport.userMappingProperty
-        ) == .consistent([capsMapping])
-            && SuperKeySupport.consistentMappings(
-                mappingReport, property: SuperKeySupport.userMappingProperty
-            ) == [capsMapping],
-            "a consistent report reads as one safe table, and the legacy helper keeps it")
-
-        let noActionReport = """
-        HIDKeyboardModifierMappingPairs = {
-          HIDKeyboardModifierMappingSrc = 30064771129;
-          HIDKeyboardModifierMappingDst = "-1";
-        }
-        """
-        suite.expect(SuperKeySupport.parseMappings(noActionReport)
-                == [SuperKeyMapping(source: SuperKeySource.capsLock.usage,
-                                    destination: UInt64.max)],
-               "hidutil's signed no-action value keeps its unsigned HID meaning")
+        let token = UUID()
+        let arguments = ["Vorssaint", SuperKeyMappingGuard.cleanupArgument]
+        let request = SuperKeyMappingGuard.cleanupRequest(in: arguments + ["rightCommand", token.uuidString])
+        suite.expect(request?.source == .rightCommand && request?.token == token
+                && SuperKeyMappingGuard.cleanupRequest(in: arguments + ["capsLock"]) == nil
+                && SuperKeyMappingGuard.cleanupRequest(in: arguments + ["invalid", token.uuidString]) == nil
+                && SuperKeyMappingGuard.cleanupRequest(in: arguments + ["capsLock", "invalid"]) == nil,
+               "source-only legacy guards and invalid cleanup arguments have no authority")
+        let noAction = SuperKeyMapping(source: SuperKeySource.capsLock.usage, destination: UInt64.max)
+        suite.expect(SuperKeySupport.parseMappings(property: [[
+            "HIDKeyboardModifierMappingSrc": NSNumber(value: SuperKeySource.capsLock.usage),
+            "HIDKeyboardModifierMappingDst": NSNumber(value: -1),
+        ]]) == [noAction], "a signed no-action value keeps its unsigned HID meaning")
         // The page is the only place a refused mapping is visible, so the
         // reason has to reach it and be spelled out there.
         let superKeySettingsSource = (try? String(
@@ -3153,35 +3220,6 @@ enum PointerInputFeatureTests {
         suite.expect(waitingState.shouldCapture(f18Down, enabled: true)
                 && waitingState.shouldCapture(f18Up, enabled: true),
                "a lost native F18 release cannot prevent capture of a fresh press")
-
-        // Proactive mapping checks skip redundant hidutil writes when every
-        // keyboard already carries the expected mapping and the crash guard
-        // matches the active source.
-        suite.expect(SuperKeySupport.canSkipMappingWrite(
-            enabled: true,
-            existingReport: mappingReport,
-            expected: [capsMapping],
-            guardMatchesSource: true
-        )
-                && !SuperKeySupport.canSkipMappingWrite(
-                    enabled: true,
-                    existingReport: mappingReport,
-                    expected: [capsMapping],
-                    guardMatchesSource: false
-                )
-                && !SuperKeySupport.canSkipMappingWrite(
-                    enabled: true,
-                    existingReport: partiallyMappedReport,
-                    expected: [capsMapping],
-                    guardMatchesSource: true
-                )
-                && !SuperKeySupport.canSkipMappingWrite(
-                    enabled: false,
-                    existingReport: mappingReport,
-                    expected: [capsMapping],
-                    guardMatchesSource: true
-                ),
-               "mapping write is skipped only when enabled, guarded for this source, and confirmed on every keyboard")
 
         var reapplySchedule = SuperKeySupport.MappingReapplySchedule()
         let firstToken = reapplySchedule.restart(delays: [0, 0.5, 1.5])
@@ -3939,6 +3977,60 @@ enum PointerInputFeatureTests {
                 RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
                 return verdicts
             }
+
+            // The test runner stands in for a listed app, with a different
+            // app's window under the pointer. No workspace observation or
+            // frontmost application is needed to change the running set.
+            let runner = NSRunningApplication.current
+            if let path = MouseAppExceptionSupport.executablePathIdentity(runner.executableURL?.path) {
+                let receiver = Int64(runner.processIdentifier)
+                let other = Int64(app.processID)
+                var running = [runner]
+                var windowReads = 0
+                setLists([path])
+                let targeted = MouseAppExceptions(
+                    uptime: PointerInputTestClock().read,
+                    onScreenWindows: { windowReads += 1; return [app] },
+                    receivingWindow: { _ in app.number },
+                    identitiesForProcess: { identities[$0].map { [$0] } ?? [] },
+                    runningApplications: { running })
+                targeted.setSourceTracking(true, for: .smoothScroll)
+                func excludes(_ pid: Int64, source: Int64 = 0) -> Bool {
+                    targeted.excludesPointerTarget(.smoothScroll, at: point,
+                                                   sourceProcessID: source, targetProcessID: pid)
+                }
+                suite.expect(excludes(receiver) && windowReads == 0,
+                       "an annotated receiver listed by path keeps its raw wheel without a window lookup")
+                suite.expect(!excludes(other) && windowReads == 1,
+                       "an unlisted receiver still checks the app under the pointer")
+                suite.expect(onPointerThread {
+                    [excludes(receiver), excludes(other), excludes(other, source: receiver)]
+                } == [true, false, true] && windowReads == 1,
+                       "the pointer thread checks the cached receiver and source while the main thread is held")
+                suite.expect(!targeted.excludesPointerTarget(.scrollDirection, at: point, targetProcessID: receiver),
+                       "an inactive scope does not borrow the running IDs tracked for smooth scrolling")
+                let invalid: [Int64] = [0, -1, Int64(Int32.max) + 1, (1 << 32) + receiver]
+                suite.expect(invalid.allSatisfy { !excludes($0) },
+                       "an invalid receiver cannot alias a listed process")
+                running = []
+                targeted.reload()
+                suite.expect(!excludes(receiver) && targeted.runningScopes.isEmpty,
+                       "a departed app no longer excepts its old process ID")
+                setLists(["com.example.modeler"])
+                targeted.reload()
+                suite.expect(invalid.allSatisfy { excludes($0) } && excludes(other),
+                       "a listed window under the pointer still takes precedence over a missing or unlisted receiver")
+                running = [runner]
+                setLists([path])
+                targeted.reload()
+                suite.expect(excludes(receiver), "a returning app is covered again")
+                targeted.setSourceTracking(false, for: .smoothScroll)
+                suite.expect(!excludes(receiver) && targeted.runningScopes.isEmpty,
+                       "stopping smooth scrolling clears its tracked receivers")
+            } else {
+                suite.expect(false, "the test runner must have an executable path")
+            }
+
             // The pointer thread never waits for the main one. With the covered
             // app listed, only the surface's own answer leaves the feature on:
             // the covered app or an unknown answer would both stand it down.
