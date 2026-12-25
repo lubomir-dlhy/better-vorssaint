@@ -51,8 +51,9 @@ if (( DEV )); then
     EXECUTABLE="Vorst"
     APP_BUNDLE_ID="sk.dlhy.vorst"
     BUILD_VARIANT_FLAGS=(-D VORSSAINT_DEVELOPMENT)
-    APP_OPTIMIZATION_FLAGS=(-Onone)
-    BUILD_CONFIGURATION="debug"
+    # Vorst is released from this build. VORST_OPTIMIZATION=-Onone compiles faster.
+    APP_OPTIMIZATION_FLAGS=("${VORST_OPTIMIZATION:--O}")
+    BUILD_CONFIGURATION="Vorst, ${APP_OPTIMIZATION_FLAGS[*]}"
 else
     APP_NAME="Vorssaint"
     EXECUTABLE="Vorssaint"
