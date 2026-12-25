@@ -18,9 +18,7 @@ final class AgentUsageStore {
     private var cursorCopies: [Int: [String: AgentUsageRecord]] = [:]
     private var cursorUsageRevisions: [String: (count: Int, revision: UInt64)] = [:]
     private var cursorUsageGeneration: UInt64 = 0
-    private let summary = AgentUsageSummaryCache()
-    /// Set while records dated before it wait to be dropped together.
-    private var expired: Date?
+    let summary = AgentUsageSummaryCache()
     private(set) var limits: [AgentProvider: AgentLimits] = [:]
     private(set) var codexPlan: String?
     private var codexPlanObserved = Date.distantPast
@@ -83,8 +81,6 @@ final class AgentUsageStore {
     func snapshot(plans: [AgentProvider: AgentPlan], providers: Set<AgentProvider>, now: Date,
                   calendar: Calendar = .current, cursorProjectsFound: Bool = false,
                   cursorActivity: [CursorTranscriptActivity] = [], cursorLastActivity: Date? = nil) -> AgentUsageSnapshot {
-        // A clock or time zone moved back can reach records that wait.
-        if let expired, shows(expired, now: now, calendar: calendar) { dropRecords(before: expired) }
         var result = summary.snapshot(records: records, limits: limits, live: live, plans: plans,
                                       providers: providers, now: now, calendar: calendar)
         if providers.contains(.cursor) {
@@ -217,8 +213,6 @@ final class AgentUsageStore {
                      turn file: String?, subagent: Bool) {
         var delta = record.tokens
         var extra = record.cost ?? 0
-        // A copy found now is a new response, not one that already aged out.
-        if let expired, let position = index[key], records[position].date < expired { dropRecords(before: expired) }
         if let position = index[key] {
             if key.hasPrefix("cursor-transcript:"), record.provider == .cursor {
                 updateCursorResponse(record, at: position, from: source)
@@ -560,36 +554,8 @@ final class AgentUsageStore {
 
     /// Keeps memory bounded to the history the island can show.
     func dropRecords(before date: Date) {
-        expired = nil
         guard records.contains(where: { $0.date < date }) else { return }
         keepRecords { records[$0].date >= date }
-    }
-
-    /// Drops aged records about once a day, since each drop rebuilds the
-    /// whole history, or at once while a snapshot could still show them.
-    func expireRecords(now: Date, calendar: Calendar = .current) {
-        let horizon = max(now.addingTimeInterval(-AgentUsageSnapshot.historyDuration), expired ?? .distantPast)
-        guard !shows(horizon, now: now, calendar: calendar) else { return dropRecords(before: horizon) }
-        let overdue = horizon.addingTimeInterval(-86_400)
-        var held: Set<AgentProvider> = []
-        for record in records where record.date < horizon {
-            // Cursor coverage looks up responses by key, however old.
-            guard record.date >= overdue, record.provider != .cursor else { return dropRecords(before: horizon) }
-            held.insert(record.provider)
-        }
-        // An agent's last record decides whether it was seen at all.
-        guard held.allSatisfy({ provider in
-            records.last { $0.provider == provider && $0.date >= horizon } != nil
-        }) else { return dropRecords(before: horizon) }
-        expired = held.isEmpty ? nil : horizon
-    }
-
-    /// Whether the first day shown starts before `date`, as it can when
-    /// daylight saving ends within the history.
-    private func shows(_ date: Date, now: Date, calendar: Calendar) -> Bool {
-        let today = calendar.startOfDay(for: now)
-        guard let first = calendar.date(byAdding: .day, value: 1 - AgentUsageSnapshot.dayCount, to: today) else { return true }
-        return first < date
     }
 
     /// Takes back what logs gone or rewritten since they were read gave, as
@@ -634,29 +600,37 @@ final class AgentUsageStore {
         Set(sources.joined()).union(turns.keys).union(waiting.keys)
     }
 
+    /// Works in place, since on a long history a tick may drop one record.
     private func keepRecords(where keep: (Int) -> Bool) {
-        summary.invalidate()
-        var kept: [AgentUsageRecord] = []
-        var keptBillables: [AgentBillable] = []
-        var keptSources: [[String]] = []
-        var positions: [Int: Int] = [:]
+        var positions = [Int?](repeating: nil, count: records.count)
+        var removed: [AgentUsageRecord] = []
         for offset in records.indices {
-            guard keep(offset) else {
+            if keep(offset) {
+                positions[offset] = offset - removed.count
+            } else {
                 if records[offset].provider == .cursor { cursorKeyCountChanged(for: records[offset].session, by: -1) }
-                continue
+                removed.append(records[offset])
             }
-            positions[offset] = kept.count
-            kept.append(records[offset])
-            keptBillables.append(billables[offset])
-            keptSources.append(sources[offset])
         }
+        guard !removed.isEmpty else { return }
+        summary.recordsRemoved(removed, positions: positions)
+        func compact<Element>(_ list: inout [Element]) {
+            for (old, new) in positions.enumerated() {
+                if let new, new != old { list.swapAt(new, old) }
+            }
+            list.removeLast(removed.count)
+        }
+        compact(&records)
+        compact(&billables)
+        compact(&sources)
         cursorCopies = Dictionary(uniqueKeysWithValues: cursorCopies.compactMap { old, copies in
             positions[old].map { ($0, copies) }
         })
-        index = index.compactMapValues { positions[$0] }
-        records = kept
-        billables = keptBillables
-        sources = keptSources
+        var gone: [String] = []
+        for slot in index.indices {
+            if let new = positions[index.values[slot]] { index.values[slot] = new } else { gone.append(index.keys[slot]) }
+        }
+        for key in gone { index[key] = nil }
     }
 }
 

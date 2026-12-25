@@ -94,49 +94,36 @@ enum AgentUsageSummaryCacheTests {
         expiry(suite)
     }
 
-    private static func addReply(_ key: String, provider: AgentProvider, date: Date, output: Int = 1, now: Date,
-                                 to store: AgentUsageStore) {
-        // Costs in eighths sum exactly in any order, so totals can be compared bit for bit.
-        let tokens = AgentTokens(input: 3, output: output)
-        let record = AgentUsageRecord(provider: provider, date: date, model: "unlisted-\(provider.rawValue)", project: "p\(output % 3)",
-                                      session: "s", tokens: tokens, cost: Double(output % 9) / 8, savings: 0.125)
-        store.apply([.usage(key: key, record: record, billable: AgentBillable(tokens: tokens))], file: provider.rawValue,
-                    provider: provider, tracksTurns: false, modified: now, now: now)
-    }
-
-    /// Records may wait to be dropped, but nothing shown may tell.
+    /// Dropping aged records in place matches rebuilding everything without them.
     private static func expiry(_ suite: TestSuite) {
         let history = AgentUsageSnapshot.historyDuration
-        let start = AgentTimestamp.parse("2026-07-01T00:00:00Z")!
+        let providers = Set(AgentProvider.allCases)
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        func add(_ key: String, _ provider: AgentProvider, _ date: Date, output: Int, file: String = "log", to store: AgentUsageStore) {
+            // Costs in eighths sum exactly in any order, so totals compare bit for bit.
+            let tokens = AgentTokens(input: 3, output: output)
+            let record = AgentUsageRecord(provider: provider, date: date, model: "unlisted-\(provider.rawValue)",
+                                          project: "p\(output % 3)", session: "s", tokens: tokens,
+                                          cost: provider == .cursor ? nil : Double(output % 9) / 8, savings: 0)
+            store.apply([.usage(key: key, record: record, billable: AgentBillable(tokens: tokens))], file: file,
+                        provider: provider, tracksTurns: false, modified: date, now: date)
+        }
+
+        let start = AgentTimestamp.parse("2026-07-01T12:00:00Z")!
         let steady = AgentUsageStore()
-        for index in 0..<4_000 {
-            addReply("\(index)", provider: .claude, date: start.addingTimeInterval(-history + Double(index) * 60),
-                     now: start, to: steady)
+        for index in 0..<2_000 {
+            add("\(index)", .claude, start.addingTimeInterval(-history + Double(index) * 30), output: index, to: steady)
         }
-        var drops = 0
-        for tick in 1...5_760 {
-            let before = steady.records.count
-            steady.expireRecords(now: start.addingTimeInterval(Double(tick) * 30), calendar: calendar)
-            if steady.records.count != before { drops += 1 }
+        _ = steady.snapshot(plans: [:], providers: providers, now: start, calendar: calendar)
+        var dropped = 0, summed = 0
+        for tick in 1...200 {
+            let now = start.addingTimeInterval(Double(tick) * 30), before = steady.records.count
+            steady.dropRecords(before: now.addingTimeInterval(-history))
+            dropped += before - steady.records.count
+            _ = steady.snapshot(plans: [:], providers: providers, now: now, calendar: calendar)
+            summed += steady.summary.accumulatedRecords
         }
-        suite.expect((1...2).contains(drops), "two days of steady expiry rebuild the history at most twice, not on \(drops) ticks")
-
-        let cursor = AgentUsageStore()
-        for (key, age) in [("aged", history), ("recent", 60)] {
-            addReply(key, provider: .cursor, date: start.addingTimeInterval(-age), now: start, to: cursor)
-        }
-        cursor.expireRecords(now: start.addingTimeInterval(30), calendar: calendar)
-        suite.expect(cursor.records.count == 1, "an aged Cursor response, which coverage looks up by key, never waits")
-
-        // With the end of daylight saving inside the history, the last hour of a day shows records already aged out.
-        let late = AgentTimestamp.parse("2026-11-20T22:20:00Z")!
-        let winter = AgentUsageStore()
-        for age in [history + 10, 60] { addReply("\(age)", provider: .claude, date: late.addingTimeInterval(-age), now: late, to: winter) }
-        calendar.timeZone = TimeZone(identifier: "Europe/Bratislava")!
-        winter.expireRecords(now: late, calendar: calendar)
-        suite.expect(winter.records.count == 1, "an aged record the first day still shows is dropped at once")
+        suite.expect(dropped == 200 && summed == 0, "dropping \(dropped) unseen records one by one summed \(summed) records again")
 
         var seed: UInt64 = 0x9e3779b97f4a7c15
         func random(_ bound: Int) -> Int {
@@ -145,49 +132,42 @@ enum AgentUsageSummaryCacheTests {
         }
         let zones = ["Europe/Bratislava", "America/Los_Angeles", "Pacific/Kiritimati", "Pacific/Pago_Pago", "Australia/Lord_Howe"]
             .compactMap(TimeZone.init(identifier:))
-        var differences = 0, waited = 0
-        for run in 0..<24 {
-            // Half the runs start with the end of daylight saving inside the history.
+        var wrongRecords = 0, wrongSnapshots = 0
+        for run in 0..<20 {
+            // Half the runs have the end of daylight saving inside the history.
             var now = AgentTimestamp.parse(run % 2 == 0 ? "2026-11-20T12:00:00Z" : "2026-07-20T12:00:00Z")!
-            calendar.timeZone = zones[run % zones.count]
-            let waiting = AgentUsageStore(), exact = AgentUsageStore()
-            func add(_ key: String, _ provider: AgentProvider, _ date: Date, _ output: Int) {
-                for store in [waiting, exact] { addReply(key, provider: provider, date: date, output: output, now: now, to: store) }
-            }
-            func compare() {
-                let shown = [waiting, exact].map {
-                    $0.snapshot(plans: [:], providers: Set(AgentProvider.allCases), now: now, calendar: calendar)
-                }
-                if shown[0] != shown[1] { differences += 1 }
-            }
-            for index in 0..<500 {
+            let store = AgentUsageStore()
+            func addAny(_ key: Int, recent: Bool = false) {
+                let provider = AgentProvider.allCases[key % 5]
                 // Copilot stops early, so its last record ages out during the run.
-                let provider = AgentProvider.allCases[random(run % 3 == 0 ? 5 : 4)]
-                let span = provider == .copilot ? 2 * 86_400 : 8 * 86_400
-                add("\(index)", provider, now.addingTimeInterval(-history + Double(random(span))), index)
+                let age = recent ? Double(random(7_200)) : history - Double(random(provider == .copilot ? 86_400 : 6 * 86_400))
+                add(provider == .cursor ? "cursor-transcript:\(key)" : "\(key)", provider, now.addingTimeInterval(-age),
+                    output: 1 + random(900), file: "log\(random(3))", to: store)
             }
-            for step in 0..<400 {
-                switch random(12) {
+            for key in 0..<300 { addAny(key) }
+            for step in 0..<200 {
+                switch random(10) {
                 case 0: calendar.timeZone = zones[random(zones.count)]
-                case 1: now = now.addingTimeInterval(-Double(random(random(4) == 0 ? 2 * 86_400 : 3 * 3_600)))
-                case 2:
-                    // A later copy of a response, maybe one that aged out.
-                    compare()
-                    add("\(random(500))", .claude, now.addingTimeInterval(-Double(random(3_600))), 500 + step)
-                case 3:
-                    compare()
-                    add("new\(step)", .codex, now.addingTimeInterval(-Double(random(91 * 86_400))), step)
-                default: now = now.addingTimeInterval(Double(random(3 * 3_600)))
+                case 1: now = now.addingTimeInterval(-Double(random(86_400)))
+                case 2: addAny(random(300))
+                case 3: addAny(1_000 + step * 5 + random(2), recent: true)
+                default: now = now.addingTimeInterval(Double(random(2 * 3_600)))
                 }
-                if random(3) == 0 { compare() }
-                waiting.expireRecords(now: now, calendar: calendar)
-                exact.dropRecords(before: now.addingTimeInterval(-history))
-                if waiting.records.count > exact.records.count { waited += 1 }
-                compare()
+                // Records also age out between a response and the snapshot that first counts it.
+                now = now.addingTimeInterval(Double(random(1_800)))
+                let horizon = now.addingTimeInterval(-history)
+                let expected = store.records.filter { $0.date >= horizon }
+                var saved = store.saved
+                saved.records.removeAll { $0.record.date < horizon }
+                store.dropRecords(before: horizon)
+                if store.records != expected || store.saved != saved { wrongRecords += 1 }
+                let shown = store.snapshot(plans: [:], providers: providers, now: now, calendar: calendar)
+                if shown != AgentUsageSummary.snapshot(records: store.records, limits: [:], live: [], plans: [:],
+                                                       providers: providers, now: now, calendar: calendar) { wrongSnapshots += 1 }
             }
         }
-        suite.expect(differences == 0, "records that wait to be dropped never change a snapshot, not in \(differences)")
-        suite.expect(waited > 1_000, "the comparison covers records that wait, not only \(waited) steps")
+        suite.expect(wrongRecords == 0, "dropping keeps every other record with its key and logs, except in \(wrongRecords) steps")
+        suite.expect(wrongSnapshots == 0, "a drop leaves what a full summary shows, except in \(wrongSnapshots) steps")
     }
 
     private static func storeIntegration(_ suite: TestSuite, now: Date, calendar: Calendar) {
