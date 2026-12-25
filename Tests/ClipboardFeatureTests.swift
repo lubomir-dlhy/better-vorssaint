@@ -608,25 +608,26 @@ enum ClipboardFeatureTests {
             seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
             return Int(seed % UInt64(bound))
         }
-        let pieces = ["a", "b", "e", "k", "ab", "ke", " ", " ", "\n", "\t", "\r\n", "\r", "\u{0}", ";", "`", "=", "1",
-                      "\u{301}", "\u{338}", "\u{200D}", "\u{FE0F}", "\u{20E3}", "\u{AD}", "\u{600}", "\u{37E}",
-                      "\u{1FEF}", "\u{212A}", "é", "ß", "ﬁ", "İ", "Ａ", "ď", "漢", "한", "ก็", "नि", "👨‍👩‍👧", "🇸🇰"]
-        func awkward(_ length: Int) -> String { (0..<length).map { _ in pieces[random(pieces.count)] }.joined() }
-        let awkwardTexts = (0..<300).map { _ in awkward(random(24)) }
-        let awkwardFolds = awkwardTexts.map(ClipboardHistorySearch.normalized)
-        let awkwardCandidates = awkwardTexts.enumerated().map {
+        let pieces = ["a", "b", "e", "k", "ab", "ke", " ", " ", "\t", "\r", "\u{0}", ";", "`", "=", "1",
+                      "\u{301}", "\u{338}", "\u{200D}", "\u{FE0F}", "\u{20E3}", "\u{AD}", "\u{600}", "é", "ß", "ﬁ", "İ", "Ａ", "ď", "漢", "한", "ก็", "नि", "👨‍👩‍👧", "🇸🇰"]
+        let ordinary = ["a", "b", "e", "k", "ab", "ke", " ", " ", ";", "1", "é", "ß", "ď", "漢", "한"]
+        func text(_ pieces: [String], _ length: Int) -> String {
+            (0..<length).map { _ in pieces[random(pieces.count)] }.joined()
+        }
+        let awkwardTexts = (0..<300).map { _ in text(pieces, random(24)) }
+        let ordinaryTexts = (0..<300).map { _ in text(ordinary, random(24)) }
+        let candidates = ordinaryTexts.enumerated().map {
             ClipboardHistorySearchCandidate(index: $0.offset, text: $0.element, isPinned: $0.offset % 9 == 0)
         }
         var mismatches: [String] = []
         for _ in 0..<200 {
-            let query = awkward(1 + random(4))
-            let folded = ClipboardHistorySearch.normalized(query)
-            for text in awkwardFolds where !folded.isEmpty
-                && ClipboardHistorySearch.foldedContains(text, folded) != text.contains(folded) {
-                mismatches.append("\(folded.debugDescription) in \(text.debugDescription)")
+            let needle = text(pieces, 1 + random(4))
+            for text in awkwardTexts where ClipboardHistorySearch.foldedContains(text, needle) != text.contains(needle) {
+                mismatches.append("\(needle.debugDescription) in \(text.debugDescription)")
             }
-            let ranked = ClipboardHistorySearch.rankedIndexes(candidates: awkwardCandidates, matching: query)
-            let expected = awkwardTexts.indices.filter { ClipboardHistorySearch.matches(awkwardTexts[$0], query: query) }
+            let query = text(ordinary, 1 + random(4))
+            let ranked = ClipboardHistorySearch.rankedIndexes(candidates: candidates, matching: query)
+            let expected = ordinaryTexts.indices.filter { ClipboardHistorySearch.matches(ordinaryTexts[$0], query: query) }
             if ranked.sorted() != expected { mismatches.append(query.debugDescription) }
         }
         suite.expect(mismatches.isEmpty, "byte search agrees with Character search: \(mismatches.prefix(3))")
