@@ -111,10 +111,28 @@ final class L10n: ObservableObject {
     static let shared = L10n()
 
     @Published var language: AppLanguage {
-        didSet { UserDefaults.standard.set(language.rawValue, forKey: DefaultsKey.language) }
+        didSet {
+            catalog = Self.address(of: language)
+            UserDefaults.standard.set(language.rawValue, forKey: DefaultsKey.language)
+        }
     }
 
-    var s: Strings { Strings.localized(language) }
+    // Lends the catalog by address, so `s.field` reads one field instead of
+    // copying them all. `{ catalog.pointee }` is the slower equivalent.
+    var s: Strings { unsafeAddress { catalog } }
+
+    private var catalog: UnsafePointer<Strings>!
+    private static var addresses: [AppLanguage: UnsafePointer<Strings>] = [:]
+
+    /// Never freed, because another thread may still be reading the old language.
+    private static func address(of language: AppLanguage) -> UnsafePointer<Strings> {
+        if let address = addresses[language] { return address }
+        let copy = UnsafeMutablePointer<Strings>.allocate(capacity: 1)
+        copy.initialize(to: Strings.localized(language))
+        OSMemoryBarrier()
+        addresses[language] = UnsafePointer(copy)
+        return UnsafePointer(copy)
+    }
 
     private init() {
         if let raw = UserDefaults.standard.string(forKey: DefaultsKey.language),
@@ -123,6 +141,7 @@ final class L10n: ObservableObject {
         } else {
             language = .systemDefault
         }
+        catalog = Self.address(of: language)
     }
 }
 
