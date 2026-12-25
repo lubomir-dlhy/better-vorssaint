@@ -183,7 +183,7 @@ enum NotchDownloadScanTests {
         let handles = try targets.map { try FileHandle(forWritingTo: $0) }
         defer { handles.forEach { try? $0.close() } }
         for handle in handles { try handle.seekToEnd() }
-        let before = listings(), refreshes = service.refreshes
+        let before = listings(), refreshes = service.refreshes, started = ProcessInfo.processInfo.systemUptime
         for _ in 0..<60 {
             for handle in handles { try handle.write(contentsOf: Data(count: 100)) }
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
@@ -191,7 +191,9 @@ enum NotchDownloadScanTests {
         suite.expect(wait { plain.allSatisfy { bytes($0) == 6001 } && bytes(package) == 6005 },
                      "five downloads growing at once all show their final size")
         suite.expect(listings() == before, "growth lists the folder \(listings() - before) times instead of never")
-        suite.expect((2...12).contains(service.refreshes - refreshes), "progress keeps its throttle")
+        let most = Int((ProcessInfo.processInfo.systemUptime - started) / 0.3) + 1
+        suite.expect((2...most).contains(service.refreshes - refreshes),
+                     "progress refreshed \(service.refreshes - refreshes) times, over the \(most) its throttle allows")
 
         let failures = service.failures
         try files.moveItem(at: plain[0], to: plain[0].deletingPathExtension())
