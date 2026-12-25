@@ -59,3 +59,18 @@ struct ScreenshotImageFile {
         return false
     }
 }
+
+/// Encodes a preview's capture before Copy or Save asks for it. An earlier
+/// click waits only for the rest of the encode.
+final class ScreenshotPreparedPNG {
+    private let queue = DispatchQueue(label: "com.vorssaint.utils.screenshot-prepared-png", qos: .userInitiated)
+    private lazy var encoded: Data? = autoreleasepool(invoking: encode)
+    private let encode: () -> Data?
+
+    init(_ encode: @escaping () -> Data?) { self.encode = encode }
+
+    /// The first read encodes, so a click before `start` still gets its data.
+    var data: Data? { queue.sync { encoded } }
+
+    func start() { queue.async { [weak self] in _ = self?.encoded } }
+}
