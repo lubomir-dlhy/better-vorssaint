@@ -2,16 +2,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Rename user-visible "Vorssaint" text to "Vorst".
 
-Idempotent: run it after every upstream merge. Only string literals in Swift
-sources and values in plist/.strings resources change; identifiers, comments,
-bundle IDs, URLs and the credit kept in VorstBrand.swift are left alone.
+build.sh --dev runs it on a copy of the repository, so the committed sources
+keep upstream's wording. Only string literals in Swift sources and values in
+plist/.strings resources change; identifiers, comments, bundle IDs, URLs and
+the credit kept in VorstBrand.swift are left alone.
 """
 import pathlib
 import re
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-WORD = re.compile(r"(?<![A-Za-z0-9_.])Vorssaint(?![A-Z0-9_/]|\.[A-Za-z]|:\S|-[a-z0-9])")
+if len(sys.argv) != 2:
+    sys.exit("usage: rebrand.py <copy of the repository>")
+ROOT = pathlib.Path(sys.argv[1]).resolve()
+WORD = re.compile(r"(?<![A-Za-z0-9_.])Vorssaint(?![A-Z0-9_/]|\.[A-Za-z]|:\S|-update[.-])")
 # Literals other code matches by value: internal audio devices, the legacy
 # bundle name and upstream's release-note footer.
 KEEP_LITERAL = re.compile(r"^Vorssaint (Mixer|AirPlay|Island Levels|Recorder)$|^Vorssaint Utils\.app$|drag Vorssaint to Applications\.$")

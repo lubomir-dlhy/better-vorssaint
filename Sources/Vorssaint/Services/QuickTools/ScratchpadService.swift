@@ -437,6 +437,8 @@ final class ScratchpadService: NSObject, ObservableObject, NSWindowDelegate {
         textView = view
     }
 
+    var previewDocument: (text: String, editor: NSTextView?) { (text, textView) }
+
     /// Document actions keep focus in their host. Only an explicit show may
     /// bring the floating pad forward while the island or another app is key.
     private func focusText(requiresKeyWindow: Bool = true) {
@@ -477,7 +479,7 @@ final class ScratchpadService: NSObject, ObservableObject, NSWindowDelegate {
                                            styleMask: [.borderless, .nonactivatingPanel, .resizable],
                                            backing: .buffered,
                                            defer: false)
-        panel.title = "Vorst"
+        panel.title = "Vorssaint"
         panel.isReleasedWhenClosed = false
         // Dragging inside the pad must select text, never move the window;
         // the header strip is the handle.

@@ -49,11 +49,14 @@ extension FeatureStrings {
     static func quickToggles(_ language: AppLanguage) -> QuickToggleFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -90,7 +93,7 @@ extension QuickToggleFeatureStrings {
         quitAppsKeptBadge: "Kept",
         quitAppsEmpty: "No other apps are open.",
         exceptionsTitle: "Kept apps",
-        exceptionsCaption: "Quit all leaves these apps running. Finder, Vorst and Phone are always kept. You can still quit a kept app from its own row.",
+        exceptionsCaption: "Quit all leaves these apps running. Finder, Vorssaint and Phone are always kept. You can still quit a kept app from its own row.",
         ejectTitle: "Eject all disks",
         ejectCaption: "Safely ejects every external disk.",
         hiddenFilesShow: "Show hidden files",
@@ -105,6 +108,45 @@ extension QuickToggleFeatureStrings {
         screenSaverTitle: "Start the screen saver",
         screenSaverCaption: "Starts right away, on every display.",
         actionFailed: "Could not complete."
+    )
+
+    static let nl = QuickToggleFeatureStrings(
+        pageTitle: "Snelle schakelaars",
+        hubDescription: "Acties met één klik, zoals donkere modus en Prullenmand",
+        panelCaption: "Systeemacties met één klik in het menubalkpaneel en het snelpaneel.",
+        darkModeToDark: "Schakel naar donkere modus",
+        darkModeToLight: "Schakel naar lichte modus",
+        darkModeCaption: "Wijzigt de weergave van het hele systeem.",
+        emptyTrashTitle: "Leeg de prullenmand",
+        emptyTrashCaption: "Verwijdert alles uit de prullenmand.",
+        emptyTrashConfirmTitle: "De prullenmand legen?",
+        emptyTrashConfirmMessage: "Alle onderdelen in de prullenmand worden verwijderd. Dit kan niet ongedaan worden gemaakt.",
+        emptyTrashConfirmButton: "Leeg de prullenmand",
+        quitAllTitle: "Stop alle apps",
+        quitOthersTitle: "Stop alle apps behalve de voorste",
+        quitAppsHeader: "Geopende apps",
+        quitAppsQuitAll: "Stop alle",
+        quitAppsQuitAllExcept: "Stop alle behalve %@",
+        quitAppsQuitOne: "Stop %@",
+        quitAppsFrontBadge: "Voorste",
+        quitAppsKeptBadge: "Behouden",
+        quitAppsEmpty: "Er zijn geen andere apps geopend.",
+        exceptionsTitle: "Te behouden apps",
+        exceptionsCaption: "‘Stop alle’ laat deze apps actief. Finder, Vorssaint en Telefoon blijven altijd actief. Je kunt een behouden app wel via de eigen rij stoppen.",
+        ejectTitle: "Verwijder alle schijven",
+        ejectCaption: "Verwijdert elke externe schijf veilig.",
+        hiddenFilesShow: "Toon verborgen bestanden",
+        hiddenFilesHide: "Verberg verborgen bestanden",
+        desktopIconsHide: "Verberg bureaubladsymbolen",
+        desktopIconsShow: "Toon bureaubladsymbolen",
+        finderRestartCaption: "Finder wordt herstart om dit toe te passen.",
+        lockScreenTitle: "Vergrendel het scherm",
+        lockScreenCaption: "Vraagt om het wachtwoord om terug te keren.",
+        displayOffTitle: "Schakel het beeldscherm uit",
+        displayOffCaption: "De Mac blijft actief met uitgeschakeld beeldscherm.",
+        screenSaverTitle: "Start de schermbeveiliging",
+        screenSaverCaption: "Start direct op elk beeldscherm.",
+        actionFailed: "Uitvoeren mislukt."
     )
 
     static let ptBR = QuickToggleFeatureStrings(
@@ -129,7 +171,7 @@ extension QuickToggleFeatureStrings {
         quitAppsKeptBadge: "Mantido",
         quitAppsEmpty: "Nenhum outro app está aberto.",
         exceptionsTitle: "Apps mantidos",
-        exceptionsCaption: "Encerrar todos deixa estes apps abertos. O Finder, o Vorst e o Phone são sempre mantidos. Você ainda pode encerrar um app mantido na própria linha.",
+        exceptionsCaption: "Encerrar todos deixa estes apps abertos. O Finder, o Vorssaint e o Phone são sempre mantidos. Você ainda pode encerrar um app mantido na própria linha.",
         ejectTitle: "Ejetar todos os discos",
         ejectCaption: "Ejeta com segurança todos os discos externos.",
         hiddenFilesShow: "Mostrar arquivos ocultos",
@@ -168,7 +210,7 @@ extension QuickToggleFeatureStrings {
         quitAppsKeptBadge: "Korunuyor",
         quitAppsEmpty: "Açık başka uygulama yok.",
         exceptionsTitle: "Korunan uygulamalar",
-        exceptionsCaption: "Tümünü kapat bu uygulamaları açık bırakır. Finder, Vorst ve Phone her zaman korunur. Korunan bir uygulamayı yine de kendi satırından kapatabilirsiniz.",
+        exceptionsCaption: "Tümünü kapat bu uygulamaları açık bırakır. Finder, Vorssaint ve Phone her zaman korunur. Korunan bir uygulamayı yine de kendi satırından kapatabilirsiniz.",
         ejectTitle: "Tüm diskleri çıkar",
         ejectCaption: "Tüm harici diskleri güvenle çıkarır.",
         hiddenFilesShow: "Gizli dosyaları göster",
@@ -207,7 +249,7 @@ extension QuickToggleFeatureStrings {
         quitAppsKeptBadge: "Оставлено",
         quitAppsEmpty: "Других открытых приложений нет.",
         exceptionsTitle: "Оставляемые приложения",
-        exceptionsCaption: "«Закрыть все» не закрывает эти приложения. Finder, Vorst и Phone оставляются всегда. Оставленное приложение можно закрыть в его строке.",
+        exceptionsCaption: "«Закрыть все» не закрывает эти приложения. Finder, Vorssaint и Phone оставляются всегда. Оставленное приложение можно закрыть в его строке.",
         ejectTitle: "Извлечь все диски",
         ejectCaption: "Безопасно извлекает все внешние диски.",
         hiddenFilesShow: "Показать скрытые файлы",
@@ -246,7 +288,7 @@ extension QuickToggleFeatureStrings {
         quitAppsKeptBadge: "Se mantiene",
         quitAppsEmpty: "No hay otras apps abiertas.",
         exceptionsTitle: "Apps que se mantienen",
-        exceptionsCaption: "Salir de todas deja estas apps abiertas. Finder, Vorst y Phone se mantienen siempre. Aún puedes salir de una app que se mantiene desde su propia fila.",
+        exceptionsCaption: "Salir de todas deja estas apps abiertas. Finder, Vorssaint y Phone se mantienen siempre. Aún puedes salir de una app que se mantiene desde su propia fila.",
         ejectTitle: "Expulsar todos los discos",
         ejectCaption: "Expulsa con seguridad todos los discos externos.",
         hiddenFilesShow: "Mostrar archivos ocultos",
@@ -261,6 +303,45 @@ extension QuickToggleFeatureStrings {
         screenSaverTitle: "Iniciar el salvapantallas",
         screenSaverCaption: "Empieza al momento, en todas las pantallas.",
         actionFailed: "No se pudo completar."
+    )
+
+    static let ca = QuickToggleFeatureStrings(
+        pageTitle: "Accions ràpides",
+        hubDescription: "Accions d’un sol clic, com ara el mode fosc i la paperera",
+        panelCaption: "Accions del sistema d’un sol clic al tauler de la barra de menús i al tauler ràpid.",
+        darkModeToDark: "Canvia al mode fosc",
+        darkModeToLight: "Canvia al mode clar",
+        darkModeCaption: "Canvia l’aspecte de tot el sistema.",
+        emptyTrashTitle: "Buida la paperera",
+        emptyTrashCaption: "Elimina tot el contingut de la paperera.",
+        emptyTrashConfirmTitle: "Vols buidar la paperera?",
+        emptyTrashConfirmMessage: "S’eliminaran tots els ítems de la paperera. Aquesta acció no es pot desfer.",
+        emptyTrashConfirmButton: "Buida la paperera",
+        quitAllTitle: "Surt de totes les apps",
+        quitOthersTitle: "Surt de totes les apps excepte la de primer pla",
+        quitAppsHeader: "Apps obertes",
+        quitAppsQuitAll: "Surt de totes",
+        quitAppsQuitAllExcept: "Surt de totes excepte %@",
+        quitAppsQuitOne: "Surt de %@",
+        quitAppsFrontBadge: "Primer pla",
+        quitAppsKeptBadge: "Conservada",
+        quitAppsEmpty: "No hi ha cap altra app oberta.",
+        exceptionsTitle: "Apps conservades",
+        exceptionsCaption: "“Surt de totes” deixa aquestes apps obertes. El Finder, el Vorssaint i l’app Telèfon es conserven sempre. Tot i això, pots sortir d’una app conservada des de la seva fila.",
+        ejectTitle: "Expulsa tots els discos",
+        ejectCaption: "Expulsa amb seguretat tots els discos externs.",
+        hiddenFilesShow: "Mostra els arxius ocults",
+        hiddenFilesHide: "Deixa de mostrar els arxius ocults",
+        desktopIconsHide: "Oculta les icones de l’escriptori",
+        desktopIconsShow: "Mostra les icones de l’escriptori",
+        finderRestartCaption: "El Finder es reinicia per aplicar el canvi.",
+        lockScreenTitle: "Bloqueja la pantalla",
+        lockScreenCaption: "Demana la contrasenya per tornar-hi.",
+        displayOffTitle: "Apaga la pantalla",
+        displayOffCaption: "El Mac continua funcionant amb la pantalla apagada.",
+        screenSaverTitle: "Activa l’estalvi de pantalla",
+        screenSaverCaption: "S’activa immediatament, a totes les pantalles.",
+        actionFailed: "No s’ha pogut completar."
     )
 
     static let sk = QuickToggleFeatureStrings(
@@ -285,7 +366,7 @@ extension QuickToggleFeatureStrings {
         quitAppsKeptBadge: "Ponechaná",
         quitAppsEmpty: "Nie sú otvorené žiadne ďalšie aplikácie.",
         exceptionsTitle: "Ponechané aplikácie",
-        exceptionsCaption: "Ukončiť všetky nechá tieto aplikácie otvorené. Finder, Vorst a Telefón sú ponechané vždy. Ponechanú aplikáciu môžete aj tak ukončiť v jej vlastnom riadku.",
+        exceptionsCaption: "Ukončiť všetky nechá tieto aplikácie otvorené. Finder, Vorssaint a Telefón sú ponechané vždy. Ponechanú aplikáciu môžete aj tak ukončiť v jej vlastnom riadku.",
         ejectTitle: "Vysunúť všetky disky",
         ejectCaption: "Bezpečne vysunie každý externý disk.",
         hiddenFilesShow: "Zobraziť skryté súbory",
@@ -300,6 +381,45 @@ extension QuickToggleFeatureStrings {
         screenSaverTitle: "Spustiť šetrič obrazovky",
         screenSaverCaption: "Spustí sa hneď, na všetkých displejoch.",
         actionFailed: "Nepodarilo sa dokončiť."
+    )
+
+    static let cs = QuickToggleFeatureStrings(
+        pageTitle: "Rychlé přepínače",
+        hubDescription: "Akce na jedno kliknutí, jako tmavý režim a Koš",
+        panelCaption: "Systémové akce na jedno kliknutí v panelu na liště a v rychlém panelu.",
+        darkModeToDark: "Přepnout na tmavý režim",
+        darkModeToLight: "Přepnout na světlý režim",
+        darkModeCaption: "Změní vzhled celého systému.",
+        emptyTrashTitle: "Vysypat Koš",
+        emptyTrashCaption: "Odstraní vše z Koše.",
+        emptyTrashConfirmTitle: "Vysypat Koš?",
+        emptyTrashConfirmMessage: "Všechny položky v Koši budou odstraněny. Tuto akci nelze vrátit zpět.",
+        emptyTrashConfirmButton: "Vysypat Koš",
+        quitAllTitle: "Ukončit všechny aplikace",
+        quitOthersTitle: "Ukončit všechny aplikace kromě té vepředu",
+        quitAppsHeader: "Otevřené aplikace",
+        quitAppsQuitAll: "Ukončit všechny",
+        quitAppsQuitAllExcept: "Ukončit všechny kromě %@",
+        quitAppsQuitOne: "Ukončit %@",
+        quitAppsFrontBadge: "Vepředu",
+        quitAppsKeptBadge: "Ponechaná",
+        quitAppsEmpty: "Nejsou otevřené žádné další aplikace.",
+        exceptionsTitle: "Ponechané aplikace",
+        exceptionsCaption: "Ukončit všechny nechá tyto aplikace otevřené. Finder, Vorssaint a Telefon jsou ponechány vždy. Ponechanou aplikaci můžete i tak ukončit v jejím vlastním řádku.",
+        ejectTitle: "Vysunout všechny disky",
+        ejectCaption: "Bezpečně vysune každý externí disk.",
+        hiddenFilesShow: "Zobrazit skryté soubory",
+        hiddenFilesHide: "Skrýt skryté soubory",
+        desktopIconsHide: "Skrýt ikony na ploše",
+        desktopIconsShow: "Zobrazit ikony na ploše",
+        finderRestartCaption: "Finder se restartuje, aby změnu použil.",
+        lockScreenTitle: "Zamknout obrazovku",
+        lockScreenCaption: "Při návratu požádá o heslo.",
+        displayOffTitle: "Vypnout displej",
+        displayOffCaption: "Mac běží dál i s vypnutou obrazovkou.",
+        screenSaverTitle: "Spustit spořič obrazovky",
+        screenSaverCaption: "Spustí se hned, na všech displejích.",
+        actionFailed: "Nepodařilo se dokončit."
     )
 
     static let de = QuickToggleFeatureStrings(
@@ -324,7 +444,7 @@ extension QuickToggleFeatureStrings {
         quitAppsKeptBadge: "Bleibt",
         quitAppsEmpty: "Keine anderen Apps sind geöffnet.",
         exceptionsTitle: "Apps, die bleiben",
-        exceptionsCaption: "Alle beenden lässt diese Apps geöffnet. Finder, Vorst und Phone bleiben immer. Eine App, die bleibt, kannst du trotzdem in ihrer eigenen Zeile beenden.",
+        exceptionsCaption: "Alle beenden lässt diese Apps geöffnet. Finder, Vorssaint und Phone bleiben immer. Eine App, die bleibt, kannst du trotzdem in ihrer eigenen Zeile beenden.",
         ejectTitle: "Alle Festplatten auswerfen",
         ejectCaption: "Wirft alle externen Festplatten sicher aus.",
         hiddenFilesShow: "Versteckte Dateien einblenden",
@@ -363,7 +483,7 @@ extension QuickToggleFeatureStrings {
         quitAppsKeptBadge: "Conservée",
         quitAppsEmpty: "Aucune autre app n’est ouverte.",
         exceptionsTitle: "Apps conservées",
-        exceptionsCaption: "Tout quitter laisse ces apps ouvertes. Finder, Vorst et Phone sont toujours conservées. Vous pouvez quand même quitter une app conservée depuis sa ligne.",
+        exceptionsCaption: "Tout quitter laisse ces apps ouvertes. Finder, Vorssaint et Phone sont toujours conservées. Vous pouvez quand même quitter une app conservée depuis sa ligne.",
         ejectTitle: "Éjecter tous les disques",
         ejectCaption: "Éjecte en toute sécurité tous les disques externes.",
         hiddenFilesShow: "Afficher les fichiers masqués",
@@ -402,7 +522,7 @@ extension QuickToggleFeatureStrings {
         quitAppsKeptBadge: "Mantenuta",
         quitAppsEmpty: "Nessun’altra app è aperta.",
         exceptionsTitle: "App mantenute",
-        exceptionsCaption: "Esci da tutte lascia aperte queste app. Finder, Vorst e Phone sono sempre mantenute. Puoi comunque uscire da un’app mantenuta dalla sua riga.",
+        exceptionsCaption: "Esci da tutte lascia aperte queste app. Finder, Vorssaint e Phone sono sempre mantenute. Puoi comunque uscire da un’app mantenuta dalla sua riga.",
         ejectTitle: "Espelli tutti i dischi",
         ejectCaption: "Espelle in sicurezza tutti i dischi esterni.",
         hiddenFilesShow: "Mostra i file nascosti",
@@ -441,7 +561,7 @@ extension QuickToggleFeatureStrings {
         quitAppsKeptBadge: "保持",
         quitAppsEmpty: "ほかに開いているアプリはありません。",
         exceptionsTitle: "保持するアプリ",
-        exceptionsCaption: "すべて終了しても、これらのアプリは開いたままです。Finder、Vorst、電話は常に保持されます。保持するアプリも、その行から個別に終了できます。",
+        exceptionsCaption: "すべて終了しても、これらのアプリは開いたままです。Finder、Vorssaint、電話は常に保持されます。保持するアプリも、その行から個別に終了できます。",
         ejectTitle: "すべてのディスクを取り出す",
         ejectCaption: "すべての外部ディスクを安全に取り出します。",
         hiddenFilesShow: "不可視ファイルを表示",
@@ -480,7 +600,7 @@ extension QuickToggleFeatureStrings {
         quitAppsKeptBadge: "유지",
         quitAppsEmpty: "열려 있는 다른 앱이 없습니다.",
         exceptionsTitle: "유지하는 앱",
-        exceptionsCaption: "모두 종료해도 이 앱들은 열린 상태로 남습니다. Finder, Vorst, 전화는 항상 유지됩니다. 유지하는 앱도 해당 행에서 따로 종료할 수 있습니다.",
+        exceptionsCaption: "모두 종료해도 이 앱들은 열린 상태로 남습니다. Finder, Vorssaint, 전화는 항상 유지됩니다. 유지하는 앱도 해당 행에서 따로 종료할 수 있습니다.",
         ejectTitle: "모든 디스크 추출",
         ejectCaption: "모든 외장 디스크를 안전하게 추출합니다.",
         hiddenFilesShow: "숨겨진 파일 보기",
@@ -519,7 +639,7 @@ extension QuickToggleFeatureStrings {
         quitAppsKeptBadge: "保留",
         quitAppsEmpty: "没有其他打开的应用。",
         exceptionsTitle: "保留的应用",
-        exceptionsCaption: "全部退出时，这些应用会保持打开。Finder、Vorst 和“电话”始终保留。仍可在保留的应用所在行单独退出它。",
+        exceptionsCaption: "全部退出时，这些应用会保持打开。Finder、Vorssaint 和“电话”始终保留。仍可在保留的应用所在行单独退出它。",
         ejectTitle: "推出所有磁盘",
         ejectCaption: "安全推出所有外置磁盘。",
         hiddenFilesShow: "显示隐藏的文件",
@@ -558,7 +678,7 @@ extension QuickToggleFeatureStrings {
         quitAppsKeptBadge: "保留",
         quitAppsEmpty: "沒有其他開啟中的 App。",
         exceptionsTitle: "保留的 App",
-        exceptionsCaption: "全部結束時，這些 App 會保持開啟。Finder、Vorst 和「電話」一律保留。仍可在保留的 App 所在列單獨結束它。",
+        exceptionsCaption: "全部結束時，這些 App 會保持開啟。Finder、Vorssaint 和「電話」一律保留。仍可在保留的 App 所在列單獨結束它。",
         ejectTitle: "退出所有磁碟",
         ejectCaption: "安全退出所有外接磁碟。",
         hiddenFilesShow: "顯示隱藏的檔案",
@@ -597,7 +717,7 @@ extension QuickToggleFeatureStrings {
         quitAppsKeptBadge: "保留",
         quitAppsEmpty: "沒有其他開啟中的 App。",
         exceptionsTitle: "保留的 App",
-        exceptionsCaption: "全部結束時，這些 App 會保持開啟。Finder、Vorst 和「電話」一律保留。仍可在保留的 App 所在列單獨結束它。",
+        exceptionsCaption: "全部結束時，這些 App 會保持開啟。Finder、Vorssaint 和「電話」一律保留。仍可在保留的 App 所在列單獨結束它。",
         ejectTitle: "推出所有磁碟",
         ejectCaption: "安全推出所有外置磁碟。",
         hiddenFilesShow: "顯示隱藏的檔案",
@@ -635,7 +755,7 @@ extension QuickToggleFeatureStrings {
         quitAppsKeptBadge: "Залишена",
         quitAppsEmpty: "Інших відкритих програм немає.",
         exceptionsTitle: "Залишені програми",
-        exceptionsCaption: "«Закрити всі» не закриває ці програми. Finder, Vorst і Телефон залишаються завжди. Залишену програму все одно можна закрити в її рядку.",
+        exceptionsCaption: "«Закрити всі» не закриває ці програми. Finder, Vorssaint і Телефон залишаються завжди. Залишену програму все одно можна закрити в її рядку.",
         ejectTitle: "Вийняти всі диски",
         ejectCaption: "Безпечно виймає всі зовнішні диски.",
         hiddenFilesShow: "Показати приховані файли",

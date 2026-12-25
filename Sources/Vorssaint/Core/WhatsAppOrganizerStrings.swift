@@ -38,9 +38,12 @@ struct WhatsAppOrganizerStrings {
     static func localized(_ language: AppLanguage) -> WhatsAppOrganizerStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .tr: return .tr
         case .ru: return .ru
         case .de: return .de
@@ -62,7 +65,7 @@ extension WhatsAppOrganizerStrings {
         experimental: "Experimental",
         description: "Moves stable WhatsApp downloads to a dedicated folder and detects exact repeat downloads.",
         enabled: "Organize automatically",
-        enabledCaption: "WhatsApp may download a moved file again. Vorst cannot prevent the network download, but it can detect and discard an identical extra copy.",
+        enabledCaption: "WhatsApp may download a moved file again. Vorssaint cannot prevent the network download, but it can detect and discard an identical extra copy.",
         destination: "Destination folder",
         chooseFolder: "Choose…",
         useDefault: "Use Downloads/WhatsApp",
@@ -90,12 +93,45 @@ extension WhatsAppOrganizerStrings {
         privacyNote: "To identify exact duplicates, file bytes are read locally only while calculating a cryptographic digest. Contents and chats are never stored or uploaded."
     )
 
+    static let nl = WhatsAppOrganizerStrings(
+        title: "Automatisch ordenen",
+        experimental: "Experimenteel",
+        description: "Verplaatst stabiele WhatsApp-downloads naar een aparte map en herkent exact herhaalde downloads.",
+        enabled: "Orden automatisch",
+        enabledCaption: "WhatsApp kan een verplaatst bestand opnieuw downloaden. Vorssaint kan de netwerkdownload niet voorkomen, maar wel een identieke extra kopie herkennen en verwijderen.",
+        destination: "Doelmap",
+        chooseFolder: "Kies…",
+        useDefault: "Gebruik Downloads/WhatsApp",
+        invalidDestination: "Kies een andere map dan Downloads zelf.",
+        organization: "Mapstructuur",
+        flat: "Geen submappen",
+        byType: "Op bestandstype",
+        byMonth: "Op jaar en maand",
+        delay: "Wacht vóór verplaatsen",
+        minutesFormat: "%d min",
+        duplicateAction: "Als hetzelfde bestand opnieuw wordt gedownload",
+        trashDuplicate: "Verplaats de nieuwe kopie naar de prullenmand",
+        keepBoth: "Behoud beide kopieën",
+        replaceExisting: "Vervang de geordende kopie",
+        duplicateCaption: "Duplicaten worden bevestigd met een eigen SHA-256-controlewaarde. De geordende kopie wordt opnieuw gecontroleerd voordat een andere kopie wordt verwijderd.",
+        organizeNow: "Orden geschikte bestanden nu",
+        undo: "Maak laatste ordening ongedaan",
+        waiting: "Downloads volgen",
+        working: "WhatsApp-bestanden ordenen…",
+        resultFormat: "Verplaatst: %1$d · Duplicaten: %2$d · Mislukt: %3$d",
+        lastRunFormat: "Laatste ordening %@ · Verplaatst: %d · Duplicaten: %d · Mislukt: %d",
+        neverRun: "Er is nog geen ordening uitgevoerd.",
+        notificationTitle: "WhatsApp ordenen",
+        notificationFormat: "Bestanden geordend: %1$d. Dubbele downloads afgehandeld: %2$d. Mislukt: %3$d.",
+        privacyNote: "Om exacte duplicaten te herkennen, worden bestandsbytes alleen lokaal gelezen tijdens het berekenen van een cryptografische controlewaarde. Inhoud en chats worden nooit bewaard of geüpload."
+    )
+
     static let es = WhatsAppOrganizerStrings(
         title: "Organización automática",
         experimental: "Experimental",
         description: "Mueve las descargas estables de WhatsApp a una carpeta específica y detecta las descargas repetidas exactas.",
         enabled: "Organizar automáticamente",
-        enabledCaption: "WhatsApp puede volver a descargar un archivo movido. Vorst no puede impedir esa descarga, pero sí detectar y descartar una nueva copia idéntica.",
+        enabledCaption: "WhatsApp puede volver a descargar un archivo movido. Vorssaint no puede impedir esa descarga, pero sí detectar y descartar una nueva copia idéntica.",
         destination: "Carpeta de destino",
         chooseFolder: "Elegir…",
         useDefault: "Usar Descargas/WhatsApp",
@@ -123,12 +159,45 @@ extension WhatsAppOrganizerStrings {
         privacyNote: "Para reconocer duplicados exactos, los bytes del archivo solo se leen localmente mientras se calcula una huella criptográfica. El contenido y los chats nunca se guardan ni se envían."
     )
 
+    static let ca = WhatsAppOrganizerStrings(
+        title: "Organització automàtica",
+        experimental: "Experimental",
+        description: "Mou les descàrregues estables del WhatsApp a una carpeta específica i detecta les descàrregues repetides idèntiques.",
+        enabled: "Organitza automàticament",
+        enabledCaption: "El WhatsApp pot tornar a descarregar un arxiu mogut. El Vorssaint no pot impedir la descàrrega per la xarxa, però pot detectar i descartar una còpia addicional idèntica.",
+        destination: "Carpeta de destinació",
+        chooseFolder: "Tria…",
+        useDefault: "Utilitza Descàrregues/WhatsApp",
+        invalidDestination: "Tria una carpeta diferent de Descàrregues.",
+        organization: "Estructura de carpetes",
+        flat: "Sense subcarpetes",
+        byType: "Per tipus d’arxiu",
+        byMonth: "Per any i mes",
+        delay: "Espera abans de moure",
+        minutesFormat: "%d min",
+        duplicateAction: "Quan el mateix arxiu es torna a descarregar",
+        trashDuplicate: "Trasllada la còpia nova a la paperera",
+        keepBoth: "Conserva totes dues còpies",
+        replaceExisting: "Substitueix la còpia organitzada",
+        duplicateCaption: "Els duplicats es confirmen amb un resum SHA-256 privat. La còpia organitzada es torna a comprovar abans de descartar-ne una altra.",
+        organizeNow: "Organitza ara els arxius aptes",
+        undo: "Desfés l’última organització",
+        waiting: "S’està supervisant Descàrregues",
+        working: "S’estan organitzant els arxius del WhatsApp…",
+        resultFormat: "Moguts: %1$d · Duplicats: %2$d · Errors: %3$d",
+        lastRunFormat: "Última organització (%@) · Moguts: %d · Duplicats: %d · Errors: %d",
+        neverRun: "Encara no s’ha fet cap organització.",
+        notificationTitle: "Organització del WhatsApp",
+        notificationFormat: "Arxius organitzats: %1$d. Descàrregues duplicades gestionades: %2$d. Errors: %3$d.",
+        privacyNote: "Per identificar duplicats exactes, els bytes dels arxius només es llegeixen localment mentre es calcula un resum criptogràfic. El contingut i els xats no es desen ni es pugen mai."
+    )
+
     static let sk = WhatsAppOrganizerStrings(
         title: "Automatická organizácia",
         experimental: "Experimentálne",
         description: "Presúva stabilné stiahnuté súbory z WhatsAppu do vyhradeného priečinka a rozpoznáva presne opakované sťahovania.",
         enabled: "Organizovať automaticky",
-        enabledCaption: "WhatsApp môže presunutý súbor stiahnuť znova. Vorst nedokáže zabrániť sieťovému sťahovaniu, ale dokáže rozpoznať a odstrániť identickú ďalšiu kópiu.",
+        enabledCaption: "WhatsApp môže presunutý súbor stiahnuť znova. Vorssaint nedokáže zabrániť sieťovému sťahovaniu, ale dokáže rozpoznať a odstrániť identickú ďalšiu kópiu.",
         destination: "Cieľový priečinok",
         chooseFolder: "Vybrať…",
         useDefault: "Použiť Stiahnuté/WhatsApp",
@@ -156,12 +225,45 @@ extension WhatsAppOrganizerStrings {
         privacyNote: "Na rozpoznanie presných duplikátov sa bajty súboru čítajú iba lokálne počas výpočtu kryptografického odtlačku. Obsah a konverzácie sa nikdy neukladajú ani neodosielajú."
     )
 
+    static let cs = WhatsAppOrganizerStrings(
+        title: "Automatická organizace",
+        experimental: "Experimentální",
+        description: "Přesouvá stabilní stažené soubory z WhatsAppu do vyhrazené složky a rozpoznává přesně opakovaná stahování.",
+        enabled: "Organizovat automaticky",
+        enabledCaption: "WhatsApp může přesunutý soubor stáhnout znovu. Vorssaint nedokáže zabránit síťovému stahování, ale dokáže rozpoznat a odstranit identickou další kopii.",
+        destination: "Cílová složka",
+        chooseFolder: "Vybrat…",
+        useDefault: "Použít Stažené soubory/WhatsApp",
+        invalidDestination: "Vyberte jinou složku než samotné Stažené soubory.",
+        organization: "Struktura složek",
+        flat: "Bez podsložek",
+        byType: "Podle typu souboru",
+        byMonth: "Podle roku a měsíce",
+        delay: "Počkat před přesunutím",
+        minutesFormat: "%d min",
+        duplicateAction: "Když se stejný soubor stáhne znovu",
+        trashDuplicate: "Přesunout novou kopii do Koše",
+        keepBoth: "Ponechat obě kopie",
+        replaceExisting: "Nahradit uspořádanou kopii",
+        duplicateCaption: "Duplikáty se ověřují soukromým otiskem SHA-256. Uspořádaná kopie se před odstraněním další kopie znovu zkontroluje.",
+        organizeNow: "Uspořádat vhodné soubory nyní",
+        undo: "Vrátit poslední organizaci",
+        waiting: "Sledování Stažených souborů",
+        working: "Organizování souborů WhatsApp…",
+        resultFormat: "Přesunuto: %1$d · Duplikáty: %2$d · Selhalo: %3$d",
+        lastRunFormat: "Poslední organizace %@ · přesunuto: %d · duplikáty: %d · selhalo: %d",
+        neverRun: "Zatím neproběhla žádná organizace.",
+        notificationTitle: "Organizace WhatsAppu",
+        notificationFormat: "Uspořádané soubory: %1$d. Vyřízená duplicitní stažení: %2$d. Selhalo: %3$d.",
+        privacyNote: "K rozpoznání přesných duplikátů se bajty souboru čtou pouze místně během výpočtu kryptografického otisku. Obsah a konverzace se nikdy neukládají ani neodesílají."
+    )
+
     static let ptBR = WhatsAppOrganizerStrings(
         title: "Organização automática",
         experimental: "Experimental",
         description: "Move downloads estáveis do WhatsApp para uma pasta dedicada e detecta downloads repetidos idênticos.",
         enabled: "Organizar automaticamente",
-        enabledCaption: "O WhatsApp pode baixar novamente um arquivo movido. O Vorst não impede o download, mas detecta e descarta uma nova cópia idêntica.",
+        enabledCaption: "O WhatsApp pode baixar novamente um arquivo movido. O Vorssaint não impede o download, mas detecta e descarta uma nova cópia idêntica.",
         destination: "Pasta de destino",
         chooseFolder: "Escolher…",
         useDefault: "Usar Downloads/WhatsApp",
@@ -194,7 +296,7 @@ extension WhatsAppOrganizerStrings {
         experimental: "Experimentell",
         description: "Verschiebt stabile WhatsApp-Downloads in einen eigenen Ordner und erkennt exakte Wiederholungs-Downloads.",
         enabled: "Automatisch organisieren",
-        enabledCaption: "WhatsApp kann eine verschobene Datei erneut herunterladen. Vorst kann den Netzwerk-Download nicht verhindern, aber eine identische zusätzliche Kopie erkennen und aussortieren.",
+        enabledCaption: "WhatsApp kann eine verschobene Datei erneut herunterladen. Vorssaint kann den Netzwerk-Download nicht verhindern, aber eine identische zusätzliche Kopie erkennen und aussortieren.",
         destination: "Zielordner",
         chooseFolder: "Auswählen…",
         useDefault: "Downloads/WhatsApp verwenden",
@@ -227,7 +329,7 @@ extension WhatsAppOrganizerStrings {
         experimental: "Expérimental",
         description: "Déplace les téléchargements WhatsApp stables vers un dossier dédié et détecte les téléchargements répétés identiques.",
         enabled: "Organiser automatiquement",
-        enabledCaption: "WhatsApp peut retélécharger un fichier déplacé. Vorst ne peut pas empêcher le téléchargement réseau, mais peut détecter et écarter une copie supplémentaire identique.",
+        enabledCaption: "WhatsApp peut retélécharger un fichier déplacé. Vorssaint ne peut pas empêcher le téléchargement réseau, mais peut détecter et écarter une copie supplémentaire identique.",
         destination: "Dossier de destination",
         chooseFolder: "Choisir…",
         useDefault: "Utiliser Téléchargements/WhatsApp",
@@ -260,7 +362,7 @@ extension WhatsAppOrganizerStrings {
         experimental: "Sperimentale",
         description: "Sposta i download WhatsApp stabili in una cartella dedicata e rileva i download ripetuti identici.",
         enabled: "Organizza automaticamente",
-        enabledCaption: "WhatsApp può scaricare di nuovo un file spostato. Vorst non può impedire il download di rete, ma può rilevare e scartare una copia aggiuntiva identica.",
+        enabledCaption: "WhatsApp può scaricare di nuovo un file spostato. Vorssaint non può impedire il download di rete, ma può rilevare e scartare una copia aggiuntiva identica.",
         destination: "Cartella di destinazione",
         chooseFolder: "Scegli…",
         useDefault: "Usa Download/WhatsApp",
@@ -293,7 +395,7 @@ extension WhatsAppOrganizerStrings {
         experimental: "Deneysel",
         description: "Kararlı WhatsApp indirmelerini özel bir klasöre taşır ve birebir tekrar indirmeleri saptar.",
         enabled: "Otomatik düzenle",
-        enabledCaption: "WhatsApp taşınan bir dosyayı yeniden indirebilir. Vorst ağ indirmesini engelleyemez, ancak birebir aynı fazladan kopyayı saptayıp ayıklayabilir.",
+        enabledCaption: "WhatsApp taşınan bir dosyayı yeniden indirebilir. Vorssaint ağ indirmesini engelleyemez, ancak birebir aynı fazladan kopyayı saptayıp ayıklayabilir.",
         destination: "Hedef klasör",
         chooseFolder: "Seç…",
         useDefault: "İndirilenler/WhatsApp kullan",
@@ -326,7 +428,7 @@ extension WhatsAppOrganizerStrings {
         experimental: "Экспериментально",
         description: "Перемещает устоявшиеся загрузки WhatsApp в отдельную папку и распознаёт точные повторные загрузки.",
         enabled: "Организовывать автоматически",
-        enabledCaption: "WhatsApp может снова загрузить перемещённый файл. Vorst не может помешать сетевой загрузке, но распознаёт идентичную лишнюю копию и отсеивает её.",
+        enabledCaption: "WhatsApp может снова загрузить перемещённый файл. Vorssaint не может помешать сетевой загрузке, но распознаёт идентичную лишнюю копию и отсеивает её.",
         destination: "Папка назначения",
         chooseFolder: "Выбрать…",
         useDefault: "Использовать Загрузки/WhatsApp",
@@ -425,7 +527,7 @@ extension WhatsAppOrganizerStrings {
         experimental: "实验性",
         description: "将稳定的 WhatsApp 下载移动到专用文件夹，并识别完全相同的重复下载。",
         enabled: "自动整理",
-        enabledCaption: "WhatsApp 可能会再次下载已移动的文件。Vorst 无法阻止网络下载，但能识别并剔除完全相同的多余副本。",
+        enabledCaption: "WhatsApp 可能会再次下载已移动的文件。Vorssaint 无法阻止网络下载，但能识别并剔除完全相同的多余副本。",
         destination: "目标文件夹",
         chooseFolder: "选择…",
         useDefault: "使用 下载/WhatsApp",
@@ -458,7 +560,7 @@ extension WhatsAppOrganizerStrings {
         experimental: "實驗性",
         description: "將穩定的 WhatsApp 下載移到專用資料夾，並辨識完全相同的重複下載。",
         enabled: "自動整理",
-        enabledCaption: "WhatsApp 可能會再次下載已移動的檔案。Vorst 無法阻止網路下載，但能辨識並剔除完全相同的多餘副本。",
+        enabledCaption: "WhatsApp 可能會再次下載已移動的檔案。Vorssaint 無法阻止網路下載，但能辨識並剔除完全相同的多餘副本。",
         destination: "目標資料夾",
         chooseFolder: "選擇…",
         useDefault: "使用 下載項目/WhatsApp",
@@ -491,7 +593,7 @@ extension WhatsAppOrganizerStrings {
         experimental: "實驗性",
         description: "將穩定的 WhatsApp 下載移到專用資料夾，並辨識完全相同的重複下載。",
         enabled: "自動整理",
-        enabledCaption: "WhatsApp 可能會再次下載已移動的檔案。Vorst 無法阻止網路下載，但能辨識並剔除完全相同的多餘副本。",
+        enabledCaption: "WhatsApp 可能會再次下載已移動的檔案。Vorssaint 無法阻止網路下載，但能辨識並剔除完全相同的多餘副本。",
         destination: "目標資料夾",
         chooseFolder: "選擇…",
         useDefault: "使用 下載項目/WhatsApp",
@@ -523,7 +625,7 @@ extension WhatsAppOrganizerStrings {
         experimental: "Експериментальне",
         description: "Переміщує повністю завантажені файли WhatsApp у спеціальну папку та виявляє точні дублікати повторно завантажених файлів.",
         enabled: "Впорядкувати автоматично",
-        enabledCaption: "WhatsApp може завантажити переміщений файл знову. Vorst не може запобігти завантаженню з мережі, але може виявити та відкинути ідентичну зайву копію.",
+        enabledCaption: "WhatsApp може завантажити переміщений файл знову. Vorssaint не може запобігти завантаженню з мережі, але може виявити та відкинути ідентичну зайву копію.",
         destination: "Папка призначення",
         chooseFolder: "Вибрати…",
         useDefault: "Використовувати Викачане/WhatsApp",

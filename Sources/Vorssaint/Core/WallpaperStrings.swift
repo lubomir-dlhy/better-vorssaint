@@ -35,11 +35,14 @@ extension FeatureStrings {
     static func wallpaper(_ language: AppLanguage) -> WallpaperFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -67,8 +70,8 @@ extension WallpaperFeatureStrings {
         removeAdded: "Remove",
         doneRemoving: "Done",
         sourceUnavailable: "Unavailable",
-        addImagePrompt: "Choose images to keep in Vorst’s wallpaper list",
-        addFolderPrompt: "Choose a folder of images to keep in Vorst’s wallpaper list",
+        addImagePrompt: "Choose images to keep in Vorssaint’s wallpaper list",
+        addFolderPrompt: "Choose a folder of images to keep in Vorssaint’s wallpaper list",
         openSystemSettings: "Open Wallpaper settings",
         emptyAll: "No wallpapers found",
         emptyOwn: "No pictures added yet",
@@ -78,6 +81,32 @@ extension WallpaperFeatureStrings {
         applyFailed: "Could not set the wallpaper",
         previousPage: "Previous",
         nextPage: "Next"
+    )
+
+    static let nl = WallpaperFeatureStrings(
+        pageTitle: "Achtergrond",
+        hubDescription: "Kies een stilstaande achtergrond zonder Systeeminstellingen te openen",
+        panelDescription: "Kies een stilstaande achtergrond zonder Systeeminstellingen te openen.",
+        filterAll: "Alles",
+        filterOwn: "Je afbeeldingen",
+        filterApple: "Apple",
+        applyAllDisplays: "Toon op alle Spaces",
+        addImage: "Voeg afbeelding toe",
+        addFolder: "Voeg map toe",
+        removeAdded: "Verwijder",
+        doneRemoving: "Gereed",
+        sourceUnavailable: "Niet beschikbaar",
+        addImagePrompt: "Kies afbeeldingen om in de achtergrondlijst van Vorssaint te bewaren",
+        addFolderPrompt: "Kies een map met afbeeldingen om in de achtergrondlijst van Vorssaint te bewaren",
+        openSystemSettings: "Open achtergrondinstellingen",
+        emptyAll: "Geen achtergronden gevonden",
+        emptyOwn: "Nog geen afbeeldingen toegevoegd",
+        emptyApple: "Geen stilstaande Apple-afbeeldingen gevonden",
+        downloading: "Downloaden…",
+        downloadFailed: "De achtergrond kon niet worden gedownload",
+        applyFailed: "De achtergrond kon niet worden ingesteld",
+        previousPage: "Vorige",
+        nextPage: "Volgende"
     )
 
     static let ptBR = WallpaperFeatureStrings(
@@ -93,8 +122,8 @@ extension WallpaperFeatureStrings {
         removeAdded: "Remover",
         doneRemoving: "Concluído",
         sourceUnavailable: "Indisponível",
-        addImagePrompt: "Escolha imagens para manter na lista do Vorst",
-        addFolderPrompt: "Escolha uma pasta de imagens para manter na lista do Vorst",
+        addImagePrompt: "Escolha imagens para manter na lista do Vorssaint",
+        addFolderPrompt: "Escolha uma pasta de imagens para manter na lista do Vorssaint",
         openSystemSettings: "Abrir Ajustes de papel de parede",
         emptyAll: "Nenhum papel de parede encontrado",
         emptyOwn: "Nenhuma imagem adicionada ainda",
@@ -119,8 +148,8 @@ extension WallpaperFeatureStrings {
         removeAdded: "Kaldır",
         doneRemoving: "Bitti",
         sourceUnavailable: "Kullanılamıyor",
-        addImagePrompt: "Vorst listesinde tutulacak görüntüleri seçin",
-        addFolderPrompt: "Vorst listesinde tutulacak bir görüntü klasörü seçin",
+        addImagePrompt: "Vorssaint listesinde tutulacak görüntüleri seçin",
+        addFolderPrompt: "Vorssaint listesinde tutulacak bir görüntü klasörü seçin",
         openSystemSettings: "Duvar kağıdı ayarlarını aç",
         emptyAll: "Duvar kağıdı bulunamadı",
         emptyOwn: "Henüz görüntü eklenmedi",
@@ -145,8 +174,8 @@ extension WallpaperFeatureStrings {
         removeAdded: "Удалить",
         doneRemoving: "Готово",
         sourceUnavailable: "Недоступно",
-        addImagePrompt: "Выберите изображения для списка Vorst",
-        addFolderPrompt: "Выберите папку с изображениями для списка Vorst",
+        addImagePrompt: "Выберите изображения для списка Vorssaint",
+        addFolderPrompt: "Выберите папку с изображениями для списка Vorssaint",
         openSystemSettings: "Открыть настройки обоев",
         emptyAll: "Обои не найдены",
         emptyOwn: "Изображения ещё не добавлены",
@@ -171,8 +200,8 @@ extension WallpaperFeatureStrings {
         removeAdded: "Quitar",
         doneRemoving: "Listo",
         sourceUnavailable: "No disponible",
-        addImagePrompt: "Elige imágenes para la lista de Vorst",
-        addFolderPrompt: "Elige una carpeta de imágenes para la lista de Vorst",
+        addImagePrompt: "Elige imágenes para la lista de Vorssaint",
+        addFolderPrompt: "Elige una carpeta de imágenes para la lista de Vorssaint",
         openSystemSettings: "Abrir ajustes de fondo",
         emptyAll: "No se encontraron fondos",
         emptyOwn: "Aún no hay imágenes añadidas",
@@ -182,6 +211,31 @@ extension WallpaperFeatureStrings {
         applyFailed: "No se pudo establecer el fondo",
         previousPage: "Anterior",
         nextPage: "Siguiente"
+    )
+    static let ca = WallpaperFeatureStrings(
+        pageTitle: "Fons de pantalla",
+        hubDescription: "Tria un fons de pantalla estàtic sense obrir l’app Configuració del Sistema",
+        panelDescription: "Tria un fons de pantalla estàtic sense obrir l’app Configuració del Sistema.",
+        filterAll: "Tots",
+        filterOwn: "Imatges pròpies",
+        filterApple: "Apple",
+        applyAllDisplays: "Mostra en tots els Spaces",
+        addImage: "Afegeix una imatge",
+        addFolder: "Afegeix una carpeta",
+        removeAdded: "Elimina",
+        doneRemoving: "Fet",
+        sourceUnavailable: "No disponible",
+        addImagePrompt: "Tria imatges per conservar-les a la llista de fons de pantalla del Vorssaint",
+        addFolderPrompt: "Tria una carpeta d’imatges per conservar-la a la llista de fons de pantalla del Vorssaint",
+        openSystemSettings: "Obre la configuració de Fons de pantalla",
+        emptyAll: "No s’ha trobat cap fons de pantalla",
+        emptyOwn: "Encara no s’ha afegit cap imatge",
+        emptyApple: "No s’ha trobat cap fons estàtic d’Apple",
+        downloading: "S’està descarregant…",
+        downloadFailed: "No s’ha pogut descarregar el fons de pantalla",
+        applyFailed: "No s’ha pogut definir el fons de pantalla",
+        previousPage: "Anterior",
+        nextPage: "Següent"
     )
     static let sk = WallpaperFeatureStrings(
         pageTitle: "Pozadie",
@@ -196,8 +250,8 @@ extension WallpaperFeatureStrings {
         removeAdded: "Odstrániť",
         doneRemoving: "Hotovo",
         sourceUnavailable: "Nedostupné",
-        addImagePrompt: "Vyberte obrázky, ktoré sa majú ponechať v zozname pozadí Vorstu",
-        addFolderPrompt: "Vyberte priečinok s obrázkami, ktorý sa má ponechať v zozname pozadí Vorstu",
+        addImagePrompt: "Vyberte obrázky, ktoré sa majú ponechať v zozname pozadí Vorssaintu",
+        addFolderPrompt: "Vyberte priečinok s obrázkami, ktorý sa má ponechať v zozname pozadí Vorssaintu",
         openSystemSettings: "Otvoriť nastavenia pozadia",
         emptyAll: "Nenašli sa žiadne pozadia",
         emptyOwn: "Zatiaľ ste nepridali žiadne obrázky",
@@ -207,6 +261,32 @@ extension WallpaperFeatureStrings {
         applyFailed: "Pozadie sa nepodarilo nastaviť",
         previousPage: "Predchádzajúca",
         nextPage: "Ďalšia"
+    )
+
+    static let cs = WallpaperFeatureStrings(
+        pageTitle: "Pozadí",
+        hubDescription: "Vyberte statické pozadí bez otevírání Nastavení systému",
+        panelDescription: "Vyberte statické pozadí bez otevírání Nastavení systému.",
+        filterAll: "Všechny",
+        filterOwn: "Vaše obrázky",
+        filterApple: "Apple",
+        applyAllDisplays: "Zobrazit na všech plochách",
+        addImage: "Přidat obrázek",
+        addFolder: "Přidat složku",
+        removeAdded: "Odstranit",
+        doneRemoving: "Hotovo",
+        sourceUnavailable: "Nedostupné",
+        addImagePrompt: "Vyberte obrázky, které se mají ponechat v seznamu pozadí Vorssaintu",
+        addFolderPrompt: "Vyberte složku s obrázky, která se má ponechat v seznamu pozadí Vorssaintu",
+        openSystemSettings: "Otevřít nastavení pozadí",
+        emptyAll: "Nebyla nalezena žádná pozadí",
+        emptyOwn: "Zatím jste nepřidali žádné obrázky",
+        emptyApple: "Nebyla nalezena žádná statická pozadí od Apple",
+        downloading: "Stahuje se…",
+        downloadFailed: "Pozadí se nepodařilo stáhnout",
+        applyFailed: "Pozadí se nepodařilo nastavit",
+        previousPage: "Předchozí",
+        nextPage: "Další"
     )
 
     static let de = WallpaperFeatureStrings(
@@ -222,8 +302,8 @@ extension WallpaperFeatureStrings {
         removeAdded: "Entfernen",
         doneRemoving: "Fertig",
         sourceUnavailable: "Nicht verfügbar",
-        addImagePrompt: "Bilder für die Vorst-Liste wählen",
-        addFolderPrompt: "Ordner mit Bildern für die Vorst-Liste wählen",
+        addImagePrompt: "Bilder für die Vorssaint-Liste wählen",
+        addFolderPrompt: "Ordner mit Bildern für die Vorssaint-Liste wählen",
         openSystemSettings: "Hintergrundbild-Einstellungen öffnen",
         emptyAll: "Keine Hintergrundbilder gefunden",
         emptyOwn: "Noch keine eigenen Bilder",
@@ -248,8 +328,8 @@ extension WallpaperFeatureStrings {
         removeAdded: "Retirer",
         doneRemoving: "Terminé",
         sourceUnavailable: "Indisponible",
-        addImagePrompt: "Choisissez des images pour la liste Vorst",
-        addFolderPrompt: "Choisissez un dossier d’images pour la liste Vorst",
+        addImagePrompt: "Choisissez des images pour la liste Vorssaint",
+        addFolderPrompt: "Choisissez un dossier d’images pour la liste Vorssaint",
         openSystemSettings: "Ouvrir les réglages de fond d’écran",
         emptyAll: "Aucun fond d’écran trouvé",
         emptyOwn: "Aucune image ajoutée pour l’instant",
@@ -274,8 +354,8 @@ extension WallpaperFeatureStrings {
         removeAdded: "Rimuovi",
         doneRemoving: "Fine",
         sourceUnavailable: "Non disponibile",
-        addImagePrompt: "Scegli immagini per l’elenco di Vorst",
-        addFolderPrompt: "Scegli una cartella di immagini per l’elenco di Vorst",
+        addImagePrompt: "Scegli immagini per l’elenco di Vorssaint",
+        addFolderPrompt: "Scegli una cartella di immagini per l’elenco di Vorssaint",
         openSystemSettings: "Apri impostazioni sfondo",
         emptyAll: "Nessuno sfondo trovato",
         emptyOwn: "Nessuna immagine aggiunta ancora",
@@ -300,8 +380,8 @@ extension WallpaperFeatureStrings {
         removeAdded: "削除",
         doneRemoving: "完了",
         sourceUnavailable: "利用できません",
-        addImagePrompt: "Vorstの一覧に残す画像を選んでください",
-        addFolderPrompt: "Vorstの一覧に残す画像フォルダを選んでください",
+        addImagePrompt: "Vorssaintの一覧に残す画像を選んでください",
+        addFolderPrompt: "Vorssaintの一覧に残す画像フォルダを選んでください",
         openSystemSettings: "壁紙設定を開く",
         emptyAll: "壁紙が見つかりません",
         emptyOwn: "まだ画像がありません",
@@ -326,8 +406,8 @@ extension WallpaperFeatureStrings {
         removeAdded: "제거",
         doneRemoving: "완료",
         sourceUnavailable: "사용할 수 없음",
-        addImagePrompt: "Vorst 목록에 둘 이미지를 선택하세요",
-        addFolderPrompt: "Vorst 목록에 둘 이미지 폴더를 선택하세요",
+        addImagePrompt: "Vorssaint 목록에 둘 이미지를 선택하세요",
+        addFolderPrompt: "Vorssaint 목록에 둘 이미지 폴더를 선택하세요",
         openSystemSettings: "배경화면 설정 열기",
         emptyAll: "배경화면을 찾을 수 없습니다",
         emptyOwn: "아직 추가한 이미지가 없습니다",
@@ -351,8 +431,8 @@ extension WallpaperFeatureStrings {
         removeAdded: "Видалити",
         doneRemoving: "Готово",
         sourceUnavailable: "Недоступно",
-        addImagePrompt: "Виберіть зображення для списку шпалер Vorst",
-        addFolderPrompt: "Виберіть папку із зображеннями для списку шпалер Vorst",
+        addImagePrompt: "Виберіть зображення для списку шпалер Vorssaint",
+        addFolderPrompt: "Виберіть папку із зображеннями для списку шпалер Vorssaint",
         openSystemSettings: "Відкрити параметри шпалери",
         emptyAll: "Шпалер не знайдено",
         emptyOwn: "Зображень ще не додано",
@@ -377,8 +457,8 @@ extension WallpaperFeatureStrings {
         removeAdded: "移除",
         doneRemoving: "完成",
         sourceUnavailable: "不可用",
-        addImagePrompt: "选择要保留在 Vorst 列表中的图片",
-        addFolderPrompt: "选择要保留在 Vorst 列表中的图片文件夹",
+        addImagePrompt: "选择要保留在 Vorssaint 列表中的图片",
+        addFolderPrompt: "选择要保留在 Vorssaint 列表中的图片文件夹",
         openSystemSettings: "打开壁纸设置",
         emptyAll: "未找到壁纸",
         emptyOwn: "尚未添加图片",
@@ -403,8 +483,8 @@ extension WallpaperFeatureStrings {
         removeAdded: "移除",
         doneRemoving: "完成",
         sourceUnavailable: "無法使用",
-        addImagePrompt: "選擇要保留在 Vorst 清單中的圖片",
-        addFolderPrompt: "選擇要保留在 Vorst 清單中的圖片資料夾",
+        addImagePrompt: "選擇要保留在 Vorssaint 清單中的圖片",
+        addFolderPrompt: "選擇要保留在 Vorssaint 清單中的圖片資料夾",
         openSystemSettings: "開啟桌布設定",
         emptyAll: "找不到桌布",
         emptyOwn: "尚未新增圖片",
@@ -429,8 +509,8 @@ extension WallpaperFeatureStrings {
         removeAdded: "移除",
         doneRemoving: "完成",
         sourceUnavailable: "無法使用",
-        addImagePrompt: "選擇要保留喺 Vorst 清單嘅圖片",
-        addFolderPrompt: "選擇要保留喺 Vorst 清單嘅圖片資料夾",
+        addImagePrompt: "選擇要保留喺 Vorssaint 清單嘅圖片",
+        addFolderPrompt: "選擇要保留喺 Vorssaint 清單嘅圖片資料夾",
         openSystemSettings: "開啟桌布設定",
         emptyAll: "搵唔到桌布",
         emptyOwn: "未新增圖片",

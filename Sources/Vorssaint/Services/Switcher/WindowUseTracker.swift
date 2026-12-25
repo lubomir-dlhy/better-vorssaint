@@ -74,10 +74,14 @@ final class WindowUseTracker {
         stateLock.withLock { focusHistory.frontAppFocus(for: pid, appPID: appPID) }
     }
 
-    func recordObservedFocus(windowID: CGWindowID, pid: pid_t) {
+    /// Records focus observed elsewhere. `observedByAccessibility` is false
+    /// when a focus burst had to fall back to the window server's order, so the
+    /// guess is not offered to the next burst as Accessibility evidence.
+    func recordObservedFocus(windowID: CGWindowID, pid: pid_t, observedByAccessibility: Bool = true) {
         stateLock.withLock {
             guard recording, let request = focusHistory.current, request.focusPID == pid,
-                  focusHistory.focus(windowID, for: request) else { return }
+                  focusHistory.focus(windowID, for: request,
+                                     observedByAccessibility: observedByAccessibility) else { return }
             windowHistory = WindowUseOrder.promoting(windowID, in: windowHistory)
         }
     }
@@ -252,7 +256,7 @@ final class WindowUseTracker {
             shouldStopWatcher = false
             pendingStartAfterStop = false
             let thread = Thread { [weak self] in self?.runWatcher() }
-            thread.name = "Vorst Window Focus"
+            thread.name = "Vorssaint Window Focus"
             thread.qualityOfService = .userInitiated
             watcherThread = thread
             return thread

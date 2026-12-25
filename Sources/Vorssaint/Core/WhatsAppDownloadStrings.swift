@@ -48,9 +48,12 @@ struct WhatsAppDownloadStrings {
     static func localized(_ language: AppLanguage) -> WhatsAppDownloadStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .tr: return .tr
         case .ru: return .ru
         case .de: return .de
@@ -75,7 +78,7 @@ extension WhatsAppDownloadStrings {
         automaticCaption: "Checks once a day and sends matching files older than your limit to the Trash.",
         folder: "Watched folder",
         accessReady: "Downloads is accessible",
-        accessDenied: "Vorst cannot access Downloads. Allow it in Files & Folders.",
+        accessDenied: "Vorssaint cannot access Downloads. Allow it in Files & Folders.",
         fileTypes: "File types",
         allTypes: "All",
         image: "Images",
@@ -103,11 +106,54 @@ extension WhatsAppDownloadStrings {
         futureOnly: "Only future downloads",
         includeExisting: "Include existing files",
         trashNote: "Files are moved to the Trash and remain recoverable until you empty it.",
-        localNote: "Only local file metadata is inspected. Vorst never reads chats or file contents.",
+        localNote: "Only local file metadata is inspected. Vorssaint never reads chats or file contents.",
         notificationTitle: "WhatsApp cleanup",
         notificationFormat: "%1$d files (%2$@) moved to the Trash. %3$d failed.",
         scanFailed: "Downloads could not be scanned. Check Files & Folders in System Settings.",
         manageButton: "Manage…"
+    )
+
+    static let nl = WhatsAppDownloadStrings(
+        title: "WhatsApp-downloads",
+        hubDescription: "Houdt WhatsApp-bestanden in Downloads onder controle",
+        intro: "Vindt bestanden waarvan macOS bevestigt dat ze uit WhatsApp komen. Bestandsinhoud en chats worden nooit gelezen.",
+        automatic: "Ruim automatisch op",
+        automaticCaption: "Controleert eenmaal per dag en verplaatst passende bestanden ouder dan je limiet naar de prullenmand.",
+        folder: "Gevolgde map",
+        accessReady: "Downloads is toegankelijk",
+        accessDenied: "Vorssaint heeft geen toegang tot Downloads. Sta dit toe bij ‘Bestanden en mappen’.",
+        fileTypes: "Bestandstypen",
+        allTypes: "Alles",
+        image: "Afbeeldingen",
+        video: "Video’s",
+        audio: "Audio en spraakberichten",
+        document: "Documenten",
+        archive: "Archieven",
+        other: "Overige",
+        retention: "Bewaartermijn",
+        retentionCaption: "Recent gewijzigde bestanden wachten opnieuw de volledige periode.",
+        daysFormat: "Dagen: %d",
+        manualIntro: "Scan op elk moment. De eerste selectie volgt je typen en leeftijdslimiet. Je kunt elk bevestigd bestand bekijken.",
+        noFiles: "Geen bevestigde WhatsApp-bestanden gevonden in Downloads.",
+        resultsFormat: "Bevestigde bestanden: %1$d · %2$@",
+        selectRules: "Selecteer volgens mijn regels",
+        cleanSelectedFormat: "Verplaats %1$d naar prullenmand · %2$@",
+        keep: "Behoud",
+        manageAgain: "Beheer opnieuw",
+        activity: "Activiteit",
+        neverRun: "Er is nog niet opgeruimd.",
+        lastRunFormat: "Laatste opruiming %@ · Bestanden: %d · %@ · Mislukt: %d",
+        nextRunFormat: "Volgende automatische controle %@.",
+        firstTitle: "Wat gebeurt er met bestaande bestanden?",
+        firstMessageFormat: "Aantal bestaande bestanden dat al aan je regels voldoet: %d. Kies of je deze ook automatisch wilt beheren of alleen toekomstige downloads.",
+        futureOnly: "Alleen toekomstige downloads",
+        includeExisting: "Neem bestaande bestanden mee",
+        trashNote: "Bestanden worden naar de prullenmand verplaatst en blijven herstelbaar totdat je deze leegt.",
+        localNote: "Alleen lokale bestandsmetagegevens worden gecontroleerd. Vorssaint leest nooit chats of bestandsinhoud.",
+        notificationTitle: "WhatsApp opruimen",
+        notificationFormat: "Naar de prullenmand verplaatst: %1$d (%2$@). Mislukt: %3$d.",
+        scanFailed: "Downloads kon niet worden gescand. Controleer ‘Bestanden en mappen’ in Systeeminstellingen.",
+        manageButton: "Beheer…"
     )
 
     static let es = WhatsAppDownloadStrings(
@@ -118,7 +164,7 @@ extension WhatsAppDownloadStrings {
         automaticCaption: "Comprueba una vez al día y envía a la Papelera los archivos seleccionados que superen el plazo.",
         folder: "Carpeta vigilada",
         accessReady: "Descargas está accesible",
-        accessDenied: "Vorst no puede acceder a Descargas. Permite el acceso en Archivos y carpetas.",
+        accessDenied: "Vorssaint no puede acceder a Descargas. Permite el acceso en Archivos y carpetas.",
         fileTypes: "Tipos de archivo",
         allTypes: "Todos",
         image: "Imágenes",
@@ -146,11 +192,54 @@ extension WhatsAppDownloadStrings {
         futureOnly: "Solo futuras descargas",
         includeExisting: "Incluir los existentes",
         trashNote: "Los archivos se mueven a la Papelera y pueden recuperarse hasta que la vacíes.",
-        localNote: "Solo se consultan metadatos locales. Vorst nunca lee los chats ni el contenido de los archivos.",
+        localNote: "Solo se consultan metadatos locales. Vorssaint nunca lee los chats ni el contenido de los archivos.",
         notificationTitle: "Limpieza de WhatsApp",
         notificationFormat: "%1$d archivos (%2$@) movidos a la Papelera. %3$d fallidos.",
         scanFailed: "No se pudo analizar Descargas. Comprueba Archivos y carpetas en Ajustes del Sistema.",
         manageButton: "Gestionar…"
+    )
+
+    static let ca = WhatsAppDownloadStrings(
+        title: "Descàrregues del WhatsApp",
+        hubDescription: "Manté controlats els arxius del WhatsApp a Descàrregues",
+        intro: "Troba els arxius que el macOS confirma que provenen del WhatsApp. No es llegeixen mai ni el contingut dels arxius ni els xats.",
+        automatic: "Neteja automàticament",
+        automaticCaption: "Comprova un cop al dia i trasllada a la paperera els arxius coincidents que superen el límit d’antiguitat.",
+        folder: "Carpeta supervisada",
+        accessReady: "Es pot accedir a Descàrregues",
+        accessDenied: "El Vorssaint no pot accedir a Descàrregues. Permet-ho a Arxius i carpetes.",
+        fileTypes: "Tipus d’arxiu",
+        allTypes: "Tots",
+        image: "Imatges",
+        video: "Vídeos",
+        audio: "Àudio i notes de veu",
+        document: "Documents",
+        archive: "Arxius comprimits",
+        other: "Altres",
+        retention: "Conserva durant",
+        retentionCaption: "Els arxius editats recentment tornen a esperar el període complet.",
+        daysFormat: "Dies: %d",
+        manualIntro: "Analitza quan vulguis. La selecció inicial segueix els tipus i el límit d’antiguitat que has triat; pots revisar tots els arxius confirmats.",
+        noFiles: "No s’ha trobat cap arxiu del WhatsApp confirmat a Descàrregues.",
+        resultsFormat: "Arxius confirmats: %1$d · %2$@",
+        selectRules: "Selecciona segons les regles",
+        cleanSelectedFormat: "Trasllada %1$d a la paperera · %2$@",
+        keep: "Conserva",
+        manageAgain: "Torna a gestionar",
+        activity: "Activitat",
+        neverRun: "Encara no s’ha fet cap neteja.",
+        lastRunFormat: "Última neteja (%@) · Arxius: %d · %@ · Errors: %d",
+        nextRunFormat: "Propera comprovació automàtica: %@.",
+        firstTitle: "Què vols fer amb els arxius existents?",
+        firstMessageFormat: "Arxius existents que ja compleixen les regles: %d. Tria si l’automatització els pot gestionar o si només ha de gestionar les descàrregues futures.",
+        futureOnly: "Només les descàrregues futures",
+        includeExisting: "Inclou els arxius existents",
+        trashNote: "Els arxius es traslladen a la paperera i es poden recuperar fins que la buidis.",
+        localNote: "Només es consulten les metadades locals dels arxius. El Vorssaint no llegeix mai els xats ni el contingut dels arxius.",
+        notificationTitle: "Neteja del WhatsApp",
+        notificationFormat: "Arxius traslladats a la paperera: %1$d (%2$@). Errors: %3$d.",
+        scanFailed: "No s’ha pogut analitzar Descàrregues. Comprova Arxius i carpetes a l’app Configuració del Sistema.",
+        manageButton: "Gestiona…"
     )
 
     static let sk = WhatsAppDownloadStrings(
@@ -161,7 +250,7 @@ extension WhatsAppDownloadStrings {
         automaticCaption: "Raz denne skontroluje a súbory staršie než váš limit presunie do Koša.",
         folder: "Sledovaný priečinok",
         accessReady: "Stiahnuté sú dostupné",
-        accessDenied: "Vorst nemá prístup k priečinku Stiahnuté. Povoľte ho v Súboroch a priečinkoch.",
+        accessDenied: "Vorssaint nemá prístup k priečinku Stiahnuté. Povoľte ho v Súboroch a priečinkoch.",
         fileTypes: "Typy súborov",
         allTypes: "Všetky",
         image: "Obrázky",
@@ -189,11 +278,54 @@ extension WhatsAppDownloadStrings {
         futureOnly: "Iba budúce sťahovania",
         includeExisting: "Zahrnúť existujúce súbory",
         trashNote: "Súbory sa presunú do Koša a zostanú obnoviteľné, kým ho nevyprázdnite.",
-        localNote: "Kontrolujú sa iba lokálne metadáta súborov. Vorst nikdy nečíta konverzácie ani obsah súborov.",
+        localNote: "Kontrolujú sa iba lokálne metadáta súborov. Vorssaint nikdy nečíta konverzácie ani obsah súborov.",
         notificationTitle: "Čistenie WhatsAppu",
         notificationFormat: "Do Koša presunuté súbory: %1$d (%2$@). Zlyhalo: %3$d.",
         scanFailed: "Stiahnuté sa nepodarilo skenovať. Skontrolujte Súbory a priečinky v Systémových nastaveniach.",
         manageButton: "Spravovať…"
+    )
+
+    static let cs = WhatsAppDownloadStrings(
+        title: "Stahování z WhatsAppu",
+        hubDescription: "Udržuje soubory z WhatsAppu ve Stažených souborech pod kontrolou",
+        intro: "Najde soubory, o kterých macOS potvrdí, že pocházejí z WhatsAppu. Obsah souborů ani konverzace se nikdy nečtou.",
+        automatic: "Čistit automaticky",
+        automaticCaption: "Jednou denně přesune do Koše soubory, které odpovídají vašim pravidlům a jsou starší než zvolený limit.",
+        folder: "Sledovaná složka",
+        accessReady: "Stažené soubory jsou dostupné",
+        accessDenied: "Vorssaint nemá přístup ke složce Stažené soubory. Povolte ho v Souborech a složkách.",
+        fileTypes: "Typy souborů",
+        allTypes: "Všechny",
+        image: "Obrázky",
+        video: "Videa",
+        audio: "Zvuk a hlasové zprávy",
+        document: "Dokumenty",
+        archive: "Archivy",
+        other: "Ostatní",
+        retention: "Uchovávat",
+        retentionCaption: "Nedávno upravené soubory čekají celou lhůtu znovu.",
+        daysFormat: "Počet dní: %d",
+        manualIntro: "Skenujte kdykoli. Počáteční výběr vychází z vašich typů a věkového limitu, ale můžete zkontrolovat každý potvrzený soubor.",
+        noFiles: "Ve Stažených souborech nebyly nalezeny žádné potvrzené soubory z WhatsAppu.",
+        resultsFormat: "Potvrzené soubory: %1$d · %2$@",
+        selectRules: "Vybrat podle mých pravidel",
+        cleanSelectedFormat: "Přesunout %1$d do Koše · %2$@",
+        keep: "Ponechat",
+        manageAgain: "Spravovat znovu",
+        activity: "Aktivita",
+        neverRun: "Zatím neproběhlo žádné čištění.",
+        lastRunFormat: "Poslední čištění %@ · soubory: %d · %@ · selhalo: %d",
+        nextRunFormat: "Další automatická kontrola %@.",
+        firstTitle: "Co s existujícími soubory?",
+        firstMessageFormat: "Vašim pravidlům už odpovídá existujících souborů: %d. Vyberte, zda je může automatizace spravovat, nebo jen budoucí stahování.",
+        futureOnly: "Pouze budoucí stahování",
+        includeExisting: "Zahrnout existující soubory",
+        trashNote: "Soubory se přesunou do Koše a zůstanou obnovitelné, dokud ho nevysypete.",
+        localNote: "Kontrolují se pouze místní metadata souborů. Vorssaint nikdy nečte konverzace ani obsah souborů.",
+        notificationTitle: "Čištění WhatsAppu",
+        notificationFormat: "Soubory přesunuté do Koše: %1$d (%2$@). Selhalo: %3$d.",
+        scanFailed: "Stažené soubory se nepodařilo prohledat. Zkontrolujte Soubory a složky v Nastavení systému.",
+        manageButton: "Spravovat…"
     )
 
     static let ptBR = WhatsAppDownloadStrings(
@@ -204,7 +336,7 @@ extension WhatsAppDownloadStrings {
         automaticCaption: "Verifica uma vez por dia e envia para a Lixeira os arquivos selecionados acima do prazo.",
         folder: "Pasta monitorada",
         accessReady: "Downloads está acessível",
-        accessDenied: "O Vorst não pode acessar Downloads. Permita em Arquivos e Pastas.",
+        accessDenied: "O Vorssaint não pode acessar Downloads. Permita em Arquivos e Pastas.",
         fileTypes: "Tipos de arquivo",
         allTypes: "Todos",
         image: "Imagens",
@@ -232,7 +364,7 @@ extension WhatsAppDownloadStrings {
         futureOnly: "Só downloads futuros",
         includeExisting: "Incluir arquivos existentes",
         trashNote: "Os arquivos vão para a Lixeira e podem ser recuperados até ela ser esvaziada.",
-        localNote: "Apenas metadados locais são consultados. O Vorst nunca lê conversas nem o conteúdo dos arquivos.",
+        localNote: "Apenas metadados locais são consultados. O Vorssaint nunca lê conversas nem o conteúdo dos arquivos.",
         notificationTitle: "Limpeza do WhatsApp",
         notificationFormat: "%1$d arquivos (%2$@) movidos para a Lixeira. %3$d falharam.",
         scanFailed: "Não foi possível verificar Downloads. Confira Arquivos e Pastas nos Ajustes do Sistema.",
@@ -243,7 +375,7 @@ extension WhatsAppDownloadStrings {
         title: "WhatsApp-Downloads", hub: "Hält WhatsApp-Dateien in Downloads unter Kontrolle",
         intro: "Findet Dateien, deren Herkunft von macOS als WhatsApp bestätigt wird. Inhalte und Chats werden nie gelesen.",
         automatic: "Automatisch aufräumen", folder: "Überwachter Ordner", accessReady: "Downloads ist zugänglich",
-        accessDenied: "Vorst kann nicht auf Downloads zugreifen. Erlaube den Zugriff unter Dateien & Ordner.",
+        accessDenied: "Vorssaint kann nicht auf Downloads zugreifen. Erlaube den Zugriff unter Dateien & Ordner.",
         types: "Dateitypen", all: "Alle", image: "Bilder", video: "Videos", audio: "Audio und Sprachnachrichten",
         document: "Dokumente", archive: "Archive", other: "Andere", retention: "Aufbewahren für", days: "%d Tage",
         noFiles: "Keine bestätigten WhatsApp-Dateien in Downloads gefunden.", keep: "Behalten", manage: "Wieder verwalten",
@@ -256,7 +388,7 @@ extension WhatsAppDownloadStrings {
         title: "Téléchargements WhatsApp", hub: "Garde les fichiers WhatsApp de Téléchargements sous contrôle",
         intro: "Repère les fichiers dont macOS confirme la provenance WhatsApp. Le contenu et les discussions ne sont jamais lus.",
         automatic: "Nettoyer automatiquement", folder: "Dossier surveillé", accessReady: "Téléchargements est accessible",
-        accessDenied: "Vorst ne peut pas accéder à Téléchargements. Autorisez-le dans Fichiers et dossiers.",
+        accessDenied: "Vorssaint ne peut pas accéder à Téléchargements. Autorisez-le dans Fichiers et dossiers.",
         types: "Types de fichiers", all: "Tous", image: "Images", video: "Vidéos", audio: "Audio et messages vocaux",
         document: "Documents", archive: "Archives", other: "Autres", retention: "Conserver pendant", days: "%d jours",
         noFiles: "Aucun fichier WhatsApp confirmé dans Téléchargements.", keep: "Conserver", manage: "Gérer à nouveau",
@@ -269,7 +401,7 @@ extension WhatsAppDownloadStrings {
         title: "Download di WhatsApp", hub: "Tiene sotto controllo i file WhatsApp in Download",
         intro: "Trova i file che macOS conferma provenire da WhatsApp. Non legge mai contenuti o chat.",
         automatic: "Pulisci automaticamente", folder: "Cartella monitorata", accessReady: "Download è accessibile",
-        accessDenied: "Vorst non può accedere a Download. Consenti l’accesso in File e cartelle.",
+        accessDenied: "Vorssaint non può accedere a Download. Consenti l’accesso in File e cartelle.",
         types: "Tipi di file", all: "Tutti", image: "Immagini", video: "Video", audio: "Audio e messaggi vocali",
         document: "Documenti", archive: "Archivi", other: "Altro", retention: "Conserva per", days: "%d giorni",
         noFiles: "Nessun file WhatsApp confermato in Download.", keep: "Conserva", manage: "Gestisci di nuovo",
@@ -282,7 +414,7 @@ extension WhatsAppDownloadStrings {
         title: "WhatsApp indirmeleri", hub: "İndirilenler’deki WhatsApp dosyalarını kontrol altında tutar",
         intro: "macOS’in WhatsApp’tan geldiğini doğruladığı dosyaları bulur. İçerikler ve sohbetler asla okunmaz.",
         automatic: "Otomatik temizle", folder: "İzlenen klasör", accessReady: "İndirilenler erişilebilir",
-        accessDenied: "Vorst İndirilenler’e erişemiyor. Dosyalar ve Klasörler’den izin verin.",
+        accessDenied: "Vorssaint İndirilenler’e erişemiyor. Dosyalar ve Klasörler’den izin verin.",
         types: "Dosya türleri", all: "Tümü", image: "Görseller", video: "Videolar", audio: "Ses ve sesli mesajlar",
         document: "Belgeler", archive: "Arşivler", other: "Diğer", retention: "Şu kadar sakla", days: "%d gün",
         noFiles: "İndirilenler’de doğrulanmış WhatsApp dosyası bulunamadı.", keep: "Sakla", manage: "Yeniden yönet",
@@ -295,7 +427,7 @@ extension WhatsAppDownloadStrings {
         title: "Загрузки WhatsApp", hub: "Наводит порядок среди файлов WhatsApp в Загрузках",
         intro: "Находит файлы, происхождение из WhatsApp которых подтверждает macOS. Содержимое и чаты не читаются.",
         automatic: "Очищать автоматически", folder: "Отслеживаемая папка", accessReady: "Папка «Загрузки» доступна",
-        accessDenied: "Vorst не может открыть Загрузки. Разрешите доступ в разделе «Файлы и папки».",
+        accessDenied: "Vorssaint не может открыть Загрузки. Разрешите доступ в разделе «Файлы и папки».",
         types: "Типы файлов", all: "Все", image: "Изображения", video: "Видео", audio: "Аудио и голосовые сообщения",
         document: "Документы", archive: "Архивы", other: "Другие", retention: "Хранить", days: "%d дн.",
         noFiles: "Подтверждённых файлов WhatsApp в Загрузках нет.", keep: "Сохранить", manage: "Снова управлять",
@@ -332,7 +464,7 @@ extension WhatsAppDownloadStrings {
         title: "WhatsApp 下载", hub: "管理下载文件夹中的 WhatsApp 文件",
         intro: "查找经 macOS 确认为来自 WhatsApp 的文件。绝不读取文件内容或聊天。",
         automatic: "自动清理", folder: "监视的文件夹", accessReady: "可以访问下载文件夹",
-        accessDenied: "Vorst 无法访问下载文件夹。请在“文件与文件夹”中允许访问。",
+        accessDenied: "Vorssaint 无法访问下载文件夹。请在“文件与文件夹”中允许访问。",
         types: "文件类型", all: "全部", image: "图像", video: "视频", audio: "音频和语音消息",
         document: "文稿", archive: "压缩包", other: "其他", retention: "保留时间", days: "%d 天",
         noFiles: "下载文件夹中没有确认的 WhatsApp 文件。", keep: "保留", manage: "重新管理",
@@ -344,7 +476,7 @@ extension WhatsAppDownloadStrings {
         title: "WhatsApp 下載項目", hub: "管理下載項目中的 WhatsApp 檔案",
         intro: "尋找經 macOS 確認來自 WhatsApp 的檔案。絕不讀取檔案內容或對話。",
         automatic: "自動清理", folder: "監察的資料夾", accessReady: "可以取用下載項目",
-        accessDenied: "Vorst 無法取用下載項目。請在「檔案與資料夾」允許取用。",
+        accessDenied: "Vorssaint 無法取用下載項目。請在「檔案與資料夾」允許取用。",
         types: "檔案類型", all: "全部", image: "圖片", video: "影片", audio: "音訊和語音訊息",
         document: "文件", archive: "壓縮檔", other: "其他", retention: "保留時間", days: "%d 天",
         noFiles: "下載項目中沒有已確認的 WhatsApp 檔案。", keep: "保留", manage: "重新管理",
@@ -356,7 +488,7 @@ extension WhatsAppDownloadStrings {
         title: "WhatsApp 下載項目", hub: "管理下載項目中的 WhatsApp 檔案",
         intro: "尋找經 macOS 確認來自 WhatsApp 的檔案。絕不讀取檔案內容或對話。",
         automatic: "自動清理", folder: "監察的資料夾", accessReady: "可以取用下載項目",
-        accessDenied: "Vorst 無法取用下載項目。請在「檔案與資料夾」允許取用。",
+        accessDenied: "Vorssaint 無法取用下載項目。請在「檔案與資料夾」允許取用。",
         types: "檔案類型", all: "全部", image: "圖片", video: "影片", audio: "音訊和語音訊息",
         document: "文件", archive: "壓縮檔", other: "其他", retention: "保留時間", days: "%d 日",
         noFiles: "下載項目中沒有已確認的 WhatsApp 檔案。", keep: "保留", manage: "重新管理",
@@ -364,7 +496,7 @@ extension WhatsAppDownloadStrings {
         existing: "包括現有檔案", firstTitle: "如何處理現有檔案？",
         trash: "檔案會移至垃圾桶，清空前仍可還原。", notificationTitle: "WhatsApp 清理")
 
-    private struct OperationalStrings {
+    struct OperationalStrings {
         let automaticCaption: String
         let retentionCaption: String
         let manualIntro: String
@@ -380,7 +512,7 @@ extension WhatsAppDownloadStrings {
         let manageButton: String
     }
 
-    private static func operational(_ language: AppLanguage) -> OperationalStrings {
+    static func operational(_ language: AppLanguage) -> OperationalStrings {
         switch language {
         case .de:
             return OperationalStrings(
@@ -392,7 +524,7 @@ extension WhatsAppDownloadStrings {
                 lastRunFormat: "Letzte Bereinigung %@: %d Dateien · %@ · %d fehlgeschlagen",
                 nextRunFormat: "Nächste automatische Prüfung %@.",
                 firstMessageFormat: "%d vorhandene Dateien erfüllen bereits deine Regeln. Wähle, ob sie oder nur künftige Downloads verwaltet werden.",
-                localNote: "Nur lokale Metadaten werden geprüft. Vorst liest weder Chats noch Dateiinhalte.",
+                localNote: "Nur lokale Metadaten werden geprüft. Vorssaint liest weder Chats noch Dateiinhalte.",
                 notificationFormat: "%1$d Dateien (%2$@) in den Papierkorb verschoben. %3$d fehlgeschlagen.",
                 scanFailed: "Downloads konnte nicht geprüft werden. Kontrolliere Dateien & Ordner in den Systemeinstellungen.", manageButton: "Verwalten…")
         case .fr:
@@ -405,7 +537,7 @@ extension WhatsAppDownloadStrings {
                 lastRunFormat: "Dernier nettoyage %@ : %d fichiers · %@ · %d échecs",
                 nextRunFormat: "Prochaine vérification automatique %@.",
                 firstMessageFormat: "%d fichiers existants correspondent déjà à vos règles. Choisissez de les inclure ou de ne gérer que les futurs téléchargements.",
-                localNote: "Seules les métadonnées locales sont consultées. Vorst ne lit ni les discussions ni le contenu des fichiers.",
+                localNote: "Seules les métadonnées locales sont consultées. Vorssaint ne lit ni les discussions ni le contenu des fichiers.",
                 notificationFormat: "%1$d fichiers (%2$@) placés dans la Corbeille. %3$d échecs.",
                 scanFailed: "Impossible d’analyser Téléchargements. Vérifiez Fichiers et dossiers dans Réglages Système.", manageButton: "Gérer…")
         case .it:
@@ -418,7 +550,7 @@ extension WhatsAppDownloadStrings {
                 lastRunFormat: "Ultima pulizia %@: %d file · %@ · %d non riusciti",
                 nextRunFormat: "Prossimo controllo automatico %@.",
                 firstMessageFormat: "%d file esistenti rispettano già le regole. Scegli se includerli o gestire solo i download futuri.",
-                localNote: "Vengono controllati solo metadati locali. Vorst non legge chat o contenuti dei file.",
+                localNote: "Vengono controllati solo metadati locali. Vorssaint non legge chat o contenuti dei file.",
                 notificationFormat: "%1$d file (%2$@) spostati nel Cestino. %3$d non riusciti.",
                 scanFailed: "Impossibile controllare Download. Verifica File e cartelle nelle Impostazioni di Sistema.", manageButton: "Gestisci…")
         case .tr:
@@ -431,7 +563,7 @@ extension WhatsAppDownloadStrings {
                 lastRunFormat: "Son temizlik %@: %d dosya · %@ · %d başarısız",
                 nextRunFormat: "Sonraki otomatik denetim %@.",
                 firstMessageFormat: "%d mevcut dosya kurallarınıza uyuyor. Bunları dahil etmeyi veya yalnızca gelecekteki indirmeleri yönetmeyi seçin.",
-                localNote: "Yalnızca yerel meta veriler incelenir. Vorst sohbetleri veya dosya içeriklerini okumaz.",
+                localNote: "Yalnızca yerel meta veriler incelenir. Vorssaint sohbetleri veya dosya içeriklerini okumaz.",
                 notificationFormat: "%1$d dosya (%2$@) Çöp Sepeti’ne taşındı. %3$d başarısız.",
                 scanFailed: "İndirilenler taranamadı. Sistem Ayarları’nda Dosyalar ve Klasörler’i denetleyin.", manageButton: "Yönet…")
         case .ru:
@@ -444,7 +576,7 @@ extension WhatsAppDownloadStrings {
                 lastRunFormat: "Последняя очистка %@: %d файлов · %@ · ошибок: %d",
                 nextRunFormat: "Следующая автоматическая проверка %@.",
                 firstMessageFormat: "%d существующих файлов уже подходят под правила. Включите их или управляйте только будущими загрузками.",
-                localNote: "Проверяются только локальные метаданные. Vorst не читает чаты и содержимое файлов.",
+                localNote: "Проверяются только локальные метаданные. Vorssaint не читает чаты и содержимое файлов.",
                 notificationFormat: "%1$d файлов (%2$@) перемещено в Корзину. Ошибок: %3$d.",
                 scanFailed: "Не удалось проверить Загрузки. Проверьте «Файлы и папки» в Системных настройках.", manageButton: "Управление…")
         case .ja:
@@ -480,7 +612,7 @@ extension WhatsAppDownloadStrings {
                 cleanSelectedFormat: "将 %1$d 个移到废纸篓 · %2$@",
                 lastRunFormat: "上次清理 %@：%d 个文件 · %@ · %d 个失败", nextRunFormat: "下次自动检查 %@。",
                 firstMessageFormat: "已有 %d 个文件符合规则。请选择包括它们，或仅管理未来下载。",
-                localNote: "只检查本地元数据。Vorst 绝不读取聊天或文件内容。",
+                localNote: "只检查本地元数据。Vorssaint 绝不读取聊天或文件内容。",
                 notificationFormat: "%1$d 个文件（%2$@）已移到废纸篓。%3$d 个失败。",
                 scanFailed: "无法扫描下载文件夹。请检查系统设置中的“文件与文件夹”。", manageButton: "管理…")
         case .zhTW, .zhHK:
@@ -492,7 +624,7 @@ extension WhatsAppDownloadStrings {
                 cleanSelectedFormat: "將 %1$d 個移至垃圾桶 · %2$@",
                 lastRunFormat: "上次清理 %@：%d 個檔案 · %@ · %d 個失敗", nextRunFormat: "下次自動檢查 %@。",
                 firstMessageFormat: "已有 %d 個檔案符合規則。請選擇包括它們，或只管理日後下載。",
-                localNote: "只檢查本機中繼資料。Vorst 絕不讀取對話或檔案內容。",
+                localNote: "只檢查本機中繼資料。Vorssaint 絕不讀取對話或檔案內容。",
                 notificationFormat: "%1$d 個檔案（%2$@）已移至垃圾桶。%3$d 個失敗。",
                 scanFailed: "無法掃描下載項目。請檢查系統設定中的「檔案與資料夾」。", manageButton: "管理…")
         case .uk: return OperationalStrings(
@@ -509,6 +641,13 @@ extension WhatsAppDownloadStrings {
             lastRunFormat: enUS.lastRunFormat, nextRunFormat: enUS.nextRunFormat,
             firstMessageFormat: enUS.firstMessageFormat, localNote: enUS.localNote,
             notificationFormat: enUS.notificationFormat, scanFailed: enUS.scanFailed, manageButton: enUS.manageButton)
+        case .nl: return OperationalStrings(
+            automaticCaption: nl.automaticCaption, retentionCaption: nl.retentionCaption,
+            manualIntro: nl.manualIntro, resultsFormat: nl.resultsFormat,
+            selectRules: nl.selectRules, cleanSelectedFormat: nl.cleanSelectedFormat,
+            lastRunFormat: nl.lastRunFormat, nextRunFormat: nl.nextRunFormat,
+            firstMessageFormat: nl.firstMessageFormat, localNote: nl.localNote,
+            notificationFormat: nl.notificationFormat, scanFailed: nl.scanFailed, manageButton: nl.manageButton)
         case .ptBR: return OperationalStrings(
             automaticCaption: ptBR.automaticCaption, retentionCaption: ptBR.retentionCaption,
             manualIntro: ptBR.manualIntro, resultsFormat: ptBR.resultsFormat,
@@ -523,6 +662,13 @@ extension WhatsAppDownloadStrings {
             lastRunFormat: es.lastRunFormat, nextRunFormat: es.nextRunFormat,
             firstMessageFormat: es.firstMessageFormat, localNote: es.localNote,
             notificationFormat: es.notificationFormat, scanFailed: es.scanFailed, manageButton: es.manageButton)
+        case .ca: return OperationalStrings(
+            automaticCaption: ca.automaticCaption, retentionCaption: ca.retentionCaption,
+            manualIntro: ca.manualIntro, resultsFormat: ca.resultsFormat,
+            selectRules: ca.selectRules, cleanSelectedFormat: ca.cleanSelectedFormat,
+            lastRunFormat: ca.lastRunFormat, nextRunFormat: ca.nextRunFormat,
+            firstMessageFormat: ca.firstMessageFormat, localNote: ca.localNote,
+            notificationFormat: ca.notificationFormat, scanFailed: ca.scanFailed, manageButton: ca.manageButton)
         case .sk: return OperationalStrings(
             automaticCaption: sk.automaticCaption, retentionCaption: sk.retentionCaption,
             manualIntro: sk.manualIntro, resultsFormat: sk.resultsFormat,
@@ -530,6 +676,13 @@ extension WhatsAppDownloadStrings {
             lastRunFormat: sk.lastRunFormat, nextRunFormat: sk.nextRunFormat,
             firstMessageFormat: sk.firstMessageFormat, localNote: sk.localNote,
             notificationFormat: sk.notificationFormat, scanFailed: sk.scanFailed, manageButton: sk.manageButton)
+        case .cs: return OperationalStrings(
+            automaticCaption: cs.automaticCaption, retentionCaption: cs.retentionCaption,
+            manualIntro: cs.manualIntro, resultsFormat: cs.resultsFormat,
+            selectRules: cs.selectRules, cleanSelectedFormat: cs.cleanSelectedFormat,
+            lastRunFormat: cs.lastRunFormat, nextRunFormat: cs.nextRunFormat,
+            firstMessageFormat: cs.firstMessageFormat, localNote: cs.localNote,
+            notificationFormat: cs.notificationFormat, scanFailed: cs.scanFailed, manageButton: cs.manageButton)
         }
     }
 
@@ -569,7 +722,7 @@ extension WhatsAppDownloadStrings {
         automaticCaption: "Перевіряє раз на день та відправляє відповідні файли старші за ваш ліміт у Смітник.",
         folder: "Папка спостереження",
         accessReady: "Папка «Викачане» доступна",
-        accessDenied: "Vorst не має доступу до папки «Викачане». Дозвольте його в розділі «Файли та папки».",
+        accessDenied: "Vorssaint не має доступу до папки «Викачане». Дозвольте його в розділі «Файли та папки».",
         fileTypes: "Типи файлів",
         allTypes: "Усі",
         image: "Зображення",
@@ -597,7 +750,7 @@ extension WhatsAppDownloadStrings {
         futureOnly: "Лише майбутні завантаження",
         includeExisting: "Включити наявні файли",
         trashNote: "Файли переміщуються в Смітник і залишаються відновлюваними, поки ви не очистите його.",
-        localNote: "Перевіряються лише локальні метадані файлів. Vorst ніколи не читає чати або вміст файлів.",
+        localNote: "Перевіряються лише локальні метадані файлів. Vorssaint ніколи не читає чати або вміст файлів.",
         notificationTitle: "Очищення WhatsApp",
         notificationFormat: "Переміщено в Смітник: %1$d (%2$@). Не вдалося: %3$d.",
         scanFailed: "Не вдалося перевірити папку «Викачане». Перевірте «Файли та папки» в Системних параметрах.",
