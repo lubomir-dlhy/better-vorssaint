@@ -3391,6 +3391,13 @@ def main():
           + "final class Service: Fixture {\n"
           + declaration(downloads, "    private func scan()").replace("private func", "func", 1)
           + declaration(downloads, "    private func recordCompletion(").replace("private func", "func", 1)
+          + "}\nfinal class LiveService: LiveFixture {\n"
+          + "".join(declaration(downloads, f"    private func {name}(").replace("private func", "override func", 1)
+                    for name in ["watch", "scheduleScan", "scan"])
+          .replace("NotchDownloadSupport.scanFolder(", "LiveFixture.scanFolder(")
+          .replace("NotchDownloadSupport.listingPause(", "LiveFixture.listingPause(")
+          + declaration(downloads, "    private func isGrowth(")
+          + declaration(downloads, "    private func recordCompletion(")
           + "}\n}\n")
     write("NotchDownloadFolderChoice.swift", "import Foundation\n\nextension NotchDownloadFolderChoiceContract {\n"
           + "final class Service {\nvar chooser: NSOpenPanel?\nvar chooserID = UUID()\nvar chooserInNotch = false\n"
