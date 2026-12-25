@@ -596,6 +596,7 @@ enum NotchMusicExtrasTests {
         musicVolumePreference(suite)
         NotchBrowserArtworkLifecycleTests.run(suite)
         NotchMusicArtworkReplyTests.run(suite)
+        NotchMusicPipeReaderTests.run(suite)
         artistIdentity(suite)
         preferredPlayer(suite)
         preferredPlayerLoading(suite)
