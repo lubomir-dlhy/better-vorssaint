@@ -3393,10 +3393,10 @@ def main():
           + declaration(downloads, "    private func recordCompletion(").replace("private func", "func", 1)
           + "}\nfinal class LiveService: LiveFixture {\n"
           + "".join(declaration(downloads, f"    private func {name}(").replace("private func", "override func", 1)
-                    for name in ["watch", "scheduleScan", "scan"]).replace(
-                        "NotchDownloadSupport.scanFolder(", "LiveFixture.scanFolder(")
-          + declaration(downloads, "    private func isProgress(")
-          + declaration(downloads, "    private func readPartials(")
+                    for name in ["watch", "scheduleScan", "scan"])
+          .replace("NotchDownloadSupport.scanFolder(", "LiveFixture.scanFolder(")
+          .replace("NotchDownloadSupport.listingPause(", "LiveFixture.listingPause(")
+          + declaration(downloads, "    private func isGrowth(")
           + declaration(downloads, "    private func recordCompletion(")
           + "}\n}\n")
     write("NotchDownloadFolderChoice.swift", "import Foundation\n\nextension NotchDownloadFolderChoiceContract {\n"

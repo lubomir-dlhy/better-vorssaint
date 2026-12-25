@@ -18,14 +18,16 @@ enum NotchDownloadScanTests {
         var expiry: DispatchWorkItem?
         var scanning = false
         var rescan = false
-        var needsFullScan = false
+        var needsListing = true
+        var listingWork: DispatchWorkItem?
+        var listingPause: TimeInterval = 0
         var folderUnavailable = false
         var onArrival: ((NotchDownloadItem) -> Void)?
         var failures = 0
         lazy var onFailure: (() -> Void)? = { [weak self] in self?.failures += 1 }
         var refreshes = 0
         func watch(_ url: URL, directory: Bool) -> DispatchSourceFileSystemObject? { nil }
-        func scheduleScan(full: Bool = true) {}
+        func scheduleScan(growth: Bool = false) {}
         func refreshItems() { refreshes += 1 }
         func stop() {
             generation = UUID()
@@ -40,6 +42,8 @@ enum NotchDownloadScanTests {
     class LiveFixture: Fixture {
         static let lock = NSLock()
         static var listings = 0
+        static var pause: TimeInterval = 600
+        static func listingPause(after duration: TimeInterval) -> TimeInterval { pause }
         static func scanFolder(_ folder: URL) -> NotchDownloadSupport.FolderSnapshot? {
             lock.withLock { listings += 1 }
             return NotchDownloadSupport.scanFolder(folder)
@@ -50,6 +54,7 @@ enum NotchDownloadScanTests {
         override func stop() {
             super.stop()
             scanWork?.cancel()
+            listingWork?.cancel()
             directorySource?.cancel(); directorySource = nil
             fileSources.values.forEach { $0.cancel() }
             fileSources.removeAll()
@@ -60,6 +65,7 @@ enum NotchDownloadScanTests {
         try rereads(suite, folder: folder)
         try liveProgress(suite, folder: folder)
         try movedParent(suite, folder: folder)
+        try missedEvents(suite, folder: folder)
         // Each scan has its own directory, queue and observer. Their real
         // two-second completion windows can overlap without sharing evidence.
         let cases = ["before", "after", "cancelled", "unknown", "stopped"].map { ($0, Service()) }
@@ -143,12 +149,10 @@ enum NotchDownloadScanTests {
             let known = NotchDownloadSupport.scanFolder(root)?.partials ?? [:]
             suite.expect(known.count == 3, "\(name): the scan knows every partial")
             try change()
-            let reread = known.compactMapValues(NotchDownloadSupport.reread)
+            let reread = NotchDownloadSupport.reread(known)
             let scanned = NotchDownloadSupport.scanFolder(root)?.partials ?? [:]
-            suite.expect((reread.count == known.count) == stays,
+            suite.expect((reread != nil) == stays,
                          "\(name): the partials are reread only while they are the same visible files")
-            suite.expect(reread.allSatisfy { scanned[$0.key] == $0.value }
-                         || (!stays && reread.count < known.count), "\(name): a reread partial matches the folder scan")
             if stays { suite.expect(reread == scanned, "\(name): rereading gives exactly the folder scan's partials") }
         }
     }
@@ -227,6 +231,38 @@ enum NotchDownloadScanTests {
         try FileManager.default.moveItem(at: parent, to: folder.appendingPathComponent("renamed parent"))
         try handle.write(contentsOf: Data(count: 100))
         suite.expect(wait { service.folderUnavailable }, "growth in a folder whose parent moved falls back to the folder scan")
+    }
+
+    /// With every event lost except one partial's growth, the folder is still listed soon after.
+    private static func missedEvents(_ suite: TestSuite, folder: URL) throws {
+        suite.expect(NotchDownloadSupport.listingPause(after: 0.01) == 5 && NotchDownloadSupport.listingPause(after: 1) == 20,
+                     "listings during growth are rare, and rarer in a slow folder")
+        LiveFixture.pause = 2
+        defer { LiveFixture.pause = 600 }
+        let root = folder.appendingPathComponent("missed")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        let partial = root.appendingPathComponent("file.zip.part")
+        let ordinary = root.appendingPathComponent("ordinary.iso")
+        try Data([1]).write(to: partial)
+        try Data([1]).write(to: ordinary)
+        let service = LiveService()
+        service.folder = root.standardizedFileURL
+        defer { service.stop(); service.queue.sync {} }
+        service.scheduleScan()
+        suite.expect(wait { service.partials.count == 1 }, "the first scan finds the download")
+        func grow(_ url: URL) throws {
+            let handle = try FileHandle(forWritingTo: url)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data(count: 100))
+        }
+        try grow(partial)
+        suite.expect(wait { service.partials.values.first?.bytes == 101 }, "the growth itself is shown")
+        try grow(ordinary)
+        try Data([1]).write(to: root.appendingPathComponent("second.zip.part"))
+        suite.expect(wait(timeout: 10) { service.partials.count == 2 && service.folderItems.first?.receivedBytes == 101 },
+                     "an ordinary file's size and an unannounced download show up without an event")
+        suite.expect(service.listingWork == nil, "listing stops once nothing grows")
     }
 
     private static func concurrentDownloads(_ suite: TestSuite, folder: URL) throws {

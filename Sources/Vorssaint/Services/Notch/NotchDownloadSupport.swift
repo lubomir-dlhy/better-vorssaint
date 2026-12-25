@@ -136,23 +136,7 @@ enum NotchDownloadSupport {
                 continue
             }
             guard result.count < maximumObservedFiles else { continue }
-            var payloadValues = values
-            var contentURL: URL?
-            if values.isDirectory == true {
-                // A partial package can hold the real file. Inspect only its
-                // expected payload, never traverse other folders or resume data.
-                let payload = url.appendingPathComponent(expected.lastPathComponent)
-                if let found = try? payload.resourceValues(forKeys: keys),
-                   found.isRegularFile == true, found.isSymbolicLink != true {
-                    payloadValues = found
-                    contentURL = payload
-                }
-            }
-            result[url] = NotchPartialDownload(url: url, expectedURL: expected,
-                bytes: payloadValues.isRegularFile == true ? Int64(payloadValues.fileSize ?? 0) : 0,
-                resourceID: NotchDownloadSupport.fileIdentity(at: contentURL ?? url),
-                modified: payloadValues.contentModificationDate ?? .distantPast,
-                contentURL: contentURL, source: partialSource(at: url))
+            result[url] = partial(at: url, expected: expected, values: values)
         }
         // The main queue merges, sorts and compares this list on every
         // progress tick, so a crowded folder hands it only its newest entries.
@@ -163,21 +147,43 @@ enum NotchDownloadSupport {
         return readFailed ? nil : FolderSnapshot(partials: result, files: files)
     }
 
-    /// Nil when the partial was hidden or is another file now; only a folder scan can sort that out.
-    static func reread(_ old: NotchPartialDownload) -> NotchPartialDownload? {
-        var partial = old.url
-        var file = old.contentURL ?? old.url
-        partial.removeAllCachedResourceValues()
-        file.removeAllCachedResourceValues()
-        guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]),
-              (try? partial.resourceValues(forKeys: [.isHiddenKey]))?.isHidden == false,
-              fileIdentity(at: file) == old.resourceID,
-              let source = old.source, partialSource(at: old.url) == source else { return nil }
-        return NotchPartialDownload(url: old.url, expectedURL: old.expectedURL,
-            bytes: values.isRegularFile == true ? Int64(values.fileSize ?? 0) : 0,
-            resourceID: old.resourceID, modified: values.contentModificationDate ?? .distantPast,
-            contentURL: old.contentURL, source: source)
+    private static func partial(at url: URL, expected: URL, values: URLResourceValues) -> NotchPartialDownload {
+        var payloadValues = values
+        var contentURL: URL?
+        if values.isDirectory == true {
+            // A partial package can hold the real file. Inspect only its
+            // expected payload, never traverse other folders or resume data.
+            let payload = url.appendingPathComponent(expected.lastPathComponent)
+            if let found = try? payload.resourceValues(forKeys: keys),
+               found.isRegularFile == true, found.isSymbolicLink != true {
+                payloadValues = found
+                contentURL = payload
+            }
+        }
+        return NotchPartialDownload(url: url, expectedURL: expected,
+            bytes: payloadValues.isRegularFile == true ? Int64(payloadValues.fileSize ?? 0) : 0,
+            resourceID: NotchDownloadSupport.fileIdentity(at: contentURL ?? url),
+            modified: payloadValues.contentModificationDate ?? .distantPast,
+            contentURL: contentURL, source: partialSource(at: url))
     }
+
+    /// Nil unless every partial is still the same local file, so the folder needs listing.
+    static func reread(_ known: [URL: NotchPartialDownload]) -> [URL: NotchPartialDownload]? {
+        var result: [URL: NotchPartialDownload] = [:]
+        for (key, old) in known {
+            var url = old.url
+            url.removeAllCachedResourceValues()
+            guard let values = try? url.resourceValues(forKeys: keys.union([.volumeIsLocalKey, .isHiddenKey])),
+                  values.volumeIsLocal == true, values.isHidden == false else { return nil }
+            let new = partial(at: url, expected: old.expectedURL, values: values)
+            guard new.source != nil, new.source == old.source, new.resourceID == old.resourceID else { return nil }
+            result[key] = new
+        }
+        return result.isEmpty ? nil : result
+    }
+
+    /// Keeps listing a crowded folder to about a twentieth of the time.
+    static func listingPause(after duration: TimeInterval) -> TimeInterval { max(5, duration * 20) }
 
     /// Published progress owns its destination until it finishes. Folder files
     /// remain visible after the short completion notice expires.

@@ -53,7 +53,9 @@ final class NotchDownloadService: ObservableObject {
     private var generation = UUID()
     private var scanning = false
     private var rescan = false
-    private var needsFullScan = false
+    private var needsListing = true
+    private var listingWork: DispatchWorkItem?
+    private var listingPause: TimeInterval = 0
     private var chooser: NSOpenPanel?
     var isChoosingFolder: Bool { chooser != nil }
     private var chooserID = UUID()
@@ -182,6 +184,7 @@ final class NotchDownloadService: ObservableObject {
         cancelFolderChoice()
         generation = UUID()
         scanWork?.cancel(); scanWork = nil
+        listingWork?.cancel(); listingWork = nil
         expiry?.cancel(); expiry = nil
         inactivityExpiry?.cancel(); inactivityExpiry = nil
         directorySource?.cancel(); directorySource = nil
@@ -205,7 +208,7 @@ final class NotchDownloadService: ObservableObject {
         items = []
         scanning = false
         rescan = false
-        needsFullScan = false
+        needsListing = true
     }
 
     private func start(_ url: URL) {
@@ -269,64 +272,45 @@ final class NotchDownloadService: ObservableObject {
                !source.data.intersection([.rename, .delete, .revoke]).isEmpty {
                 self.stop()
                 self.folderUnavailable = true
-            } else { self.scheduleScan(full: directory || !self.isProgress(at: url)) }
+            } else { self.scheduleScan(growth: !directory && self.isGrowth(of: url)) }
         }
         source.setCancelHandler { close(descriptor) }
         source.resume()
         return source
     }
 
-    private func isProgress(at url: URL) -> Bool {
-        guard let events = fileSources[url]?.data,
-              let partial = partials.values.first(where: { $0.url == url || $0.contentURL == url }) else { return false }
-        // A write to a Safari package means its contents changed, not that the payload grew.
-        let isPackage = partial.url == url && (partial.contentURL != nil || partial.resourceID == nil)
-        return events.isSubset(of: isPackage ? .attrib : [.write, .extend, .attrib])
+    private func isGrowth(of url: URL) -> Bool {
+        fileSources[url]?.data.isSubset(of: [.write, .extend]) == true
+            && partials.values.contains { $0.resourceID != nil && ($0.contentURL ?? $0.url) == url }
     }
 
-    private func scheduleScan(full: Bool = true) {
+    private func scheduleScan(growth: Bool = false) {
         guard folder != nil else { return }
-        if full { needsFullScan = true }
+        if !growth { needsListing = true }
         guard scanWork == nil else { return }
         let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.scanWork = nil
-            if self.needsFullScan { self.scan() } else { self.readPartials() }
+            self?.scanWork = nil
+            self?.scan()
         }
         scanWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
-    }
-
-    /// Growth changes only the partials themselves, so the folder is not listed again.
-    private func readPartials() {
-        guard !scanning else { rescan = true; return }
-        scanning = true
-        let id = generation
-        let known = partials
-        queue.async { [weak self] in
-            let current = known.compactMapValues(NotchDownloadSupport.reread)
-            DispatchQueue.main.async {
-                guard let self, self.generation == id else { return }
-                self.scanning = false
-                guard current.count == known.count else { self.scan(); return }
-                self.partials = current
-                self.progressObserver?.requestRefresh()
-                self.refreshItems()
-                if self.rescan { self.rescan = false; self.scheduleScan(full: false) }
-            }
-        }
     }
 
     private func scan() {
         guard let folder else { return }
         guard !scanning else { rescan = true; return }
         scanning = true
-        needsFullScan = false
         let id = generation
         let previous = partials
+        let files = folderItems
+        let growthOnly = !needsListing
+        needsListing = false
         let observer = progressObserver
         queue.async { [weak self] in
-            let current = NotchDownloadSupport.scanFolder(folder)
+            let started = DispatchTime.now().uptimeNanoseconds
+            let reread = growthOnly ? NotchDownloadSupport.reread(previous) : nil
+            let current = reread.map { .init(partials: $0, files: files) } ?? NotchDownloadSupport.scanFolder(folder)
+            let took = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e9
             let completed = previous.values.compactMap { old -> NotchDownloadItem? in
                 guard current?.partials[old.url] == nil,
                       !FileManager.default.fileExists(atPath: old.url.path),
@@ -377,7 +361,16 @@ final class NotchDownloadService: ObservableObject {
                 }
                 self.progressObserver?.requestRefresh()
                 self.refreshItems()
-                if self.rescan { self.rescan = false; self.scheduleScan(full: false) }
+                if reread == nil {
+                    self.listingWork?.cancel(); self.listingWork = nil
+                    self.listingPause = NotchDownloadSupport.listingPause(after: took)
+                } else if self.listingWork == nil {
+                    // Files other than the partials can change without any event.
+                    let work = DispatchWorkItem { [weak self] in self?.listingWork = nil; self?.scheduleScan() }
+                    self.listingWork = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + self.listingPause, execute: work)
+                }
+                if self.rescan { self.rescan = false; self.scheduleScan(growth: true) }
             }
         }
     }
