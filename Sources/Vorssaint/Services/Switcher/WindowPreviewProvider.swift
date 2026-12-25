@@ -365,6 +365,8 @@ final class WindowPreviewProvider {
     }
 
     private static func existingWindowIDs() -> Set<CGWindowID>? {
+        // Also lists desktop elements, which are never cached.
+        if let ids = SpaceWindowBridge.allWindowIDs() { return ids }
         guard let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements],
                                                     kCGNullWindowID) as? [[String: Any]]
         else { return nil }

@@ -715,6 +715,12 @@ def main():
               "    private struct PreviewTarget {",
               "    private static func bestWindowMatch(", "    private static func titlesMatch(",
               "    private static func frameDistance("])
+          + "}\nextension WindowPreviewPruneTests.Provider {\n"
+          + "".join(declaration(preview_provider, prefix).replace("private ", "", 1) for prefix in [
+              "    private func pruneCache(", "    private static func existingWindowIDs("])
+          + "}\nextension WindowPreviewPruneTests.Bridge {\n"
+          + declaration("Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift",
+                        "    static func allWindowIDs(")
           + "}\n")
     write("ScreenshotAttachedCapture.swift", "import AppKit\nimport ScreenCaptureKit\n"
           + "extension ScreenshotAttachedCaptureTests {\nenum Engine {\n"
