@@ -163,6 +163,22 @@ enum NotchDownloadSupport {
         return readFailed ? nil : FolderSnapshot(partials: result, files: files)
     }
 
+    /// Nil when the partial was hidden or is another file now; only a folder scan can sort that out.
+    static func reread(_ old: NotchPartialDownload) -> NotchPartialDownload? {
+        var partial = old.url
+        var file = old.contentURL ?? old.url
+        partial.removeAllCachedResourceValues()
+        file.removeAllCachedResourceValues()
+        guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]),
+              (try? partial.resourceValues(forKeys: [.isHiddenKey]))?.isHidden == false,
+              fileIdentity(at: file) == old.resourceID,
+              let source = old.source, partialSource(at: old.url) == source else { return nil }
+        return NotchPartialDownload(url: old.url, expectedURL: old.expectedURL,
+            bytes: values.isRegularFile == true ? Int64(values.fileSize ?? 0) : 0,
+            resourceID: old.resourceID, modified: values.contentModificationDate ?? .distantPast,
+            contentURL: old.contentURL, source: source)
+    }
+
     /// Published progress owns its destination until it finishes. Folder files
     /// remain visible after the short completion notice expires.
     static func mergedItems(active: [NotchDownloadItem], files: [NotchDownloadItem],
