@@ -1,24 +1,24 @@
 /* macOS Automation permission prompt. */
-"NSAppleEventsUsageDescription" = "Vorst는 파일 이동, 항목을 휴지통으로 보내기, 요청한 명령 열기 및 미디어 앱의 재생 제어에 자동화를 사용합니다.";
+"NSAppleEventsUsageDescription" = "Vorssaint는 파일 이동, 항목을 휴지통으로 보내기, 요청한 명령 열기 및 미디어 앱의 재생 제어에 자동화를 사용합니다.";
 
 /* macOS Screen & System Audio Recording permission prompt. */
-"NSAudioCaptureUsageDescription" = "Vorst는 각 앱의 오디오를 사용해 믹서에서 앱별 음량을 조절하고 Dynamic Island의 음악 막대를 움직입니다. 녹음이나 화면 녹화에 Mac 소리를 포함할지, AirPlay로 재생할지, 녹음이나 녹화 파일을 공유할지는 직접 선택할 수 있습니다.";
+"NSAudioCaptureUsageDescription" = "Vorssaint는 각 앱의 오디오를 사용해 믹서에서 앱별 음량을 조절하고 Dynamic Island의 음악 막대를 움직입니다. 녹음이나 화면 녹화에 Mac 소리를 포함할지, AirPlay로 재생할지, 녹음이나 녹화 파일을 공유할지는 직접 선택할 수 있습니다.";
 
 /* macOS Bluetooth permission prompt. */
-"NSBluetoothAlwaysUsageDescription" = "Vorst는 연결된 주변 기기의 배터리 잔량을 읽는 데만 Bluetooth를 사용합니다. 어떤 데이터도 Mac 밖으로 전송되지 않습니다.";
+"NSBluetoothAlwaysUsageDescription" = "Vorssaint는 연결된 주변 기기의 배터리 잔량을 읽는 데만 Bluetooth를 사용합니다. 어떤 데이터도 Mac 밖으로 전송되지 않습니다.";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "Vorst는 녹음이나 화면 녹화를 위해 마이크를 켠 경우에만 마이크를 사용합니다. 녹음이나 녹화 파일을 공유할지는 직접 선택할 수 있습니다. 임시 링크를 만들면 남겨 둔 오디오와 함께 동영상이 업로드됩니다.";
+"NSMicrophoneUsageDescription" = "Vorssaint는 녹음이나 화면 녹화를 위해 마이크를 켠 경우에만 마이크를 사용합니다. 녹음이나 녹화 파일을 공유할지는 직접 선택할 수 있습니다. 임시 링크를 만들면 남겨 둔 오디오와 함께 동영상이 업로드됩니다.";
 
 /* macOS Camera permission prompt. */
-"NSCameraUsageDescription" = "Vorst는 사용자가 연 미리보기 윈도우에만 카메라를 표시하여 통화 전에 모습을 확인할 수 있도록 합니다. 아무것도 녹화되지 않으며 Mac 밖으로 전송되지 않습니다.";
+"NSCameraUsageDescription" = "Vorssaint는 사용자가 연 미리보기 윈도우에만 카메라를 표시하여 통화 전에 모습을 확인할 수 있도록 합니다. 아무것도 녹화되지 않으며 Mac 밖으로 전송되지 않습니다.";
 
 /* macOS Downloads folder permission prompt. */
-"NSDownloadsFolderUsageDescription" = "Vorst는 다운로드 폴더의 로컬 메타데이터를 확인하여 사용자가 선택한 확인된 WhatsApp 파일만 검토, 정리 또는 휴지통으로 이동합니다. 스크린샷을 이곳에 저장하는 경우 정리 기능이 잊힌 스크린샷도 찾습니다.";
+"NSDownloadsFolderUsageDescription" = "Vorssaint는 다운로드 폴더의 로컬 메타데이터를 확인하여 사용자가 선택한 확인된 WhatsApp 파일만 검토, 정리 또는 휴지통으로 이동합니다. 스크린샷을 이곳에 저장하는 경우 정리 기능이 잊힌 스크린샷도 찾습니다.";
 
 /* macOS user-selected organizer destination prompts. */
-"NSDesktopFolderUsageDescription" = "Vorst는 확인된 WhatsApp 다운로드를 사용자가 명시적으로 선택한 대상 폴더에 정리합니다. 스크린샷을 이곳에 저장하는 경우 정리 기능이 잊힌 스크린샷도 찾습니다.";
-"NSDocumentsFolderUsageDescription" = "Vorst는 확인된 WhatsApp 다운로드를 사용자가 명시적으로 선택한 대상 폴더에 정리합니다. 스크린샷을 이곳에 저장하는 경우 정리 기능이 잊힌 스크린샷도 찾습니다.";
-"NSNetworkVolumesUsageDescription" = "Vorst는 확인된 WhatsApp 다운로드를 사용자가 명시적으로 선택한 대상 폴더에 정리합니다. 스크린샷을 이곳에 저장하는 경우 정리 기능이 잊힌 스크린샷도 찾습니다.";
-"NSRemovableVolumesUsageDescription" = "Vorst는 확인된 WhatsApp 다운로드를 사용자가 명시적으로 선택한 대상 폴더에 정리합니다. 스크린샷을 이곳에 저장하는 경우 정리 기능이 잊힌 스크린샷도 찾습니다.";
+"NSDesktopFolderUsageDescription" = "Vorssaint는 확인된 WhatsApp 다운로드를 사용자가 명시적으로 선택한 대상 폴더에 정리합니다. 스크린샷을 이곳에 저장하는 경우 정리 기능이 잊힌 스크린샷도 찾습니다.";
+"NSDocumentsFolderUsageDescription" = "Vorssaint는 확인된 WhatsApp 다운로드를 사용자가 명시적으로 선택한 대상 폴더에 정리합니다. 스크린샷을 이곳에 저장하는 경우 정리 기능이 잊힌 스크린샷도 찾습니다.";
+"NSNetworkVolumesUsageDescription" = "Vorssaint는 확인된 WhatsApp 다운로드를 사용자가 명시적으로 선택한 대상 폴더에 정리합니다. 스크린샷을 이곳에 저장하는 경우 정리 기능이 잊힌 스크린샷도 찾습니다.";
+"NSRemovableVolumesUsageDescription" = "Vorssaint는 확인된 WhatsApp 다운로드를 사용자가 명시적으로 선택한 대상 폴더에 정리합니다. 스크린샷을 이곳에 저장하는 경우 정리 기능이 잊힌 스크린샷도 찾습니다.";
 "NSCalendarsFullAccessUsageDescription" = "화면 상단에 예정된 일정을 표시합니다. 캘린더 일정은 이 Mac에만 보관됩니다.";

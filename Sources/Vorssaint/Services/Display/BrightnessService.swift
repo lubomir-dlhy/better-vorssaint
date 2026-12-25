@@ -1557,7 +1557,7 @@ final class BrightnessService: ObservableObject {
             shouldStopFunctionKeyThread = false
             pendingFunctionKeyRestart = false
             let thread = Thread { [weak self] in self?.runFunctionKeyTap() }
-            thread.name = "Vorst Brightness Keys"
+            thread.name = "Vorssaint Brightness Keys"
             thread.qualityOfService = .userInteractive
             functionKeyThread = thread
             return thread

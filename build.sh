@@ -42,6 +42,10 @@ for arg in "$@"; do
     esac
 done
 
+if (( DEV && ! TEST )) && [[ -z "${VORST_STAGED:-}" ]]; then
+    exec ./Tools/vorst/build.sh "$@"
+fi
+
 if (( DEV )); then
     APP_NAME="Vorst"
     EXECUTABLE="Vorst"

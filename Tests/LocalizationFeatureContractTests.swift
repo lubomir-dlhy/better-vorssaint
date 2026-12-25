@@ -423,7 +423,7 @@ enum LocalizationFeatureContractTests {
         for language in AppLanguage.allCases {
             let code = language == .enUS ? "en" : language.rawValue
             suite.expect(bundleLocalizations.contains(code), "Info.plist declares \(code) as a bundle localization")
-            let finderName = "Vorst · " + FeatureStrings.finderNewFile(language).title
+            let finderName = "Vorssaint · " + FeatureStrings.finderNewFile(language).title
             suite.expect(infoStrings("Resources/FinderNewFileExtension", code) == ["CFBundleDisplayName": finderName],
                          "the \(code) extension name agrees with the Finder menu")
             let prompts = language == .enUS
