@@ -158,6 +158,28 @@ final class MediaWorkspaceHost {
     }
 }
 
+private final class GIFFrames: @unchecked Sendable {
+    /// `start` is when the source frame begins, not when it was asked for.
+    typealias Frame = (image: CGImage, start: CMTime)
+
+    let arrived = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var frames: [CMTime: Frame] = [:]
+
+    func add(_ image: CGImage?, start: CMTime, requested time: CMTime) {
+        lock.lock()
+        if let image { frames[time] = (image, start) }
+        lock.unlock()
+        arrived.signal()
+    }
+
+    func take(requested time: CMTime) -> Frame? {
+        lock.lock()
+        defer { lock.unlock() }
+        return frames.removeValue(forKey: time)
+    }
+}
+
 /// A workspace can outlive its visible panel while its requested export runs.
 final class MediaWorkspaceSelection: ObservableObject {
     @Published var inputURLs: [URL] = []
@@ -495,6 +517,7 @@ final class MediaService: ObservableObject {
 
         while true {
             try writeGIF(asset: asset,
+                         video: metadata,
                          stagedOutputURL: stagedOutputURL,
                          trim: trim,
                          width: width,
@@ -527,6 +550,7 @@ final class MediaService: ObservableObject {
     }
 
     private func writeGIF(asset: AVAsset,
+                          video: VideoMetadata,
                           stagedOutputURL: URL,
                           trim: MediaTrimRange,
                           width: Int,
@@ -560,10 +584,31 @@ final class MediaService: ObservableObject {
             ] as CFDictionary)
         }
 
-        for index in 0..<frameCount {
+        // Asked for one at a time, every frame is decoded again from its keyframe.
+        // A batch decodes forward once, but fails for a frame it has already given.
+        let times = (0..<frameCount).map { seconds(min(trim.end, trim.start + Double($0) / fps)) }
+        let starts = times.map { frameStart(at: $0, in: video) }
+        let repeats = times.indices.map { $0 > 0 && starts[$0] != nil && starts[$0] == starts[$0 - 1] }
+        let frames = GIFFrames()
+        defer { generator.cancelAllCGImageGeneration() }
+        generator.generateCGImagesAsynchronously(
+            forTimes: zip(times, repeats).filter { !$1 }.map { NSValue(time: $0.0) }
+        ) { time, image, start, _, _ in
+            frames.add(image, start: start, requested: time)
+        }
+
+        var shown: GIFFrames.Frame?
+        for (index, time) in times.enumerated() {
             try checkCancellation(token)
-            let second = min(trim.end, trim.start + Double(index) / fps)
-            let image = try generateCGImage(from: generator, at: seconds(second), token: token)
+            if !repeats[index] {
+                try wait(for: frames.arrived, from: generator, token: token)
+                shown = frames.take(requested: time)
+            } else if shown?.start != starts[index] {
+                shown = nil
+            }
+            let frame = try shown ?? generateFrame(from: generator, at: time, token: token)
+            shown = frame
+            let image = frame.image
             let resized = resize(image, maxDimension: width) ?? image
             CGImageDestinationAddImage(destination, resized, [
                 kCGImagePropertyGIFDictionary: [
@@ -1051,6 +1096,8 @@ final class MediaService: ObservableObject {
 
     private struct VideoMetadata {
         let duration: Double
+        let track: AVAssetTrack
+        let segments: [AVAssetTrackSegment]
         let displaySize: CGSize
         let geometry: VideoGeometry?
     }
@@ -1063,8 +1110,14 @@ final class MediaService: ObservableObject {
             guard let track = tracks.first else { throw MediaFailureBox(.noVideoTrack) }
 
             let duration = try await asset.load(.duration).seconds
+            // Without exact timing a sample cursor may land beside the frame.
+            var segments: [AVAssetTrackSegment] = []
+            if (try? await asset.load(.providesPreciseDurationAndTiming)) == true,
+               (try? await track.load(.canProvideSampleCursors)) == true {
+                segments = (try? await track.load(.segments)) ?? []
+            }
             guard includeGeometry else {
-                return VideoMetadata(duration: duration, displaySize: .zero, geometry: nil)
+                return VideoMetadata(duration: duration, track: track, segments: segments, displaySize: .zero, geometry: nil)
             }
 
             let naturalSize = try await track.load(.naturalSize)
@@ -1074,6 +1127,8 @@ final class MediaService: ObservableObject {
             let transformed = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform)
             let displaySize = CGSize(width: abs(transformed.width), height: abs(transformed.height))
             return VideoMetadata(duration: duration,
+                                 track: track,
+                                 segments: segments,
                                  displaySize: displaySize,
                                  geometry: VideoGeometry(videoTrack: track,
                                                          audioTracks: audioTracks,
@@ -1083,21 +1138,41 @@ final class MediaService: ObservableObject {
         }
     }
 
-    private func generateCGImage(from generator: AVAssetImageGenerator,
-                                 at time: CMTime,
-                                 token: MediaCancellationToken) throws -> CGImage {
-        let semaphore = DispatchSemaphore(value: 0)
-        var result: Result<CGImage, Error>?
+    /// Reads the sample table, not the video. Nil where it cannot tell.
+    private func frameStart(at time: CMTime, in video: VideoMetadata) -> CMTime? {
+        // Sample cursors run on the media's clock, before any edit list.
+        guard let map = video.segments.first(where: { !$0.isEmpty && $0.timeMapping.target.containsTime(time) })?.timeMapping,
+              map.source.duration == map.target.duration,
+              let cursor = video.track.makeSampleCursor(presentationTimeStamp: time - map.target.start + map.source.start)
+        else { return nil }
+        return cursor.presentationTimeStamp - map.source.start + map.target.start
+    }
 
-        generator.generateCGImageAsynchronously(for: time) { image, _, error in
+    private func generateFrame(from generator: AVAssetImageGenerator,
+                               at time: CMTime,
+                               token: MediaCancellationToken) throws -> GIFFrames.Frame {
+        let semaphore = DispatchSemaphore(value: 0)
+        var result: Result<GIFFrames.Frame, Error>?
+
+        generator.generateCGImageAsynchronously(for: time) { image, start, error in
             if let image {
-                result = .success(image)
+                result = .success((image, start))
             } else {
                 result = .failure(error ?? MediaFailureBox(.failed("Video frame unavailable.")))
             }
             semaphore.signal()
         }
 
+        try wait(for: semaphore, from: generator, token: token)
+        guard let result else {
+            throw MediaFailureBox(.failed("Video frame unavailable."))
+        }
+        return try result.get()
+    }
+
+    private func wait(for semaphore: DispatchSemaphore,
+                      from generator: AVAssetImageGenerator,
+                      token: MediaCancellationToken) throws {
         while semaphore.wait(timeout: .now() + .milliseconds(50)) == .timedOut {
             if token.isCancelled {
                 generator.cancelAllCGImageGeneration()
@@ -1105,10 +1180,6 @@ final class MediaService: ObservableObject {
             }
         }
         try checkCancellation(token)
-        guard let result else {
-            throw MediaFailureBox(.failed("Video frame unavailable."))
-        }
-        return try result.get()
     }
 
     private func runAsync<T>(token: MediaCancellationToken,
