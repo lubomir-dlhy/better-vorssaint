@@ -895,7 +895,7 @@ enum ClipboardHistorySearch {
             // Hold at most one document's full fold and word set during the background pass.
             let full = candidate.isIndexTruncated ? completeText.map { normalized($0(candidate.index)) } : nil
             let text = full ?? candidate.normalizedText
-            guard tokens.allSatisfy({ text.contains($0) }) else { continue }
+            guard tokens.allSatisfy({ foldedContains(text, $0) }) else { continue }
             if isCancelled() { return [] }
             let score = score(for: text, words: full.map { words(in: $0) } ?? candidate.words,
                               normalizedQuery: normalizedQuery, tokens: tokens, isPinned: candidate.isPinned)
@@ -943,6 +943,24 @@ enum ClipboardHistorySearch {
         return ranges
     }
 
+    static func foldedContains(_ text: String, _ needle: String) -> Bool {
+        byteMatch(text, needle) ?? text.contains(needle)
+    }
+
+    /// Whether folded `text` holds an ASCII `needle`, or nil when bytes alone cannot tell.
+    static func byteMatch(_ text: String, _ needle: String) -> Bool? {
+        guard !needle.isEmpty, needle.utf8.allSatisfy({ $0 < 0x80 }) else { return nil }
+        return text.utf8.withContiguousStorageIfAvailable { text in
+            needle.utf8.withContiguousStorageIfAvailable { needle -> Bool? in
+                guard let base = text.baseAddress,
+                      let hit = memmem(base, text.count, needle.baseAddress!, needle.count) else { return false }
+                let start = UnsafeRawPointer(base).distance(to: hit), end = start + needle.count
+                // A non-ASCII neighbor, like a combining accent, can join the match into another Character.
+                return (start == 0 || text[start - 1] < 0x80) && (end == text.count || text[end] < 0x80) ? true : nil
+            } ?? nil
+        } ?? nil
+    }
+
     static func words(in normalizedText: String) -> Set<String> {
         Set(normalizedText.split(whereSeparator: \.isWhitespace).map(String.init))
     }
@@ -955,7 +973,7 @@ enum ClipboardHistorySearch {
         var score = isPinned ? 30 : 0
         if words != nil && text == normalizedQuery { score += 1_200 }
         if text.hasPrefix(normalizedQuery) { score += 900 }
-        if text.contains(normalizedQuery) { score += 700 }
+        if foldedContains(text, normalizedQuery) { score += 700 }
 
         for token in tokens {
             // Only the opening of a long entry is indexed, so word boundaries
