@@ -304,6 +304,43 @@ enum SwitcherQuickCommitTests {
         suite.expect(walk(nil, adding: loaders).accessibilityPIDs == [20, 21, 25, 26]
                      && walk(25, adding: loaders).accessibilityPIDs == [25],
                      "compatibility-layer owners keep their AX queries even inside a host bundle")
+
+        func pairwiseHosts(_ helperBundlePath: String, _ hosts: [pid_t: String]) -> Set<pid_t> {
+            let helperPath = URL(fileURLWithPath: helperBundlePath).standardizedFileURL.path
+            let matches = hosts.filter { _, hostPath in
+                helperPath.hasPrefix(URL(fileURLWithPath: hostPath).standardizedFileURL.path + "/")
+            }
+            let longest = matches.values.map(\.count).max()
+            return Set(matches.filter { $0.value.count == longest }.keys)
+        }
+        let parts = ["A.app", "A.app2", "a.app", "Contents", "Caf\u{e9}.app", "Cafe\u{301}.app", "\u{301}x", "..", ".", "",
+                     "My App.app", "100%.app", "\u{1F469}\u{200D}\u{1F4BB}.app", "private", "tmp"]
+        func randomPath(_ depth: ClosedRange<Int>) -> String {
+            "/" + (0..<Int.random(in: depth)).map { _ in parts.randomElement()! }.joined(separator: "/")
+        }
+        var mismatches: [String] = [], mapped = 0, shared = 0
+        for _ in 0..<400 {
+            let hosts = (1...12).map { app(pid_t($0), .regular, randomPath(0...4)) }
+            let helpers = (101...130).map { pid in
+                app(pid_t(pid), .accessory, Bool.random() ? randomPath(0...6) : hosts.randomElement()!.bundlePath! + randomPath(0...3))
+            }
+            let hostPaths = Dictionary(uniqueKeysWithValues: hosts.map { ($0.pid, $0.bundlePath!) })
+            let builds = Enumerator.SwitcherHostIndex.builds
+            let result = Enumerator.walkApps(runningApps: hosts + helpers, ownPID: 99, filterPID: nil).embeddedHostPIDs
+            if Enumerator.SwitcherHostIndex.builds != builds + 1 { mismatches.append("index built per helper") }
+            for helper in helpers {
+                let expected = pairwiseHosts(helper.bundlePath!, hostPaths)
+                let actual = result[helper.pid]
+                if actual != nil { mapped += 1 }
+                if expected.count > 1 { shared += 1 }
+                let samePath = expected.filter { hostPaths[$0] == actual.flatMap { hostPaths[$0] } }
+                if actual.map(expected.contains) ?? expected.isEmpty, actual == samePath.min() { continue }
+                mismatches.append("\(helper.bundlePath!) in \(hostPaths): \(String(describing: actual)), not \(expected)")
+            }
+        }
+        suite.expect(mismatches.isEmpty && mapped > 500 && shared > 50,
+                     "one host index per walk finds the same hosts as comparing every pair, the lowest pid among copies"
+                        + " (\(mapped) mapped, \(shared) shared, \(mismatches.count) wrong: \(mismatches.first ?? ""))")
     }
 
     private static func newEmbeddedOwner(_ suite: TestSuite) {
