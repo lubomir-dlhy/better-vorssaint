@@ -9,9 +9,48 @@ import CoreGraphics
 import Darwin
 import Foundation
 import ImageIO
+import SwiftUI
 import VMStatisticsCompat
 
 enum CommandBarFeatureTests {
+    enum HighlightHost {
+        /// Stands in for Foundation's type inside the view's code, to count
+        /// the styled pieces it builds.
+        struct AttributedString {
+            static var pieces = 0
+            var value = Foundation.AttributedString()
+            init() {}
+            init(_ text: String) {
+                Self.pieces += 1
+                value = Foundation.AttributedString(text)
+            }
+            var foregroundColor: Color? {
+                get { value.foregroundColor }
+                set { value.foregroundColor = newValue }
+            }
+            var font: Font? {
+                get { value.font }
+                set { value.font = newValue }
+            }
+            mutating func append(_ other: AttributedString) { value.append(other.value) }
+        }
+
+        static func characterByCharacter(_ title: String, offsets: Set<Int>) -> Foundation.AttributedString {
+            var result = Foundation.AttributedString()
+            for (index, character) in title.enumerated() {
+                var piece = Foundation.AttributedString(String(character))
+                if offsets.contains(index) {
+                    piece.foregroundColor = Color.accentColor
+                    piece.font = .system(size: 13, weight: .bold)
+                } else {
+                    piece.foregroundColor = .primary
+                }
+                result.append(piece)
+            }
+            return result
+        }
+    }
+
     enum CatalogBuildHost {
         final class L10n {
             static let shared = L10n()
@@ -2064,6 +2103,40 @@ enum CommandBarFeatureTests {
                "the mark lands on the word, not on the first letters that repeat")
         suite.expect(CommandBarSearch.highlightOffsets(title: "Anything", query: "").isEmpty,
                "nothing typed, nothing marked")
+
+        func matchesCharacterByCharacter(_ title: String, _ offsets: Set<Int>) -> Bool {
+            let built = HighlightHost.highlighted(title, offsets: offsets).value
+            let expected = HighlightHost.characterByCharacter(title, offsets: offsets)
+            return built == expected
+                && Array(built.unicodeScalars) == Array(title.unicodeScalars)
+                && built.runs.map { built[$0.range] } == expected.runs.map { expected[$0.range] }
+        }
+        let longTitle = String(repeating: "word ", count: 400)
+        HighlightHost.AttributedString.pieces = 0
+        _ = HighlightHost.highlighted(longTitle, offsets: Set(500..<504))
+        suite.expect(HighlightHost.AttributedString.pieces == 3,
+               "a long title is styled per stretch of letters, not per letter")
+        let awkward = ["a", "B", " ", "é", "e\u{301}", "\u{301}", "👨‍👩‍👧", "👍🏽", "🇸🇰", "🇨", "1️⃣", "\r\n", "\t",
+                       "ש", "לָ", "م", "لا", "\u{202E}", "\u{200D}", "한", "ᄒ", "ᅡ", "नि", "ﬁ", "…"]
+        var generator = SystemRandomNumberGenerator()
+        let highlightsAgree = (0..<400).allSatisfy { round in
+            let title = (0..<Int.random(in: 0...24, using: &generator))
+                .map { _ in awkward.randomElement(using: &generator)! }.joined()
+            let count = title.count
+            let offsets: Set<Int>
+            switch round % 5 {
+            case 0: offsets = []
+            case 1: offsets = Set(0..<count)
+            case 2: offsets = Set(stride(from: 0, to: count, by: 2))
+            case 3: offsets = Set(count / 2..<count + 3)
+            default: offsets = Set((0..<count).filter { _ in Bool.random(using: &generator) })
+            }
+            guard !matchesCharacterByCharacter(title, offsets) else { return true }
+            print("highlight differs for \(title.unicodeScalars.map { String($0.value, radix: 16) }) at \(offsets.sorted())")
+            return false
+        }
+        suite.expect(highlightsAgree,
+               "grouping matched letters leaves the styled title exactly as it was, whatever the script")
 
         // MARK: Command bar wiring
 

@@ -863,10 +863,19 @@ struct CommandBarView: View {
     }
 
     private func highlighted(_ title: String, offsets: Set<Int>) -> AttributedString {
-        var result = AttributedString()
+        var runs: [(text: String, isMatch: Bool)] = []
         for (index, character) in title.enumerated() {
-            var piece = AttributedString(String(character))
-            if offsets.contains(index) {
+            let isMatch = offsets.contains(index)
+            if runs.last?.isMatch == isMatch {
+                runs[runs.count - 1].text.append(character)
+            } else {
+                runs.append((String(character), isMatch))
+            }
+        }
+        var result = AttributedString()
+        for run in runs {
+            var piece = AttributedString(run.text)
+            if run.isMatch {
                 piece.foregroundColor = Color.accentColor
                 piece.font = .system(size: 13, weight: .bold)
             } else {

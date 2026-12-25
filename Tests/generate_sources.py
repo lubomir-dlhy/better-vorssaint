@@ -1108,6 +1108,11 @@ def main():
           + declaration(feature_hub, "    func hubTitle(")
           + declaration(feature_hub, "    func hubDescription(")
           + "}\n")
+    write("CommandBarHighlight.swift", "import SwiftUI\n"
+          + "extension CommandBarFeatureTests.HighlightHost {\n"
+          + declaration("Sources/Vorssaint/UI/CommandBar/CommandBarView.swift", "    private func highlighted(")
+              .replace("private func", "static func", 1)
+          + "}\n")
     write("CommandBarCatalogBuild.swift", "import Foundation\n"
           + "extension CommandBarFeatureTests.CatalogBuildHost {\n"
           + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
