@@ -3067,6 +3067,9 @@ def main():
           + "var cachedTint: NotchArtworkTint?\n"
           + declaration(music, "        let reader = NotchMusicPipeReader {")
           + "return reader\n}\n}\n}\n")
+    write("NotchMusicPipeReader.swift", "import Foundation\nextension NotchMusicPipeReaderTests {\n"
+          + declaration(music, "private final class NotchMusicPipeReader {").replace("private final", "final", 1)
+          + "}\n")
     write("NotchMusicControls.swift", "import AppKit\n\nextension NotchMusicCommandContract {\n"
           + "final class Service {\ntypealias Command = NotchPlaybackCommand\n"
           + "var playback: NotchPlayback?\nvar generation = UUID()\nvar queueRequest: UUID?\n"
