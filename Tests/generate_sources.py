@@ -345,6 +345,15 @@ def main():
           + declaration("Sources/Vorssaint/Services/Snippets/TextSnippetService.swift",
                         "    static func postExpansion(")
           + "}\n")
+    library = "Sources/Vorssaint/Services/Snippets/SnippetLibraryService.swift"
+    write("SnippetLibraryContent.swift", "import Combine\nimport Foundation\n"
+          + "extension TextSnippetExpansionTests {\nfinal class Library: LibraryState {\n"
+          + "private var cachedSections: [TextSnippetSupport.LibrarySection]?\n"
+          + declaration(library, "    @Published private(set) var snippets:").replace("private(set) var", "var", 1)
+          + "".join(declaration(library, prefix) for prefix in [
+              "    @Published var query =", "    var sections:", "    var rows:",
+              "    func moveSelection(", "    private func resetSelectionForQueryChange()"])
+          + "}\n}\n")
     general = "Sources/Vorssaint/UI/Settings/GeneralSettings.swift"
     write("LaunchAtLoginSettings.swift", "import Foundation\n"
           + "extension LaunchAtLoginSettingsTests.View {\n"
