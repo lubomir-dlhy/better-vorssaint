@@ -88,7 +88,7 @@ enum MainHandledTapTests {
         private func answer() {
             guard let respond = responder else { return }
             let verdict = respond()
-            let onRelayThread = Thread.current.name == "Vorst Input Relay"
+            let onRelayThread = Thread.current.name == "Vorssaint Input Relay"
             lock.withLock { recorded.append(Answer(onRelayThread: onRelayThread, verdict: verdict)) }
             answered.signal()
         }

@@ -1,0 +1,36 @@
+name: Vorst
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vorst-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  vorst:
+    name: Vorst build
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: ./build.sh --dev
+
+      - name: Selftest
+        run: ./build/stage.noindex/Vorst.app/Contents/MacOS/Vorst --selftest
+
+      - name: Check the name
+        run: |
+          app=build/stage.noindex/Vorst.app
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = sk.dlhy.vorst
+          grep -q Vorst "$app/Contents/Resources/de.lproj/InfoPlist.strings"
+          ! grep -rq Vorssaint "$app"/Contents/Resources/*.lproj
