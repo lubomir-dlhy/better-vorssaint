@@ -1,12 +1,12 @@
 #!/bin/zsh
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Runs build.sh --dev on a renamed copy of the repository in build/vorst, then
+# Runs build.sh --dev on a renamed copy of the repository in build/renamed, then
 # brings the results back to build/.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-STAGE="$PWD/build/vorst"
+STAGE="$PWD/build/renamed"
 FRESH="$(mktemp -d)"
 trap 'rm -rf "$FRESH"' EXIT
 trap 'exit 1' INT TERM HUP
