@@ -99,11 +99,11 @@ enum UninstallerFlowTests {
         var scanCancellation: UninstallerSupport.ScanCancellation?
         static func allBundleIDs(in url: URL, fm: FileManager) -> Set<String> { [] }
         static func knownApplicationURLs(candidateBundleIDs: Set<String>) -> [URL] { [] }
-        static func applicationBundleIdentifiers(in urls: [URL]) -> [(url: URL, bundleID: String)] { [] }
+        static func applicationInventory(of urls: [URL]) -> (bundleIDs: [(url: URL, bundleID: String)], code: [(url: URL, signed: [URL])]) { ([], []) }
         static func exclusiveOwnedBundleIDs(in url: URL, candidates: Set<String>, knownApplicationIDs: [(url: URL, bundleID: String)]) -> Set<String> { [] }
         static func trashMoveIsCurrent(_ move: UninstallerSupport.TrashMove) -> Bool { false }
-        static func signingIdentity(in url: URL, requireValidSignature: Bool) -> (teamIDs: Set<String>, groupIDs: Set<String>) { ([], []) }
-        static func exclusiveGroupIDs(_ ids: Set<String>, selectedURL: URL, knownApplications: [URL]) -> Set<String> { [] }
+        static func validSigningIdentity(in url: URL) -> (teamIDs: Set<String>, groupIDs: Set<String>) { ([], []) }
+        static func exclusiveGroupIDs(_ ids: Set<String>, selectedURL: URL, knownApplicationCode: [(url: URL, signed: [URL])]) -> Set<String> { [] }
         static var collects = 0
         static func collect(appURL: URL, primaryBundleID: String, exclusiveBundleIDs: Set<String>, teamIDs: Set<String>, exclusiveGroupIDs: Set<String>, cancellation: UninstallerSupport.ScanCancellation) -> [Leftover] {
             collects += 1

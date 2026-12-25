@@ -1209,8 +1209,8 @@ def main():
         ("NSHomeDirectory()", "fixtureHome.path"),
         ("UninstallerSupport.searchFolders(", "fixtureFolders("),
         ("roots: spotlightRoots(home: home)", "roots: []"),
-        ("!codeSignatureIsValid(at: appURL)", "fixtureGroups[appURL] == nil"),
-        ("= codeSigningIdentity(at:", "= fixtureSigningIdentity(at:"),
+        ("fm.enumerator(at: appURL", "fixtureEnumerator(fm, at: appURL"),
+        ("codeSigningIdentity(at:", "fixtureSigningIdentity(at:"),
         ("fm.trashItem(at: item.url, resultingItemURL: nil)", "moveToFixtureTrash(item.url)"),
     ]:
         if system not in trash_model:
