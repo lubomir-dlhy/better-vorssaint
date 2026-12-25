@@ -651,7 +651,7 @@ final class AgentUsageService: ObservableObject {
             defer { syncPolling(now: now) }
             let before = inputs
             store.closeIdleTurns(now: now, after: NotchAgentSupport.idleTurn)
-            store.dropRecords(before: now.addingTimeInterval(-Self.horizon))
+            store.expireRecords(now: now)
             // A log kept open through a long pause reports nothing when work
             // resumes; every log is looked at less often than recent ones.
             var changed = pollOpenLogs(within: AgentLogReader.sweepWindow)
