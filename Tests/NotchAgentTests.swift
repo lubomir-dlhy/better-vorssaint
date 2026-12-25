@@ -14,6 +14,7 @@ enum NotchAgentTests {
         defer { AgentPricing.install(previous) }
         priceList(suite, shipped: shipped ?? .empty)
         pricing(suite)
+        priceLookups(suite, shipped: shipped ?? .empty)
         claudeParsing(suite)
         claudeTurns(suite)
         offlineTurns(suite)
@@ -346,6 +347,96 @@ enum NotchAgentTests {
         suite.expect(before != nil && after.map { abs($0 - 2 * (before ?? 0)) < 0.000001 } == true
                         && store.records.first?.cost == before,
                      "a new list reprices every response already read")
+    }
+
+    private static func priceLookups(_ suite: TestSuite, shipped: AgentPriceList) {
+        defer { AgentPricing.install(shipped) }
+        // Every rate changes, one model leaves and one arrives.
+        func changed(_ models: [AgentPriceList.Model], by factor: Double) -> [AgentPriceList.Model] {
+            models.map { model in
+                let price = model.price
+                return .init(id: model.id, price: AgentPrice(
+                    input: price.input * factor, output: price.output * factor, cacheRead: price.cacheRead * factor,
+                    cacheWrite: price.cacheWrite * factor, cacheWriteLong: price.cacheWriteLong * factor,
+                    fastMultiplier: price.fastMultiplier, ultrafast: price.ultrafast, longContext: price.longContext))
+            }
+        }
+        let next = AgentPriceList(updated: shipped.updated.addingTimeInterval(86_400),
+                                  claude: Array(changed(shipped.claude, by: 3).dropFirst()),
+                                  codex: changed(shipped.codex, by: 3) + [.init(id: "nova", price: shipped.codex[0].price)],
+                                  claudePlans: [], codexPlans: [], webSearch: 0.5, usOnlyMultiplier: 2)
+        let ids = (shipped.claude + shipped.codex).map(\.id)
+        let names = ids + ids.flatMap { ["relay/\($0)", "\($0.uppercased()) ", "\($0)-20260801", "\($0)-mini", "\($0)-2", "\($0)[1m]", "\($0)é"] }
+            + ["", " ", "/", "@", "nova", "nova-7", "claude-", "gpt-", "unknown", "caf\u{e9}", "cafe\u{301}", "🦊", "claude-opus-5.5"]
+        let rich = AgentBillable(tokens: AgentTokens(input: 300_001, cacheWrite: 777, cacheRead: 12_345, output: 991),
+                                 longCacheWrite: 333, domestic: true, webSearches: 3)
+        var fast = rich, ultrafast = rich, aggregate = rich
+        fast.serviceTier = .fast
+        ultrafast.serviceTier = .ultrafast
+        aggregate.isAggregate = true
+        let dates: [Date?] = [nil, .distantPast, .distantFuture]
+        func bits(_ model: String) -> [UInt64?] {
+            [rich, fast, ultrafast, aggregate].flatMap { billable in
+                dates.flatMap { date -> [UInt64?] in
+                    let priced = AgentPricing.cost(billable, model: model, at: date)
+                    return [priced.cost?.bitPattern, priced.savings.bitPattern]
+                }
+            }
+        }
+        // A list installed anew starts with nothing remembered, so its first answer is a table search.
+        func searched(_ model: String, in list: AgentPriceList) -> [UInt64?] {
+            AgentPricing.install(.empty)
+            AgentPricing.install(list)
+            return bits(model)
+        }
+        for list in [shipped, next] {
+            let expected = names.map { searched($0, in: list) }
+            let input = AgentBillable(tokens: AgentTokens(input: 1_000_000), isAggregate: true)
+            suite.expect(names.allSatisfy { AgentPricing.cost(input, model: $0).cost
+                            == AgentPricing.price(for: $0, in: list).map { 1_000_000 * $0.input / 1_000_000 } },
+                         "a remembered price is the one the table gives")
+            AgentPricing.install(list == shipped ? next : shipped)
+            names.forEach { _ = bits($0) }
+            AgentPricing.install(list)
+            suite.expect(names.map(bits) == expected && names.reversed().map(bits) == expected.reversed(),
+                         "remembered prices cost the same to the last bit, and none survives a new list")
+        }
+
+        AgentPricing.install(.empty)
+        AgentPricing.install(shipped)
+        var searches = AgentPricing.tableSearches
+        for _ in 0..<1_000 {
+            for model in ["claude-opus-5-5", "gpt-6-astra", "unknown"] { _ = AgentPricing.cost(rich, model: model) }
+        }
+        suite.expect(AgentPricing.tableSearches - searches == 3, "a history searches the price table once per model, known or not")
+        searches = AgentPricing.tableSearches
+        AgentPricing.install(shipped)
+        _ = AgentPricing.cost(rich, model: "gpt-6-astra")
+        suite.expect(AgentPricing.tableSearches == searches, "installing the list in use keeps its prices")
+
+        var largest = 0
+        for index in 0..<3_000 {
+            _ = AgentPricing.cost(rich, model: "model-\(index)")
+            largest = max(largest, AgentPricing.known.count)
+        }
+        suite.expect(largest == AgentPricing.maximumKnown, "names that never repeat cannot grow memory without end")
+
+        let old = searched("claude-opus-5-5", in: shipped), new = searched("claude-opus-5-5", in: next)
+        let plain = AgentBillable(tokens: AgentTokens(input: 10), webSearches: 1)
+        let oldCost = { AgentPricing.install(shipped); return AgentPricing.cost(plain, model: "claude-opus-5-5").cost }()
+        let newCost = { AgentPricing.install(next); return AgentPricing.cost(plain, model: "claude-opus-5-5").cost }()
+        let lock = NSLock()
+        var torn = 0, stale = 0
+        DispatchQueue.concurrentPerform(iterations: 8) { worker in
+            for index in 0..<2_000 {
+                if worker == 0 { AgentPricing.install(index % 2 == 0 ? shipped : next) }
+                let cost = AgentPricing.cost(plain, model: "claude-opus-5-5").cost
+                if cost != oldCost && cost != newCost { lock.withLock { torn += 1 } }
+                if worker == 0, cost != (index % 2 == 0 ? oldCost : newCost) { lock.withLock { stale += 1 } }
+            }
+        }
+        suite.expect(old != new && torn == 0 && stale == 0,
+                     "readers racing a new list get one list's prices, and the installer gets the new ones")
     }
 
     // MARK: Claude Code logs
