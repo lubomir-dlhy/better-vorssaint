@@ -1721,8 +1721,8 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
 
     @discardableResult
     static func copyImage(_ export: ScreenshotRenderer.Export, fileNamePrefix: String,
-                          savedFile: URL? = nil) -> Bool {
-        guard let data = ScreenshotRenderer.pngData(from: export.image, scale: export.scale)
+                          savedFile: URL? = nil, png: Data? = nil) -> Bool {
+        guard let data = png ?? ScreenshotRenderer.pngData(from: export.image, scale: export.scale)
         else { return false }
         let payload = clipboardPayload(from: export, png: data)
         if UserDefaults.standard.bool(forKey: DefaultsKey.screenshotCopyImageOnly) {

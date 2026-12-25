@@ -2836,6 +2836,26 @@ def main():
                     for prefix in ["    private func cancelPendingAutoCopy()",
                                    "    private func autoCopy("])
           + "}\n}\n")
+    write("ScreenshotPreviewEncode.swift", "import AppKit\nextension ScreenshotPreviewEncodeTests {\n"
+          + "enum ScreenshotSelectionController {\n"
+          + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotSelectionController.swift",
+                        "    struct Capture {")
+          + "}\nenum ScreenshotEditorController {\n"
+          + "".join(declaration(editor, prefix).replace(
+              "ScreenshotSupport.copiedFilesDirectory()", "ScreenshotPreviewEncodeTests.copyDirectory")
+              for prefix in [
+              "    static func copyImage(", "    static func copyFile(", "    struct ClipboardPayload:",
+              "    static func clipboardPayload(from export: ScreenshotRenderer.Export,",
+              "    static func copyClipboardPayload("])
+          + "}\nfinal class Service: State {\n"
+          + "".join(declaration(screenshot_service, prefix).replace("private func", "func", 1)
+                    for prefix in ["    private struct SaveOutcome {", "    private func presentPreview(",
+                                   "    private func copyDirect(", "    private func saveDirect(",
+                                   "    private func saveAndCopyDirect(", "    private func flatten(",
+                                   "    static func flatten(", "    static func saveDestination(",
+                                   "    private static func fileName(", "    static func rewindNumberSequence("])
+          .replace("private struct SaveOutcome", "struct SaveOutcome", 1)
+          + "}\n}\n")
     write("ScreenshotShortcutCompletion.swift", "import Foundation\n"
           + "extension ScreenshotShareCompletionTests {\n@MainActor final class Uploader: UploadState {\n"
           + "".join(declaration(screenshot_service, prefix).replace("private func", "func", 1)
