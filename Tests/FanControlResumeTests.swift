@@ -1168,9 +1168,10 @@ enum FanControlResumeContract {
                         && defaults.string(forKey: DefaultsKey.fanControlResumeConfiguration) == nil,
                      "an explicit manual Apply starts a fresh session without granting consent before a verified release")
         let manualTarget = manuallyControlled.fans.first(where: \.isManuallyControlled)
-            .map { String(format: strings.targetRPMFormat, Int($0.targetRPM.rounded())) } ?? "65%"
-        expectFeedback(status: "\(strings.manualControl) · \(manualTarget)", message: nil,
-                       "the card shows the newly accepted manual speed")
+            .map { String(format: strings.targetRPMFormat, Int($0.targetRPM.rounded())) }
+        expectFeedback(status: strings.manualControl, message: nil, "the card shows manual control")
+        suite.expect(texts(renderCard()).contains { $0.text == manualTarget },
+                     "the fan row shows the newly accepted manual speed")
         guard panelOpen else { return }
 
         func runCurveUntilStop(_ reason: FanControlStopReason) {

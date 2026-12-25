@@ -30,13 +30,13 @@ struct FanControlCurveEditor: View {
                         .font(.system(size: 10, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-
             }
 
             FanControlCurveGraph(points: .constant(normalizedCurve.points),
                                  accessibilityLabel: strings.curveGraph,
                                  disabled: true)
                 .frame(height: 92)
+                .help("Below the first temperature the fan runs at its minimum speed. Between the two, the speed rises evenly.")
 
             thresholdRow(
                 title: "Fan speed starts increasing at",
@@ -54,14 +54,6 @@ struct FanControlCurveEditor: View {
                     startTemperature + FanControlPolicy.minimumSensorTemperatureSpan
                 ) ... FanControlPolicy.maximumCurveTemperature
             )
-
-            HStack(spacing: 5) {
-                Image(systemName: "info.circle")
-                Text("Below the first temperature the fan uses its hardware minimum. Between the two temperatures RPM rises linearly; at the maximum temperature it uses the hardware maximum.")
-            }
-            .font(.system(size: 9.25))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
         }
         .onAppear { persistNormalizedCurve() }
     }
@@ -168,8 +160,8 @@ struct FanControlCurveEditor: View {
 
     private func sourceName(_ source: FanControlTemperatureSource) -> String {
         switch source {
-        case .cpuProximity: return "CPU Proximity"
-        case .wirelessProximity: return "Wireless Proximity"
+        case .cpuProximity: return "CPU proximity"
+        case .wirelessProximity: return "Wireless proximity"
         case .ambientOutsideLid: return "Ambient outside lid"
         case .ambientAirflow: return "Ambient airflow"
         case .leftAirflow: return "Left airflow"
@@ -242,9 +234,9 @@ private struct FanControlCurveGraph: View {
                                  style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
 
                 ForEach(points.indices, id: \.self) { index in
-                    Circle()
+                    Rectangle()
                         .fill(Color.cyan)
-                        .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: 1))
+                        .overlay(Rectangle().stroke(Color.white.opacity(0.9), lineWidth: 1))
                         .frame(width: draggedPoint == index ? 10 : 8,
                                height: draggedPoint == index ? 10 : 8)
                         .position(position(for: points[index], in: geometry.size))
