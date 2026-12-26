@@ -746,7 +746,7 @@ final class AppUpdatesService: ObservableObject {
     /// on its own instead of waiting for someone to press Check now. The
     /// observer lives only for that one operation.
     private func startUpgrade(_ tokens: [String]) {
-        upgradeObserver = HomebrewManager.shared.$operationStatus
+        upgradeObserver = HomebrewManager.shared.progress.$status
             .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in

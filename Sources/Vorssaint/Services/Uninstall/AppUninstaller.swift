@@ -559,7 +559,7 @@ final class AppUninstaller: ObservableObject {
         let manager = HomebrewManager.shared
         guard manager.operation == nil else { return }
         homebrewRemovalObservation?.cancel()
-        homebrewRemovalObservation = manager.$operationStatus
+        homebrewRemovalObservation = manager.progress.$status
             .dropFirst()
             .compactMap { $0 }
             .filter { $0.action == .uninstall && $0.package?.id == package.id }
