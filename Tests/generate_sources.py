@@ -2581,6 +2581,14 @@ def main():
           + declaration(media_workspace, "    private func pickFile(").replace("private func", "func", 1)
           + declaration(media_workspace, "    private static func runPanelModal(").replace("private static", "static", 1)
           + "}\n}\n")
+    write("MediaImagePreview.swift", "import AppKit\nimport SwiftUI\n\nextension MediaImagePreviewTests {\n"
+          + "struct Preview: View, PreviewFixtures {\n@ObservedObject var fixture: Fixture\nlet compact = false\n"
+          + "@State private var watermarkLogo: NSImage?\n@State private var inputPreview: (url: URL, image: NSImage?)?\n"
+          + "var inputURL: URL? { fixture.inputURL }\n"
+          + "var body: some View { imagePreviewSection }\n"
+          + declaration(media_workspace, "    private struct InputPreviewSource:")
+          + declaration(media_workspace, "    private var imagePreviewSection:")
+          + "}\n}\n")
     write("RecorderExportChip.swift", "import AppKit\nimport SwiftUI\n\nextension RecorderExportChipTests {\n"
           + "struct Chip: View {\n@ObservedObject var model: Model\nlet strings = Strings()\n"
           + "var exportProgressLabel: String { strings.exportingLabel }\n"

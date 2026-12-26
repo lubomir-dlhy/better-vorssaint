@@ -65,7 +65,10 @@ struct MetricsTests {
             }),
             ("window-layout", { WindowLayoutFeatureTests.run(suite) }),
             ("media", { MediaFeatureTests.run(suite) }),
-            ("media-layout", { MediaWorkspaceLayoutTests.run(suite) }),
+            ("media-layout", {
+                MediaWorkspaceLayoutTests.run(suite)
+                MediaImagePreviewTests.run(suite)
+            }),
             ("mixer", {
                 MixerRenderContinuityTests.run(suite)
                 MixerNativeDragTests.run(suite)
