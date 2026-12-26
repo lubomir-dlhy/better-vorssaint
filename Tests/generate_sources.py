@@ -3700,6 +3700,23 @@ def main():
           + f'#sourceLocation(file: {json.dumps(checks)}, line: 1)\n'
           + (ROOT / checks).read_text() + "\n#sourceLocation()\n")
 
+    organizer = "Sources/Vorssaint/Services/ManagedDownloads/WhatsAppDownloadOrganizer.swift"
+    scope = "final class WhatsAppDownloadOrganizer:"
+    write("WhatsAppOrganizerUndo.swift", "import Foundation\nextension WhatsAppOrganizerUndoTests {\n"
+          + "enum UserDefaults {\n"
+          + 'static let standard = Foundation.UserDefaults(suiteName: "vorss.tests.whatsapp-undo")!\n}\n'
+          + declaration(organizer, "    struct Record:", scope)
+          + "".join(declaration(organizer, prefix, scope).replace("private ", "", 1) for prefix in (
+              "    private struct UndoTransaction:",
+              "    private static func loadUndoTransactions()",
+              "    private static func saveUndoTransactions(",
+              "    private static func recordMap(",
+              "    private static func affectedRecordPaths(",
+              "    private static func keepingAffectedRecords(",
+              "    private static func recordsAllowUndo(",
+              "    private static func recordsAfterUndo("))
+          + "}\n")
+
 
 if __name__ == "__main__":
     main()
