@@ -2415,6 +2415,7 @@ def main():
           + declaration(shelf, "    private func startContentThumbnails(").replace("private func", "func", 1)
           + "private func patchContentThumbnail(for url: URL, id: UUID, kind: ContentThumbnailKind) { patched.append(url) }\n"
           + "func gifData(from pasteboard: NSPasteboard) -> Data? { nil }\nfunc gifItem(for data: Data) -> Item? { nil }\n"
+          + "func pngItem(for data: Data) -> Item? { nil }\n"
           + "func imageItem(for image: NSImage) -> Item? { nil }\nfunc linkItem(for url: URL) -> Item { textItem(for: url.host ?? \"\")! }\n"
           + "func textItem(for string: String) -> Item? { Item(payload: .text(string), title: string, icon: NSImage(), isImage: false) }\n"
           + "}\n}\n")
