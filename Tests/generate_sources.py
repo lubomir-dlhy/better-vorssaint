@@ -3211,6 +3211,8 @@ def main():
           + declaration(brightness, "    private func writeExtendedBrightness(").replace("private func", "func", 1)
           + "}\n}\n")
 
+    write("KeepAwakeCountdown.swift", "import SwiftUI\n"
+          + declaration("Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift", "struct KeepAwakeCountdown<"))
     keep_awake = "Sources/Vorssaint/Services/KeepAwakeManager.swift"
     keep_awake_methods = [
         "    func refreshPasswordlessStatus(",
