@@ -217,7 +217,8 @@ struct ClipboardEntryPreviewSidebar: View {
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(.secondary)
 
-            VStack(spacing: 6) {
+            // Lazy, as every row built reads its file and decodes a thumbnail.
+            LazyVStack(spacing: 6) {
                 ForEach(entry.filePaths, id: \.self) { path in
                     HStack(spacing: 6) {
                         if ClipboardImageStore.isImageFile(atPath: path) {
