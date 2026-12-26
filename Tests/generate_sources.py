@@ -2802,7 +2802,7 @@ def main():
                                    "    static func copyRecognizedText(",
                                    "    func receiveQRCapture(",
                                    "    private func recognize(", "    private func recognizeQR(",
-                                   "    func syncWithPreferences()",
+                                   "    func syncWithPreferences()", "    func prepareRecognition(",
                                    "    func suspend()", "    private func cancelSession()",
                                    "    enum Outcome:"])
           + declaration(screen_text, "    static func copyAndConfirm(")

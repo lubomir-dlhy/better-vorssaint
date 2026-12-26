@@ -218,6 +218,9 @@ final class ScreenCaptureService: ObservableObject {
                                                     dedicatedTextCapture: dedicatedTextCapture)
         self.options = options
         startSelection(options: options)
+        if tools.contains(.text), selected != .text, selected != .recording {
+            ScreenTextService.shared.prepareRecognition()
+        }
     }
 
     private func startSelection(options: ScreenCaptureSelectionOptions) {
