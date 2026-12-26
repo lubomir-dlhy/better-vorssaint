@@ -162,6 +162,7 @@ struct MetricsTests {
                 FeatureCatalogTests.run(suite)
                 PermissionScopeTests.run(suite)
                 MenuPanelSectionGateContract.run(suite)
+                MenuPanelClosedListContract.run(suite)
                 StartupGatingTests.run(suite)
             }),
             ("shortcut-clearing", { ShortcutClearingTests.run(suite) }),
