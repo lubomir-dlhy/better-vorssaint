@@ -876,6 +876,7 @@ def main():
     if len(capture_limits) != 3:
         raise ValueError("Expected three clipboard capture limits")
     write("ClipboardCaptureRestore.swift", "import AppKit\nimport Foundation\nimport Combine\n"
+          + declaration(clipboard, "final class ClipboardHistoryWindowChanges:")
           + "extension ClipboardCaptureRestoreTests {\nfinal class Service: Fixture {\n"
           + pending_restore[0].replace("private ", "", 1)
           + "".join(capture_limits)
@@ -891,6 +892,7 @@ def main():
               "    private func promote(", "    private func touch(",
               "    private var firstRecentIndex:", "    private func normalizeEntryOrder(",
               "    private func insertPromoted("])
+          + declaration(clipboard, "    private func holdClosedWindow(").replace("private", "override", 1)
           + "func setEntries(_ values: [ClipboardHistoryEntry]) { entries = values }\n"
           + "}\n}\n")
     write("ClipboardCommandBarUpdates.swift", "import Combine\nimport Foundation\nextension ClipboardPreviewContract {\n"

@@ -63,8 +63,9 @@ enum ClipboardFeatureTests {
         var shelfSlideGeneration = 0
         var shelfIsSlidingOut = false
         var shelfDepartureWork: [() -> Void] = []
+        var presentations = 0
         func ensurePanel() -> NSPanel { openingPanel }
-        func rememberPasteTarget() {}
+        func rememberPasteTarget() { presentations += 1 }
         func clearQuickBatchSelection() {}
         func resetQuickSelection() {}
         func installKeyMonitor(for panel: NSPanel) {}
@@ -424,7 +425,10 @@ enum ClipboardFeatureTests {
             workspace.accessibilityDisplayShouldReduceMotion = layout == .cards
             let keyRequests = panel.keyRequests
             panel.level = .normal
+            let presentations = host.presentations
             host.showHistoryWindow()
+            suite.expect(host.presentations == presentations + 1,
+                         "every opening presents the \(layout) anew, which draws the copies made while it was closed")
             suite.expect(!panel.allowsFrameBelowScreen && !host.shelfIsSlidingOut,
                          "reopening without a slide immediately restores the screen constraint")
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.4))
@@ -2405,6 +2409,11 @@ enum ClipboardPreviewContract {
         var filterCache: [ClipboardHistorySearchSurface: ClipboardHistorySearchResults] = [:]
         var deferredSearchWork: [ClipboardHistorySearchSurface: Task<Void, Never>] = [:]
         let objectWillChange = PassthroughSubject<Void, Never>()
+        var windowIsHeld = false
+        func holdClosedWindow() -> () -> Void {
+            windowIsHeld = true
+            return { self.windowIsHeld = false }
+        }
         var pendingWrite: ((Bool) -> Void)?
         func writeToPasteboard(_ list: [ClipboardHistoryEntry], completion: @escaping (Int?) -> Void) {
             pendingWrite = { completion($0 ? 12 : nil) }
