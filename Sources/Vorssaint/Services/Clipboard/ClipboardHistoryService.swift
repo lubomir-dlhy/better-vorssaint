@@ -15,6 +15,25 @@ enum ClipboardHistoryMoveDirection {
     case down
 }
 
+/// What the history window redraws for: every change of the history, except the
+/// ones held back while the window is closed.
+final class ClipboardHistoryWindowChanges: ObservableObject {
+    private var holds = 0
+    private var relay: AnyCancellable?
+
+    init<Source: Publisher>(_ source: Source) where Source.Output == Void, Source.Failure == Never {
+        relay = source.sink { [weak self] _ in
+            guard let self, self.holds == 0 else { return }
+            self.objectWillChange.send()
+        }
+    }
+
+    func hold() -> () -> Void {
+        holds += 1
+        return { self.holds -= 1 }
+    }
+}
+
 /// Opt-in clipboard history. It records plain text and, optionally, copied
 /// images and files; keeps a small local history. Confidential pasteboard
 /// content is excluded; guessing sensitive text is a separate opt-in.
@@ -103,6 +122,14 @@ final class ClipboardHistoryService: ObservableObject {
     private static let pasteboardTimeout: TimeInterval = 5
     private var panel: NSPanel?
     var historyWindow: NSWindow? { panel }
+    private(set) lazy var windowChanges = ClipboardHistoryWindowChanges(objectWillChange)
+
+    /// The closed window keeps its whole list, and every opening redraws it
+    /// anyway, so a copy does not have to.
+    private func holdClosedWindow() -> () -> Void {
+        panel?.isVisible == true ? {} : windowChanges.hold()
+    }
+
     private var panelResizeObserver: NSObjectProtocol?
     private var panelMoveObserver: NSObjectProtocol?
     private var adjustingPanelFrame = false
@@ -179,6 +206,8 @@ final class ClipboardHistoryService: ObservableObject {
             return
         }
         writeToPasteboard(selectedEntries) { [weak self] changeCount in
+            let release = self?.holdClosedWindow()
+            defer { release?() }
             if changeCount != nil {
                 self?.touch(selectedEntries.map(\.id))
                 self?.latestPasteboardEntry = selectedEntries.count == 1 ? selectedEntries[0] : nil
@@ -866,6 +895,8 @@ final class ClipboardHistoryService: ObservableObject {
                 return
             }
             guard self.isRunning, self.captureState.accepts(generation) else { return }
+            let release = self.holdClosedWindow()
+            defer { release() }
             let content: CapturedContent? = result.content.flatMap { content in
                 if case .image(_, true) = content,
                    UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryFilterSensitiveText) {

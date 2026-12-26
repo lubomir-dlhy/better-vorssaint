@@ -5,7 +5,7 @@ import SwiftUI
 
 struct ClipboardQuickPanelView: View {
     @ObservedObject private var l10n = L10n.shared
-    @ObservedObject private var history = ClipboardHistoryService.shared
+    @ObservedObject private var changes = ClipboardHistoryService.shared.windowChanges
     @AppStorage(DefaultsKey.clipboardHistoryShowSourceAppIcons) private var showSourceAppIcons = false
     @FocusState private var searchFocused: Bool
     @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = false
@@ -16,6 +16,12 @@ struct ClipboardQuickPanelView: View {
     /// The shelf's search starts as a magnifier. Typing opens it too: the
     /// field keeps the keyboard while it is folded away.
     @State private var searchExpanded = false
+
+    private var history: ClipboardHistoryService { .shared }
+
+    private var query: Binding<String> {
+        Binding(get: { history.quickQuery }, set: { history.quickQuery = $0 })
+    }
 
     private var text: ClipboardFeatureStrings {
         FeatureStrings.clipboard(l10n.language)
@@ -172,7 +178,7 @@ struct ClipboardQuickPanelView: View {
             .foregroundStyle(searchIsOpen ? .secondary : .primary)
             .help(text.search)
             .accessibilityLabel(text.search)
-            TextField(text.search, text: $history.quickQuery)
+            TextField(text.search, text: query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .focused($searchFocused)
@@ -200,7 +206,7 @@ struct ClipboardQuickPanelView: View {
 
     private var listToolbar: some View {
         HStack(spacing: 8) {
-            TextField(text.search, text: $history.quickQuery)
+            TextField(text.search, text: query)
                 .textFieldStyle(.roundedBorder)
                 .focused($searchFocused)
             previewButton
@@ -277,6 +283,8 @@ struct ClipboardQuickPanelView: View {
                             .padding(.trailing, Self.listInset)
                             .padding(.vertical, 10)
                             .frame(maxHeight: .infinity)
+                            // Copies made while it was closed are already in place on opening.
+                            .transaction(value: history.quickWindowPresentationID) { $0.animation = nil }
                             // A copy made while the shelf is open slides in at
                             // the front and pushes the others along.
                             .animation(.spring(response: 0.35, dampingFraction: 0.86),
@@ -515,7 +523,8 @@ private struct QuickPreviewPane: View {
     @ObservedObject var selection: QuickPreviewSelection
     @Binding var isEditing: Bool
     let onClose: () -> Void
-    @ObservedObject private var history = ClipboardHistoryService.shared
+    @ObservedObject private var changes = ClipboardHistoryService.shared.windowChanges
+    private var history: ClipboardHistoryService { .shared }
 
     var body: some View {
         ClipboardEntryPreviewSidebar(text: text,

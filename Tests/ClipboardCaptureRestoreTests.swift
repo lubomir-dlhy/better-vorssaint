@@ -46,6 +46,8 @@ enum ClipboardCaptureRestoreTests {
         var lastChangeCount = 0
         var captureState = ClipboardHistoryCaptureState()
         var panel: NSPanel?
+        let changed = PassthroughSubject<Void, Never>()
+        lazy var windowChanges = ClipboardHistoryWindowChanges(changed)
         var timer: Timer?
         var retentionTimer: Timer?
         static let pasteboardTimeout: TimeInterval = 5
@@ -67,6 +69,43 @@ enum ClipboardCaptureRestoreTests {
             reads += 1
             item.setString("report.xlsx", forType: type)
         }
+    }
+
+    private final class ShownPanel: NSPanel {
+        override var isVisible: Bool { true }
+    }
+
+    /// The history window stays in memory once closed, with every row in it.
+    private static func closedWindow(_ suite: TestSuite, start: () -> Service, copy: (String, Service) -> Void) {
+        let service = start()
+        var draws = 0
+        let publishes = service.$entries.dropFirst().sink { _ in service.changed.send() }
+        let window = service.windowChanges.objectWillChange.sink { draws += 1 }
+        defer { publishes.cancel(); window.cancel() }
+        for panel in [nil, NSPanel()] {
+            service.panel = panel
+            draws = 0
+            for index in 0..<5 { copy("closed \(index)", service) }
+            suite.expect(draws == 0 && service.entries.first?.text == "closed 4",
+                         "copies are kept without drawing the closed history window, drew \(draws) times")
+        }
+        service.setEntries([])
+        suite.expect(draws == 1, "clearing the history still reaches the closed window")
+        service.panel = ShownPanel()
+        draws = 0
+        copy("open", service)
+        suite.expect(draws > 0 && service.entries.map(\.text) == ["open"], "a copy still draws the open history window")
+        service.panel = nil
+
+        let reused = ClipboardPreviewContract.Service()
+        reused.setEntries([ClipboardHistoryEntry(text: "A"), ClipboardHistoryEntry(text: "B")])
+        var held: [Bool] = []
+        let moves = reused.$entries.dropFirst().sink { _ in held.append(reused.windowIsHeld) }
+        defer { moves.cancel() }
+        reused.copy(reused.entries[1]) { _ in }
+        reused.pendingWrite?(true)
+        suite.expect(held == [true] && !reused.windowIsHeld && reused.entries.map(\.text) == ["B", "A"],
+                     "picking an entry reorders the list without drawing the closed window")
     }
 
     static func run(_ suite: TestSuite) {
@@ -93,6 +132,7 @@ enum ClipboardCaptureRestoreTests {
             if let mark { board.setString("1", forType: AppKit.NSPasteboard.PasteboardType(mark)) }
             service.captureIfChanged()
         }
+        closedWindow(suite, start: start, copy: { copy($0, to: $1) })
         let restarted = start()
         let center = NotificationCenter()
         let pending = ClipboardHistoryPasteRequest(workspace: center, local: center, distributed: center)
