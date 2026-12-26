@@ -1881,6 +1881,12 @@ def main():
           + declaration("Sources/Vorssaint/UI/OverlayPanel.swift", "class OverlayPanel:"))
     shelf = "Sources/Vorssaint/Services/Shelf/ShelfService.swift"
     shelf_tiles = "Sources/Vorssaint/UI/Shelf/ShelfTilesView.swift"
+    write("ShelfPastedPNG.swift", "import AppKit\n\nextension ShelfPastedPNGTests {\nfinal class Service: State {\n"
+          + "static let contentThumbnailPointSize: CGFloat = 64\n"
+          + "".join(declaration(shelf, prefix).replace("private func", "func", 1)
+                    for prefix in ["    struct Item:", "    private func imageItem(", "    private func pngItem(",
+                                   "    private func singlePasteboardItems("])
+          + "}\n}\n")
     write("ShelfDragCompletion.swift", "import AppKit\n\nextension ShelfDragCompletionContract {\n"
           + "final class Service {\nstatic var shared = Service()\n"
           + declaration(shelf, "    struct Item:")
