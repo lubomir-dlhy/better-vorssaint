@@ -2145,13 +2145,15 @@ final class ShelfService: ObservableObject {
         defer { board.releaseGlobally() }
         let copy = ShelfPasteboardSupport.copyForDrop(item)
         guard !copy.types.isEmpty, board.writeObjects([copy]) else { return [] }
-        return singlePasteboardItems(from: board)
+        return singlePasteboardItems(from: board, isPartOfDrop: true)
     }
 
-    private func singlePasteboardItems(from pasteboard: NSPasteboard) -> [Item] {
+    private func singlePasteboardItems(from pasteboard: NSPasteboard, isPartOfDrop: Bool = false) -> [Item] {
         let fileURLs = fileURLs(from: pasteboard)
         if !fileURLs.isEmpty {
-            return fileURLs.map { fileItem(for: .init(shelving: $0)) }
+            // Decoding every photo of a large drop here would freeze the app.
+            let deferred = isPartOfDrop || fileURLs.count > 1
+            return fileURLs.map { fileItem(for: .init(shelving: $0), deferImageThumbnail: deferred) }
         }
         if let gif = gifData(from: pasteboard),
            let item = gifItem(for: gif) {
