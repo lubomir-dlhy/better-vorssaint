@@ -2763,6 +2763,10 @@ def main():
     # The panel's tabs and the rows they hold, as shipped. PanelOrderItem is
     # declared once, in QuickLauncherBodies.swift above.
     menu_panel = "Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift"
+    write("MenuPanelClosedLists.swift", "import SwiftUI\nextension MenuPanelClosedListContract {\nfinal class Panel: Fixture {\n"
+          + declaration(menu_panel, "    private var metricPanel:").replace("private var", "var", 1)
+          + declaration(menu_panel, "    private func section(for id:").replace("private func", "@ViewBuilder func", 1)
+          + "}\n}\n")
     write("MenuPanelSectionGates.swift", "import Foundation\n\nextension MenuPanelSectionGateContract {\n"
           + declaration("Sources/Vorssaint/UI/MenuPanel/PanelLayout.swift", "enum PanelSectionID:")
           + "".join(declaration(menu_panel, prefix).replace("private enum", "enum", 1)

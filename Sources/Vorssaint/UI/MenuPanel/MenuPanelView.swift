@@ -237,8 +237,11 @@ struct MenuPanelView: View {
             if let selectedMetric {
                 metricNavigationHeader(selectedMetric)
                 OverlayScrollView(measuredHeight: $metricContentHeight) {
-                    MetricDetailView(kind: selectedMetric)
-                        .frame(width: 308)
+                    // Kept in the closed popover, this would go on listing processes.
+                    if panelFocus.popoverIsVisible {
+                        MetricDetailView(kind: selectedMetric)
+                            .frame(width: 308)
+                    }
                 }
                 .frame(width: 308, height: metricScrollHeight)
             }
@@ -336,7 +339,11 @@ struct MenuPanelView: View {
                     selectedMetric = .connectedDevices
                 }
             }
-        case .network: if showNetwork { NetworkSection(collapsible: collapsible) }
+        case .network:
+            // Its app list runs nettop, so the closed popover lets go of it too.
+            if showNetwork, notchSize != nil || panelFocus.popoverIsVisible {
+                NetworkSection(collapsible: collapsible)
+            }
         case .disk: if showDisk { DiskSection(collapsible: collapsible) }
         case .power: if showPower { PowerSection(collapsible: collapsible) }
         case .fanControl:
