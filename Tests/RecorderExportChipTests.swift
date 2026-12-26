@@ -8,9 +8,8 @@ import SwiftUI
 /// band, without a window or any input, and reads the size the chip settles at.
 enum RecorderExportChipTests {
     enum Phase { case saving, compressing, uploading }
-    final class Model: ObservableObject {
+    class ExportState: ObservableObject {
         @Published var exportPhase = Phase.saving
-        @Published var exportProgress = 0.4
         func cancelExport() {}
     }
     struct Strings {
@@ -49,6 +48,56 @@ enum RecorderExportChipTests {
         return reported
     }
 
+    private struct Editor: View {
+        @ObservedObject var model: Model
+        let redraw: () -> Void
+
+        var body: some View {
+            let _ = redraw()
+            Band(model: model) { _ in }.background(Color.black)
+        }
+    }
+
+    private static func editor(_ model: Model, bandWidth: CGFloat, redraw: @escaping () -> Void = {}) -> NSView {
+        let host = NSHostingView(rootView: Editor(model: model, redraw: redraw))
+        host.sizingOptions = []
+        host.appearance = NSAppearance(named: .darkAqua)
+        host.frame = CGRect(x: 0, y: 0, width: bandWidth, height: 60)
+        return host
+    }
+
+    private static func image(_ view: NSView) -> Data? {
+        view.layoutSubtreeIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep.tiffRepresentation
+    }
+
+    private static func steps(bandWidth: CGFloat, expect: (Bool, String) -> Void) {
+        let model = Model(), finished = Model()
+        finished.exportProgress = 0.8
+        let expected = image(editor(finished, bandWidth: bandWidth))
+        var redraws = 0
+        let host = editor(model, bandWidth: bandWidth) { redraws += 1 }
+        expect(expected != nil && image(host) != expected, "the chip draws how far the export is")
+        let before = redraws
+        for step in 1...20 {
+            model.exportProgress = Double(step) / 25
+            RunLoop.current.run(until: Date().addingTimeInterval(0.005))
+        }
+        let deadline = Date().addingTimeInterval(3)
+        while image(host) != expected, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
+        expect(image(host) == expected, "each export step moves the bar, in a wide band and in a narrow one")
+        expect(redraws == before, "an export step redraws nothing else in the editor")
+        model.exportPhase = .uploading
+        while redraws == before, Date() < deadline.addingTimeInterval(3) {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
+        expect(redraws > before, "a new export phase still redraws the editor")
+    }
+
     static func run(expect: (Bool, String) -> Void) {
         let roomy = chipSize(bandWidth: 500)
         let squeezed = chipSize(bandWidth: 330)
@@ -57,5 +106,6 @@ enum RecorderExportChipTests {
                "a narrow band shrinks the chip into the room the band leaves it")
         expect(squeezed.height == roomy.height,
                "the squeezed chip keeps one line of text: the progress bar gives way instead of the words wrapping")
+        for bandWidth: CGFloat in [500, 330] { steps(bandWidth: bandWidth, expect: expect) }
     }
 }

@@ -2586,6 +2586,11 @@ def main():
           + "var exportProgressLabel: String { strings.exportingLabel }\n"
           + "var body: some View { exportProgressChip }\n"
           + declaration("Sources/Vorssaint/UI/Recorder/RecorderEditorView.swift", "    private var exportProgressChip:")
+          + "}\n"
+          + declaration("Sources/Vorssaint/UI/Recorder/RecorderEditorView.swift", "private struct ExportProgressBar:")
+          + declaration(recorder, "final class RecorderExportProgress:").replace("fileprivate(set) ", "", 1)
+          + "final class Model: ExportState {\nlet exportSteps = RecorderExportProgress()\n"
+          + declaration(recorder, "    private(set) var exportProgress:").replace("private(set) ", "", 1)
           + "}\n}\n")
     switcher = "Sources/Vorssaint/UI/Switcher/SwitcherView.swift"
     switcher_service = "Sources/Vorssaint/Services/Switcher/AppSwitcher.swift"
