@@ -142,6 +142,7 @@ extension NotchControlItem {
 struct NotchAudioControls: View {
     @ObservedObject var notch: NotchService = .shared
     @ObservedObject private var mixer = AppVolumeMixer.shared
+    @ObservedObject private var outputLevel = AppVolumeMixer.shared.outputLevel
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var level: Double? { mixer.systemOutputVolume.map { mixer.systemOutputMuted == true ? 0 : $0 } }

@@ -1522,7 +1522,12 @@ def main():
           + "func setUniversalOutputDeviceUID(_ uid: String) -> Bool { switchedTo.append(uid); return true }\n"
           + declaration(mixer, "    func switchToNextSoundOutput(") + "}\n}\n")
     write("MixerOutputAdjustment.swift", "import AudioToolbox\nimport Combine\nimport CoreAudio\nimport Foundation\n"
-          + "extension MixerOutputAdjustmentContract {\nfinal class Mixer {\n"
+          + "extension MixerOutputAdjustmentContract {\n"
+          + declaration(mixer, "final class MixerOutputLevel:")
+          + declaration("Sources/Vorssaint/UI/MenuPanel/MixerSection.swift", "private final class MixerOutputLevelRelay:")
+            .replace("private final class", "final class", 1).replace("    static let", "    // static let")
+            .replace("                                             shown: Menu", "    // shown: Menu", 1)
+          + "final class Mixer: ObservableObject {\n"
           + declaration(mixer, "    enum OutputKeyResult:")
           + declaration(mixer, "    private struct OutputKeyWrite {")
           + declaration(mixer, "    private struct OutputAdjustment {")
@@ -1539,7 +1544,9 @@ def main():
           + "static func quantizedOutputVolume(_ volume: Double, for device: AudioObjectID) -> Double? {\n"
           + "let value = Float32(volume); Hardware.queries.append(value)\n"
           + "if let quantizes = Hardware.quantizes { return quantizes(value).map(Double.init) }; return Double(value)\n}\n"
-          + "var systemOutputVolume: Double?\nvar systemOutputMuted: Bool?\n@Published var canToggleOutputMute = false\n"
+          + "let outputLevel = MixerOutputLevel()\n@Published var canToggleOutputMute = false\n"
+          + "".join(declaration(mixer, prefix).replace("private(set) var", "var", 1) for prefix in [
+              "    private(set) var systemOutputVolume:", "    private(set) var systemOutputMuted:"])
           + declaration(mixer, "    @Published private(set) var currentOutputDeviceUID:")
             .replace("@Published private(set) var", "var", 1)
           + "private var volumeStepsNeedNativeKeys = false\n"

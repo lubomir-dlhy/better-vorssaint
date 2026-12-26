@@ -5077,7 +5077,7 @@ final class NotchService: ObservableObject {
         volumeDeviceUID = mixer.currentOutputDeviceUID
         volumeBaseline = mixer.systemOutputVolume
         muteBaseline = mixer.systemOutputMuted
-        mixer.$systemOutputVolume.combineLatest(mixer.$systemOutputMuted, mixer.$currentOutputDeviceUID)
+        mixer.outputLevel.$volume.combineLatest(mixer.outputLevel.$muted, mixer.$currentOutputDeviceUID)
             .handleEvents(receiveOutput: { [weak self] _, _, deviceUID in
                 guard let self, deviceUID != self.volumeDeviceUID else { return }
                 self.volumeDeviceUID = deviceUID

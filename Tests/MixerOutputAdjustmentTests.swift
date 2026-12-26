@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Combine
 import CoreAudio
 import Foundation
 
@@ -112,6 +113,47 @@ enum MixerOutputAdjustmentContract {
         suite.expect(Hardware.writes.last?.muted == false
                      && abs((mixer.systemOutputVolume ?? -1) - 0.1) < 0.0001 && mixer.systemOutputMuted == false,
                      "the next positive volume key unmutes an output muted at zero")
+
+        mixer = make()
+        var mixerRedraws = 0
+        var levelRedraws = 0
+        var levels: [Double?] = []
+        let watching = [mixer.objectWillChange.sink { mixerRedraws += 1 },
+                        mixer.outputLevel.objectWillChange.sink { levelRedraws += 1 },
+                        mixer.outputLevel.$volume.dropFirst().sink { levels.append($0) }]
+        for step in 1...16 {
+            mixer.requestOutputAdjustment(volume: 0.2 + Double(step) * 0.05)
+            finish(mixer)
+        }
+        suite.expect(mixerRedraws == 0, "a volume drag redraws nothing that only follows the mixer's apps")
+        suite.expect(levelRedraws == levels.count && levels.count >= 16 && levels.last == mixer.systemOutputVolume,
+                     "a volume drag publishes every level once to the views that show it")
+        watching.forEach { $0.cancel() }
+
+        let popoverShown = CurrentValueSubject<Bool, Never>(true)
+        let relay = MixerOutputLevelRelay(mixer.outputLevel, shown: popoverShown)
+        var panelRedraws = 0
+        let panel = relay.objectWillChange.sink { panelRedraws += 1 }
+        func setLevel(_ volume: Double) {
+            mixer.requestOutputAdjustment(volume: volume)
+            finish(mixer)
+        }
+        levelRedraws = 0
+        let counting = mixer.outputLevel.objectWillChange.sink { levelRedraws += 1 }
+        setLevel(0.3)
+        suite.expect(levelRedraws > 0 && panelRedraws == levelRedraws, "the open panel follows every step")
+        popoverShown.send(false)
+        panelRedraws = 0
+        for volume in [0.4, 0.5, 0.6] { setLevel(volume) }
+        suite.expect(panelRedraws == 0, "the closed panel redraws for no volume step")
+        popoverShown.send(true)
+        suite.expect(panelRedraws == 1, "opening the panel brings its level up to date once")
+        popoverShown.send(false)
+        popoverShown.send(true)
+        suite.expect(panelRedraws == 1, "opening without a missed step redraws nothing")
+        setLevel(0.7)
+        suite.expect(panelRedraws > 1, "the reopened panel follows the level again")
+        [panel, counting].forEach { $0.cancel() }
 
         mixer = make()
         Hardware.muted = nil
