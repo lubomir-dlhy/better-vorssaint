@@ -124,9 +124,8 @@ final class NetworkSampler {
                    offset + MemoryLayout<if_msghdr2>.size <= length {
                     let info = base.advanced(by: offset)
                         .assumingMemoryBound(to: if_msghdr2.self).pointee
-                    var nameBuffer = [CChar](repeating: 0, count: Int(IFNAMSIZ))
-                    if if_indextoname(UInt32(info.ifm_index), &nameBuffer) != nil {
-                        let name = String(cString: nameBuffer)
+                    let message = UnsafeRawBufferPointer(rebasing: raw[offset..<offset + messageLength])
+                    if let name = interfaceName(in: message, index: UInt32(info.ifm_index)) {
                         perInterface[name] = (info.ifm_data.ifi_ibytes, info.ifm_data.ifi_obytes)
                     }
                 }
@@ -142,6 +141,26 @@ final class NetworkSampler {
             result.sent += counters.sent
         }
         return result
+    }
+
+    /// `if_indextoname` lists every interface on each call, so the name is
+    /// read from the link address that follows the header instead.
+    static func interfaceName(in message: UnsafeRawBufferPointer, index: UInt32,
+                              lookup: (UInt32) -> String? = lookUpInterfaceName) -> String? {
+        let address = MemoryLayout<if_msghdr2>.size
+        let nameStart = address + (MemoryLayout<sockaddr_dl>.offset(of: \.sdl_data) ?? 8)
+        guard message.count >= nameStart,
+              message.loadUnaligned(as: if_msghdr2.self).ifm_addrs & RTA_IFP != 0,
+              message[address + 1] == UInt8(AF_LINK) else { return lookup(index) }
+        let length = Int(message[address + 5])
+        guard length > 0, length < Int(IFNAMSIZ), nameStart + length <= message.count,
+              nameStart + length <= address + Int(message[address]) else { return lookup(index) }
+        return String(decoding: message[nameStart..<nameStart + length], as: UTF8.self)
+    }
+
+    static func lookUpInterfaceName(_ index: UInt32) -> String? {
+        var buffer = [CChar](repeating: 0, count: Int(IFNAMSIZ))
+        return if_indextoname(index, &buffer) == nil ? nil : String(cString: buffer)
     }
 
     private static let store = SCDynamicStoreCreate(nil, "com.vorssaint.utils.network-sampler" as CFString, nil, nil)
