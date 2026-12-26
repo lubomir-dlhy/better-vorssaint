@@ -32,8 +32,10 @@ enum NotchEqualizerTests {
         var subscribed = 0
         let live = levels.handleEvents(receiveSubscription: { _ in subscribed += 1 },
                                        receiveCancel: { subscribed -= 1 }).eraseToAnyPublisher()
-        func bars(playing: Bool = true, tint: Color = .white) -> NotchEqualizerBars {
+        // Set here, since a machine with Reduce Motion on would rest the bars.
+        func bars(playing: Bool = true, tint: Color = .white, reduced: Bool = false) -> some View {
             NotchEqualizerBars(isPlaying: playing, bars: 5, barWidth: 2, height: 16, tint: tint, live: live)
+                .environment(\._accessibilityReduceMotion, reduced)
         }
         let host = NSHostingView(rootView: bars())
         window.contentView = host
@@ -82,8 +84,14 @@ enum NotchEqualizerTests {
         host.rootView = bars()
         host.layoutSubtreeIfNeeded()
         expect(subscribed == 1 && view.barHeights().allSatisfy { $0 == 16 }, "resumed bars follow the levels again")
+        host.rootView = bars(reduced: true)
+        host.layoutSubtreeIfNeeded()
+        expect(subscribed == 0 && !view.isMoving && view.barHeights().allSatisfy { $0 == 2 },
+               "Reduce Motion rests the bars and stops following levels")
+        host.rootView = bars()
+        host.layoutSubtreeIfNeeded()
         levels.send(nil)
-        expect(view.isMoving, "bars return to their usual motion when the levels end")
+        expect(subscribed == 1 && view.isMoving, "bars return to their usual motion when the levels end")
         view.stop()
         expect(subscribed == 0 && !view.isMoving, "dismantled bars stop following levels")
     }
