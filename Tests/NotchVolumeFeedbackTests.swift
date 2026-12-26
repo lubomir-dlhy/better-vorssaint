@@ -26,8 +26,19 @@ enum NotchVolumeFeedbackTests {
             OutputDevice(uid: "headphones", name: "Wireless Headphones", isHeadphones: true)
         ]
         @Published var currentOutputDeviceUID: String? = "speakers"
-        @Published var systemOutputVolume: Double? = 0.3
-        @Published var systemOutputMuted: Bool? = false
+        final class Level {
+            @Published var volume: Double? = 0.3
+            @Published var muted: Bool? = false
+        }
+        let outputLevel = Level()
+        var systemOutputVolume: Double? {
+            get { outputLevel.volume }
+            set { outputLevel.volume = newValue }
+        }
+        var systemOutputMuted: Bool? {
+            get { outputLevel.muted }
+            set { outputLevel.muted = newValue }
+        }
         var outputIsMonitorSpeakers = false
         var currentOutputControlLifetime = UUID()
         var currentOutputKeyGeneration = 0
