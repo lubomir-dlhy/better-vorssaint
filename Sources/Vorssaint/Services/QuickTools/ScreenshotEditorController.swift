@@ -3,6 +3,7 @@
 
 import AppKit
 import Carbon.HIToolbox
+import Combine
 import SwiftUI
 import Vision
 
@@ -1368,19 +1369,25 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
     // MARK: - Output
 
     func exportImage(withBackdrop: Bool = true) -> ScreenshotRenderer.Export? {
+        exportInputs(withBackdrop: withBackdrop)
+            .render(eraseCache: eraseCache, imageLayerCache: imageLayerCache)
+    }
+
+    func exportInputs(withBackdrop: Bool = true) -> ScreenshotExportInputs {
         ensureBlurSamplesForAnnotations()
-        let downscale = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotDownscale)
-        return ScreenshotRenderer.renderExport(
+        return ScreenshotExportInputs(
             baseImage: baseImage,
             annotations: annotations,
-            blurSources: blurSources,
+            mosaics: pixelated,
+            softBlurs: softBlurred,
+            textRuns: textRuns,
             scale: scale,
             annotationShadowsEnabled: annotationShadowsEnabled,
             watermark: watermarkStyle,
             watermarkImage: watermarkImage,
             style: backdropStyle.sanitized(),
             fill: withBackdrop ? backdropFill : .none,
-            downscaleTo1x: downscale,
+            downscaleTo1x: UserDefaults.standard.bool(forKey: DefaultsKey.screenshotDownscale),
             spotlightDimStrength: spotlightDimStrength)
     }
 
@@ -1426,6 +1433,9 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     private var keyMonitor: Any?
     private var scrollMonitor: Any?
     private var pointerMonitor: Any?
+    /// The next Copy or Save, made once nothing has changed for a moment.
+    private var prepared: ScreenshotPreparedExport?
+    private var modelChanges: AnyCancellable?
 
     var protectedWindowIDs: Set<CGWindowID> {
         guard let window, window.isVisible, window.windowNumber > 0 else { return [] }
@@ -1478,6 +1488,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
 
         self.window = window
         installKeyMonitor()
+        prepareExports()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         // Let the window appear before starting competing Vision workloads.
@@ -1486,6 +1497,25 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             self.model.recognizeText()
             self.model.recognizeQRCodes()
         }
+    }
+
+    private func prepareExports() {
+        modelChanges = model.objectWillChange.prepend(())
+            .debounce(for: .milliseconds(400), scheduler: DispatchQueue.main)
+            .sink { [weak self] in
+                guard let self else { return }
+                let inputs = self.model.exportInputs()
+                guard self.prepared?.inputs != inputs else { return }
+                self.prepared = ScreenshotPreparedExport.accepts(inputs)
+                    ? ScreenshotPreparedExport(inputs, format: self.sourceFormat) : nil
+                self.prepared?.start()
+            }
+    }
+
+    /// The prepared picture, but only if it is made of exactly what the canvas
+    /// shows now: a blur just added must never be missing from the output.
+    private func readyExport() -> ScreenshotPreparedExport.Output? {
+        prepared?.output(matching: model.exportInputs())
     }
 
     func close() {
@@ -1709,8 +1739,9 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     /// Every final output closes the editor: the capture leaves the app
     /// and the window's job is done, so nothing lingers to tidy up.
     func copyToClipboard() {
-        guard let export = model.exportImage() else { return }
-        guard Self.copyImage(export, fileNamePrefix: strings.fileNamePrefix) else {
+        let ready = readyExport()
+        guard let export = ready?.export ?? model.exportImage() else { return }
+        guard Self.copyImage(export, fileNamePrefix: strings.fileNamePrefix, png: ready?.file.png) else {
             NSSound.beep()
             return
         }
@@ -1721,8 +1752,8 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
 
     @discardableResult
     static func copyImage(_ export: ScreenshotRenderer.Export, fileNamePrefix: String,
-                          savedFile: URL? = nil) -> Bool {
-        guard let data = ScreenshotRenderer.pngData(from: export.image, scale: export.scale)
+                          savedFile: URL? = nil, png: Data? = nil) -> Bool {
+        guard let data = png ?? ScreenshotRenderer.pngData(from: export.image, scale: export.scale)
         else { return false }
         let payload = clipboardPayload(from: export, png: data)
         if UserDefaults.standard.bool(forKey: DefaultsKey.screenshotCopyImageOnly) {
@@ -1808,10 +1839,13 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         return true
     }
 
+    private func outputFile() -> ScreenshotImageFile? {
+        if let ready = readyExport() { return ready.file }
+        return model.exportImage().flatMap { ScreenshotImageFile.encode($0, preferredFormat: sourceFormat) }
+    }
+
     func save() {
-        guard let export = model.exportImage(),
-              let file = ScreenshotImageFile.encode(export, preferredFormat: sourceFormat)
-        else { return }
+        guard let file = outputFile() else { return }
         let (url, consumedNumber) = ScreenshotService.saveDestination(
             strings: strings, fileExtension: file.format.fileExtension)
         do {
@@ -1831,8 +1865,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     }
 
     func saveAs() {
-        guard let window, let export = model.exportImage(),
-              let file = ScreenshotImageFile.encode(export, preferredFormat: sourceFormat) else { return }
+        guard let window, let file = outputFile() else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [file.format.contentType]
         panel.nameFieldStringValue = ScreenshotSupport.fileName(
@@ -1852,9 +1885,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     /// The edited image goes to the shelf as a file named like a saved
     /// capture, and the editor closes as it does after Save.
     func addToShelf() {
-        guard let export = model.exportImage(),
-              let file = ScreenshotImageFile.encode(export, preferredFormat: sourceFormat)
-        else { return }
+        guard let file = outputFile() else { return }
         let name = ScreenshotSupport.fileName(prefix: strings.fileNamePrefix, date: Date(),
                                              fileExtension: file.format.fileExtension)
         guard ShelfService.shared.shelveGeneratedFile(file.data, named: name) != nil else {
@@ -1913,6 +1944,8 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
         }
+        modelChanges = nil
+        prepared = nil
         window?.delegate = nil
         window = nil
         ScreenshotService.shared.editorDidClose(self)
