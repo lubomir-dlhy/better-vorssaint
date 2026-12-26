@@ -168,8 +168,8 @@ struct FanControlCurveEditor: View {
 
     private func sourceName(_ source: FanControlTemperatureSource) -> String {
         switch source {
-        case .cpuProximity: return "CPU Proximity"
-        case .wirelessProximity: return "Wireless Proximity"
+        case .cpuProximity: return "CPU proximity"
+        case .wirelessProximity: return "Wireless proximity"
         case .ambientOutsideLid: return "Ambient outside lid"
         case .ambientAirflow: return "Ambient airflow"
         case .leftAirflow: return "Left airflow"
