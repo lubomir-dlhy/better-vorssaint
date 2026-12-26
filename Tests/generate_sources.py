@@ -2865,6 +2865,8 @@ def main():
           + "}\n}\n")
     editor = "Sources/Vorssaint/Services/QuickTools/ScreenshotEditorController.swift"
     editor_view = "Sources/Vorssaint/UI/Screenshot/ScreenshotEditorView.swift"
+    write("ScreenshotEditorFooter.swift", "import SwiftUI\nextension ScreenshotEditorFooterTests {\n"
+          + declaration(editor_view, "struct ScreenshotEditorFooterLayout:") + "}\n")
     write("ScreenshotSpotlightEditing.swift", "import CoreGraphics\nimport Foundation\nimport SwiftUI\n"
           + "extension ScreenshotSpotlightEditingTests {\nfinal class Model: State {\n"
           + declaration(editor, "    @Published var spotlightDimStrength: CGFloat {")

@@ -1085,24 +1085,12 @@ struct ScreenshotEditorView: View {
     }
 
     private var bottomRow: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: 10) {
-                infoChip
-                Spacer(minLength: 6)
-                contextualBar
-                Spacer(minLength: 6)
-                zoomChip
-            }
-            // Small captures open at the minimum window width. Keep the
-            // controls inside it rather than letting this row widen the root.
-            VStack(spacing: 6) {
-                contextualBar
-                HStack {
-                    infoChip
-                    Spacer()
-                    zoomChip
-                }
-            }
+        ScreenshotEditorFooterLayout {
+            // Always one subview, also while one bar replaces another. First, so
+            // its shadow falls behind the chips.
+            VStack(spacing: 0) { contextualBar }
+            infoChip
+            zoomChip
         }
     }
 
@@ -1738,6 +1726,54 @@ struct ScreenshotEditorView: View {
             }
             .screenshotSafeHelp(strings.dragOutHandleLabel)
             .accessibilityLabel(strings.dragOutHandleLabel)
+    }
+}
+
+/// The contextual bar between the two chips, or above them when one row would
+/// widen the window. ViewThatFits rebuilds both rows on every drag event.
+struct ScreenshotEditorFooterLayout: Layout {
+    private struct Arrangement {
+        var size: CGSize
+        var frames: [CGRect]
+        /// Measured and placed with the same width: labels cut to fit would be cut again.
+        var bar = ProposedViewSize.unspecified
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrangement(proposal, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let arrangement = arrangement(proposal, subviews)
+        for (index, frame) in arrangement.frames.enumerated() {
+            subviews[index].place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                                  proposal: index == 0 ? arrangement.bar : .unspecified)
+        }
+    }
+
+    private func arrangement(_ proposal: ProposedViewSize, _ subviews: Subviews) -> Arrangement {
+        let info = subviews[1].sizeThatFits(.unspecified)
+        var bar = subviews[0].sizeThatFits(.unspecified)
+        let zoom = subviews[2].sizeThatFits(.unspecified)
+        // Two spacers of at least 6 points, each with 10 on both sides.
+        let rowWidth = info.width + bar.width + zoom.width + 52
+        let width = proposal.width ?? rowWidth
+        if rowWidth <= width {
+            let height = max(info.height, bar.height, zoom.height)
+            let slack = (width - info.width - bar.width - zoom.width) / 2
+            return Arrangement(size: CGSize(width: width, height: height), frames: [
+                CGRect(origin: CGPoint(x: info.width + slack, y: (height - bar.height) / 2), size: bar),
+                CGRect(origin: CGPoint(x: 0, y: (height - info.height) / 2), size: info),
+                CGRect(origin: CGPoint(x: width - zoom.width, y: (height - zoom.height) / 2), size: zoom)])
+        }
+        let narrowed = ProposedViewSize(width: width, height: nil)
+        bar = subviews[0].sizeThatFits(narrowed)
+        let chips = max(info.height, zoom.height)
+        let top = bar.height + 6
+        return Arrangement(size: CGSize(width: max(width, bar.width), height: top + chips), frames: [
+            CGRect(origin: CGPoint(x: (width - bar.width) / 2, y: 0), size: bar),
+            CGRect(origin: CGPoint(x: 0, y: top + (chips - info.height) / 2), size: info),
+            CGRect(origin: CGPoint(x: width - zoom.width, y: top + (chips - zoom.height) / 2), size: zoom)], bar: narrowed)
     }
 }
 
