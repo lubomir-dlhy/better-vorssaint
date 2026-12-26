@@ -31,11 +31,26 @@ final class DiskSampler {
     /// and their bytes vanish from the session totals. Sleep/pause gaps are
     /// minutes long and still fall outside.
     private static let maxGap: TimeInterval = 15
+    private var importantFreeCache: [String: (bytes: UInt64?, readAt: TimeInterval)] = [:]
+    private static let importantFreeReuseInterval: TimeInterval = 300
+    /// Whether a mounted volume's counters were missing from the block storage drivers.
+    private var needsMediaCounters = true
 
-    func sample(now: TimeInterval, refreshMetadata: Bool = true) -> DiskReading {
-        let counters = Self.readCounters()
-        let devices = Self.mountedVolumes().map { volume -> DiskDeviceReading in
+    /// `refreshFreeSpace` is false while nothing shows or checks the free
+    /// space: the reclaimable part comes from a slow system service.
+    func sample(now: TimeInterval, refreshMetadata: Bool = true, refreshFreeSpace: Bool = true) -> DiskReading {
+        var counters = Self.readBlockStorageCounters()
+        let blockIDs = Set(counters.keys)
+        var hasMediaCounters = needsMediaCounters
+        if hasMediaCounters { Self.addMediaCounters(to: &counters) }
+        needsMediaCounters = false
+        let devices = mountedVolumes(now: now, refreshFreeSpace: refreshFreeSpace).map { volume -> DiskDeviceReading in
             let metadata = metadata(for: volume, now: now, refresh: refreshMetadata)
+            if let first = metadata.ioCounterIDs.first, !blockIDs.contains(first) {
+                needsMediaCounters = true
+                if !hasMediaCounters { Self.addMediaCounters(to: &counters) }
+                hasMediaCounters = true
+            }
             let wholeDisk = metadata.wholeDisk
             let counter = Self.bestCounter(from: metadata.ioCounterIDs, counters: counters)
             let ioCounters = counter?.counters ?? DiskIOCounters()
@@ -146,7 +161,7 @@ final class DiskSampler {
         var fileSystemType: String?
     }
 
-    private static func mountedVolumes() -> [MountedVolume] {
+    private func mountedVolumes(now: TimeInterval, refreshFreeSpace: Bool) -> [MountedVolume] {
         let keys: Set<URLResourceKey> = [
             .volumeNameKey,
             .volumeLocalizedNameKey,
@@ -167,17 +182,19 @@ final class DiskSampler {
         return urls.compactMap { url in
             guard let values = try? url.resourceValues(forKeys: keys),
                   values.volumeIsLocal != false,
-                  let total = positiveUInt(values.volumeTotalCapacity),
+                  let total = Self.positiveUInt(values.volumeTotalCapacity),
                   total > 0 else { return nil }
             // Missing capacity is not evidence that a volume is full. As with
             // a missing total, leave it out until a current reading is available.
             guard let capacity = DiskSupport.capacity(
                 total: total,
-                rawFree: positiveUInt(values.volumeAvailableCapacity),
-                importantFree: importantFree(for: url, isReadOnly: values.volumeIsReadOnly == true)
+                rawFree: Self.positiveUInt(values.volumeAvailableCapacity),
+                importantFree: importantFree(for: url, volumeUUID: values.volumeUUIDString,
+                                             isReadOnly: values.volumeIsReadOnly == true,
+                                             now: now, refresh: refreshFreeSpace)
             ) else { return nil }
             let name = values.volumeLocalizedName ?? values.volumeName ?? url.lastPathComponent
-            let identity = statfsIdentity(for: url.path)
+            let identity = Self.statfsIdentity(for: url.path)
             return MountedVolume(name: name.isEmpty ? url.path : name,
                                  mountPath: url.path,
                                  volumeUUID: values.volumeUUIDString,
@@ -212,6 +229,18 @@ final class DiskSampler {
             return value.isEmpty ? nil : value
         }
         return (bsdName, fileSystemType)
+    }
+
+    private func importantFree(for url: URL, volumeUUID: String?, isReadOnly: Bool,
+                               now: TimeInterval, refresh: Bool) -> UInt64? {
+        let id = "\(url.path)|\(volumeUUID ?? "")"
+        if !refresh, !isReadOnly, let last = importantFreeCache[id],
+           now - last.readAt < Self.importantFreeReuseInterval {
+            return last.bytes
+        }
+        let bytes = Self.importantFree(for: url, isReadOnly: isReadOnly)
+        importantFreeCache[id] = (bytes, now)
+        return bytes
     }
 
     /// Free space counting what the system would purge to make room. Only a
@@ -303,10 +332,14 @@ final class DiskSampler {
 
     static func readCounters() -> [String: DiskIOCounters] {
         var counters = readBlockStorageCounters()
+        addMediaCounters(to: &counters)
+        return counters
+    }
+
+    private static func addMediaCounters(to counters: inout [String: DiskIOCounters]) {
         for (key, value) in readMediaCounters() where counters[key] == nil {
             counters[key] = value
         }
-        return counters
     }
 
     private static func readBlockStorageCounters() -> [String: DiskIOCounters] {
