@@ -161,7 +161,13 @@ enum RecorderTimeline {
     static func sourceTime(forOutput output: Double,
                            trim: RecorderSupport.Trim,
                            cuts: [Cut]) -> Double {
-        let ranges = keptRanges(trim: trim, cuts: cuts)
+        sourceTime(forOutput: output, trim: trim, ranges: keptRanges(trim: trim, cuts: cuts))
+    }
+
+    /// Takes `keptRanges` ready made, for a caller asking about every frame.
+    static func sourceTime(forOutput output: Double,
+                           trim: RecorderSupport.Trim,
+                           ranges: [ClosedRange<Double>]) -> Double {
         guard !ranges.isEmpty else { return trim.start }
         var remaining = max(0, output)
         for range in ranges {
@@ -203,8 +209,19 @@ enum RecorderTimeline {
     /// the earlier one's ramp-out first would zoom the picture all the way
     /// back out and then snap into the second one.
     static func zoomState(at time: Double, segments: [ZoomSegment]) -> ZoomState {
+        var cursor = 0
+        return zoomState(at: time, segments: segments, cursor: &cursor)
+    }
+
+    /// Requires `segments` as `normalized` leaves them and, when `cursor` is
+    /// carried across calls, ascending `time` too.
+    static func zoomState(at time: Double, segments: [ZoomSegment], cursor: inout Int) -> ZoomState {
+        // The slack keeps a rounding step back in `time` from finding its zoom skipped.
+        while cursor < segments.count,
+              segments[cursor].end + RecorderMotion.zoomRampOut + 0.001 < time { cursor += 1 }
         var fadingOut: ZoomSegment?
-        for segment in segments {
+        for segment in segments[cursor...] {
+            if segment.start - 0.001 > time { break }
             if time >= segment.start - 0.001, time <= segment.end {
                 return state(of: segment, at: time)
             }
