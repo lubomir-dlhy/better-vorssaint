@@ -6,7 +6,7 @@ import SwiftUI
 struct ClipboardSettings: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var features = FeatureRuntime.shared
-    @ObservedObject private var history = ClipboardHistoryService.shared
+    @StateObject private var historyChanges = SettingsPageChanges(ClipboardHistoryService.shared.objectWillChange)
     @ObservedObject private var pastePlain = PastePlainService.shared
     @ObservedObject private var permissions = Permissions.shared
     @State private var clearingIDs: [UUID: Date]?
@@ -38,6 +38,8 @@ struct ClipboardSettings: View {
     private var retentionText: ClipboardRetentionStrings {
         FeatureStrings.clipboardRetention(l10n.language)
     }
+
+    private var history: ClipboardHistoryService { .shared }
 
     var body: some View {
         Form {
