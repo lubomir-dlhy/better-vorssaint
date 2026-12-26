@@ -77,7 +77,7 @@ struct FanControlSection: View {
 }
 
 struct FanControlCardContent: View {
-    @State private var sensorsExpanded = false
+    @State private var sensorsExpanded = true
 
     let strings: FanControlFeatureStrings
     let betaLabel: String
@@ -184,6 +184,8 @@ struct FanControlCardContent: View {
                    in: Double(FanControlPolicy.minimumCoolingLevel)...Double(FanControlPolicy.maximumCoolingLevel),
                    step: Double(FanControlPolicy.coolingLevelStep))
                 .controlSize(.small)
+                .accessibilityLabel(strings.coolingIntensity)
+                .accessibilityValue("\(selectedCoolingLevel)%")
                 .disabled(isWorking)
         }
     }
@@ -256,12 +258,18 @@ struct FanControlCardContent: View {
                         .font(.system(size: 8, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 9)
+                    Image(systemName: "thermometer.medium")
+                        .foregroundStyle(.secondary)
                     Text(headlineTemperature(in: sensors)?.name ?? strings.temperature)
                         .font(.system(size: 10.5, weight: .semibold))
                     Spacer()
                     if let headline = headlineTemperature(in: sensors) {
                         Text(MetricFormat.temperature(headline.celsius, unit: temperatureUnit))
                             .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("\(sensors.count)")
+                            .font(.system(size: 10).monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -274,10 +282,14 @@ struct FanControlCardContent: View {
                 VStack(spacing: 5) {
                     ForEach(sensors) { sensor in
                         HStack(spacing: 8) {
-                            Text(sensor.name)
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.secondary)
-                                .help(sensor.key)
+                            sensorIcon(sensor)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(sensor.name)
+                                    .font(.system(size: 10.5))
+                                Text(sensor.key)
+                                    .font(.system(size: 8.5).monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
                             Spacer()
                             Text(MetricFormat.temperature(sensor.celsius, unit: temperatureUnit))
                                 .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
@@ -296,12 +308,45 @@ struct FanControlCardContent: View {
             return ("CPU proximity", proximity.celsius)
         }
         if let hottestSoC = snapshot.temperatures?.first(where: { $0.source == .hottestSoC }) {
-            return ("Hottest SoC", hottestSoC.celsius)
+            return (strings.hottestSoC, hottestSoC.celsius)
         }
         if let hottest = sensors.max(by: { $0.celsius < $1.celsius }) {
             return (hottest.name, hottest.celsius)
         }
         return nil
+    }
+
+    private func sensorIcon(_ sensor: FanControlSensorReading) -> some View {
+        let presentation = sensorIconPresentation(sensor)
+        return Image(systemName: presentation.name)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(presentation.color)
+            .frame(width: 15)
+            .accessibilityHidden(true)
+    }
+
+    private func sensorIconPresentation(
+        _ sensor: FanControlSensorReading
+    ) -> (name: String, color: Color) {
+        if sensor.key.hasPrefix("TB") {
+            return ("battery.75percent", .green)
+        }
+        if sensor.key.hasPrefix("TC") {
+            return ("cpu", .green)
+        }
+        if sensor.key.hasPrefix("TG") {
+            return ("rectangle.3.group", .purple)
+        }
+        if sensor.key.hasPrefix("Ts") {
+            return ("internaldrive", .secondary)
+        }
+        if sensor.key.hasPrefix("TW") {
+            return ("wifi", .blue)
+        }
+        if sensor.key.hasPrefix("TA") || sensor.key.hasPrefix("Ta") {
+            return ("wind", .cyan)
+        }
+        return ("thermometer.medium", .orange)
     }
 
     private var fallbackFanRows: some View {
@@ -369,10 +414,26 @@ struct FanControlCardContent: View {
     private var statusText: String {
         if systemControlUnconfirmed { return strings.controlUnconfirmed }
         guard snapshot.isCooling else { return strings.systemControl }
+        let level = snapshot.coolingLevel ?? FanControlPolicy.defaultCoolingLevel
+        let target = snapshot.fans
+            .filter(\.isManuallyControlled)
+            .map(\.targetRPM)
+            .first
+            .map { String(format: strings.targetRPMFormat, Int($0.rounded())) }
         switch snapshot.configuration?.mode ?? .manual {
-        case .system: return strings.systemControl
-        case .manual: return strings.manualControl
-        case .curve: return strings.customCurve
+        case .system:
+            return strings.systemControl
+        case .manual:
+            return "\(strings.manualControl) · \(target ?? "\(level)%")"
+        case .curve:
+            let activeCurves = snapshot.configuration?.curves ?? []
+            let temperature = activeCurves.count == 1
+                ? snapshot.temperatures?.first { $0.source == activeCurves[0].sensor }?.celsius
+                : nil
+            if let temperature {
+                return "\(strings.customCurve) · \(MetricFormat.temperature(temperature, unit: temperatureUnit)) · \(target ?? "\(level)%")"
+            }
+            return "\(strings.customCurve) · \(target ?? "\(level)%")"
         }
     }
 
