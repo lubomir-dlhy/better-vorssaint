@@ -2404,6 +2404,21 @@ def main():
           + declaration(notch, "    private func syncShortcut()").replace("private func", "func", 1)
               .replace("NotchSupport.holdsShortcut()", "NotchSupport.holdsShortcut(in: ReviewDefaults.current)")
           + "}\n}\n")
+    write("ShelfDropThumbnails.swift", "import AppKit\nimport UniformTypeIdentifiers\n\nextension ShelfDropThumbnailTests {\n"
+          + "final class Service: State {\nstatic let contentThumbnailPointSize: CGFloat = 64\n"
+          + "".join(declaration(shelf, prefix) for prefix in [
+              "    struct Item:", "    private enum ContentThumbnailKind", "    private func fileItem(",
+              "    private static func contentThumbnailKind(", "    private static func decodesCheaplyInline(",
+              "    private func items(from item:", "    private func singlePasteboardItems(",
+              "    func fileURLs(from", "    private func unique("])
+          + declaration(shelf, "    private func items(from pasteboard:").replace("private func", "func", 1)
+          + declaration(shelf, "    private func startContentThumbnails(").replace("private func", "func", 1)
+          + "private func patchContentThumbnail(for url: URL, id: UUID, kind: ContentThumbnailKind) { patched.append(url) }\n"
+          + "func gifData(from pasteboard: NSPasteboard) -> Data? { nil }\nfunc gifItem(for data: Data) -> Item? { nil }\n"
+          + "func pngItem(for data: Data) -> Item? { nil }\n"
+          + "func imageItem(for image: NSImage) -> Item? { nil }\nfunc linkItem(for url: URL) -> Item { textItem(for: url.host ?? \"\")! }\n"
+          + "func textItem(for string: String) -> Item? { Item(payload: .text(string), title: string, icon: NSImage(), isImage: false) }\n"
+          + "}\n}\n")
     write("ShelfDropRouting.swift", "import AppKit\n\nextension ShelfDropRoutingContract {\n"
           + declaration(canvas, "struct NotchFileDropActions {")
           + declaration("Sources/Vorssaint/Services/Notch/NotchFileToolsService.swift", "struct NotchMediaSession:")
