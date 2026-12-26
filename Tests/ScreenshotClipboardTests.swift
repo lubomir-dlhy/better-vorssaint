@@ -61,6 +61,7 @@ enum ScreenshotClipboardTests {
     class State {
         let model = Model()
         let strings = ScreenshotFeatureStrings.enUS
+        func readyExport() -> ScreenshotPreparedExport.Output? { nil }
         var window: Window? = Window()
     }
 

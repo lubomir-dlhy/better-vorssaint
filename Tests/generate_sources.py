@@ -438,6 +438,13 @@ def main():
               "    static func clipboardPayload(from export: ScreenshotRenderer.Export,",
               "    static func copyClipboardPayload("])
           + "}\n}\n")
+    write("ScreenshotPreparedExport.swift", "import AppKit\nimport Combine\nextension ScreenshotPreparedExportTests {\n"
+          + "final class Editor: State {\n"
+          + "".join(declaration(editor, prefix).replace("private func", "func", 1)
+                    for prefix in ["    private func prepareExports()", "    private func readyExport()",
+                                   "    func copyToClipboard()",
+                                   "    private func outputFile()", "    func save()"])
+          + "}\n}\n")
     write("RecentCaptureCopy.swift", "import AppKit\nimport CryptoKit\nimport ImageIO\nextension ScreenshotClipboardTests {\n"
           + "enum ScreenshotSelectionController {\n"
           + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotSelectionController.swift",
