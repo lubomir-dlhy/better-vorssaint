@@ -25,7 +25,7 @@ enum ShelfPastedPNGTests {
         func gifData(from pasteboard: NSPasteboard) -> Data? { nil }
         func gifItem(for data: Data) -> Service.Item? { nil }
         func fileURLs(from pasteboard: NSPasteboard) -> [URL] { [] }
-        func fileItem(for file: ShelfFileResolution.Candidate) -> Service.Item { fatalError("no files here") }
+        func fileItem(for file: ShelfFileResolution.Candidate, deferImageThumbnail: Bool = false) -> Service.Item { fatalError("no files here") }
         func linkItem(for url: URL) -> Service.Item { fatalError("no links here") }
         func textItem(for string: String) -> Service.Item? {
             .init(payload: .text(string), title: string, icon: NSImage(), isImage: false)
