@@ -147,6 +147,7 @@ enum RecorderFastGIFWriterTests {
         }
         try sparseColor(suite, folder: folder)
         try retainedBytes(suite, folder: folder)
+        try fullPalette(suite, folder: folder)
         suite.expect(RecorderFastGIFWriter(writer: cancelled,
             size: CGSize(width: CGFloat.infinity, height: 32), isCancelled: { false }) == nil,
                      "invalid GPU canvases request fallback")
@@ -176,6 +177,128 @@ enum RecorderFastGIFWriterTests {
         let row = rgba(CIImage(cgImage: last), width: 2048, height: 1)
         suite.expect(Array(row[(255 * 4)..<(258 * 4)]) == [255, 255, 255, 255, 255, 0, 0, 255, 255, 255, 255, 255],
                      "a single red column stays red on white after palette sampling and delta compression")
+    }
+
+    /// More colors than a palette holds, plus small marks in colors of their
+    /// own: what an ordinary desktop looks like.
+    private static func fullPalette(_ suite: TestSuite, folder: URL) throws {
+        let width = 1024, height = 640, rect = CGRect(x: 0, y: 0, width: width, height: height)
+        let marks: [(CGFloat, CGFloat, CGFloat)] = [(1, 0, 1), (0, 1, 0), (1, 0, 0), (0, 1, 1)]
+        let markColors = marks.map { [UInt8($0.0 * 255), UInt8($0.1 * 255), UInt8($0.2 * 255)] }
+        func image(noisy: Bool, shift: Int) -> CIImage? {
+            var pixels = [UInt8](repeating: 255, count: width * height * 4)
+            var state: UInt32 = 1
+            for y in 0..<height {
+                for x in 0..<width {
+                    let i = (y * width + x) * 4
+                    if noisy {
+                        for channel in 0..<3 {
+                            state = state &* 1_664_525 &+ 1_013_904_223
+                            pixels[i + channel] = UInt8(state >> 24)
+                        }
+                    } else {
+                        // Three smooth panels, each fading along both axes.
+                        let across = 60 + (x % 342) * 120 / 342, down = 60 + y * 120 / height
+                        let panel = [[across, down, 120], [120, across, down], [down, 120, across]][min(2, x / 342)]
+                        for channel in 0..<3 { pixels[i + channel] = UInt8(panel[channel]) }
+                    }
+                }
+            }
+            if !noisy {
+                for (index, color) in markColors.enumerated() {
+                    for y in 300..<306 {
+                        for x in (100 + index * 200 + shift)..<(106 + index * 200 + shift) {
+                            pixels.replaceSubrange(((y * width + x) * 4)..<((y * width + x) * 4 + 3), with: color)
+                        }
+                    }
+                }
+            }
+            return CIImage(bitmapData: Data(pixels), bytesPerRow: width * 4,
+                           size: rect.size, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+        }
+        let url = folder.appendingPathComponent("full-palette.gif")
+        guard let writer = RecorderFastGIFWriter(writer: try RecorderGIFWriter(url: url, fps: 12), size: rect.size,
+                                                 isCancelled: { false }) else {
+            suite.expect(false, "full-palette fixture initializes the Metal writer")
+            return
+        }
+        let pictures = (0..<3).compactMap { image(noisy: false, shift: $0 * 8) }
+        let count = 2 * writer.framesPerBatch + 3
+        do {
+            for index in 0..<count { try writer.append(pictures[index % 3], sourceBytes: 0) }
+            try writer.finish()
+        } catch {
+            suite.expect(false, "a picture with more colors than a palette stays on the GPU, got \(error)")
+            return
+        }
+        let chunk = try RecorderGIFWriter.chunk(from: Data(contentsOf: url))
+        suite.expect(chunk.frames.count == count
+            && chunk.frames.dropFirst().allSatisfy { !$0.covers(width: width, height: height) },
+            "a full palette is kept across batches, so only the moving marks are stored")
+        guard let gif = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            suite.expect(false, "full-palette GIF decodes")
+            return
+        }
+        var worst = 0, over = 0, worstMark = 0
+        for index in [0, 1, writer.framesPerBatch, count - 1] {
+            guard let frame = CGImageSourceCreateImageAtIndex(gif, index, nil) else { continue }
+            let shown = rgba(CIImage(cgImage: frame), width: width, height: height)
+            let wanted = rgba(pictures[index % 3], width: width, height: height)
+            for i in stride(from: 0, to: wanted.count, by: 4) {
+                let error = (0..<3).map { abs(Int(shown[i + $0]) - Int(wanted[i + $0])) }.max() ?? 0
+                worst = max(worst, error)
+                if error > 31 { over += 1 }
+                if markColors.contains(Array(wanted[i..<(i + 3)])) { worstMark = max(worstMark, error) }
+            }
+        }
+        suite.expect(over == 0, "smooth fades stay within the color tolerance, worst \(worst), \(over) pixels over")
+        suite.expect(worstMark <= 16, "small marks keep a color of their own, worst \(worstMark)")
+
+        // Plain, colorful in its lower half, then plain again.
+        let colorful = pictures[0]
+        let lower = CGRect(x: 0, y: 0, width: width, height: 250)
+        let plain = CIImage(color: CIColor(red: 0.3, green: 0.4, blue: 0.6)).cropped(to: rect)
+            .composited(over: CIImage(color: .white).cropped(to: rect))
+        let scenes = [plain, colorful.cropped(to: lower).composited(over: plain), plain]
+        let run = writer.framesPerBatch * 3 / 2
+        func switching(_ name: String) throws -> URL {
+            let url = folder.appendingPathComponent(name)
+            guard let writer = RecorderFastGIFWriter(writer: try RecorderGIFWriter(url: url, fps: 12), size: rect.size,
+                                                     isCancelled: { false }) else {
+                throw RecorderFastGIFWriter.Failure.unavailable
+            }
+            for scene in scenes { for _ in 0..<run { try writer.append(scene, sourceBytes: 0) } }
+            try writer.finish()
+            return url
+        }
+        let first = try switching("switch-1.gif"), second = try switching("switch-2.gif")
+        suite.expect(try Data(contentsOf: first) == Data(contentsOf: second), "the same pictures give the same bytes twice")
+        guard let switched = CGImageSourceCreateWithURL(first as CFURL, nil) else { return }
+        var wrong = 0
+        var still: Set<[UInt8]> = []
+        for index in [0, run - 1, run, run + 1, 2 * run - 1, 2 * run, 3 * run - 1] {
+            guard let frame = CGImageSourceCreateImageAtIndex(switched, index, nil) else { continue }
+            let shown = rgba(CIImage(cgImage: frame), width: width, height: height)
+            let wanted = rgba(scenes[index / run], width: width, height: height)
+            if stride(from: 0, to: shown.count, by: 5).contains(where: { abs(Int(shown[$0]) - Int(wanted[$0])) > 31 }) {
+                wrong += 1
+            }
+            still.insert(Array(shown[0..<4]))
+        }
+        suite.expect(wrong == 0, "frames are right while the palette changes, \(wrong) wrong")
+        suite.expect(still.count == 1, "a still area keeps its color while the palette changes, \(still)")
+
+        guard let noise = image(noisy: true, shift: 0),
+              let noisy = RecorderFastGIFWriter(
+                writer: try RecorderGIFWriter(url: folder.appendingPathComponent("noise.gif"), fps: 12),
+                size: rect.size, isCancelled: { false }) else { return }
+        do {
+            try noisy.append(noise, sourceBytes: 0)
+            try noisy.finish()
+            suite.expect(false, "noise must request the existing encoder")
+        } catch RecorderFastGIFWriter.Failure.unavailable {
+            suite.expect(true, "noise requests the existing encoder")
+        }
     }
 
     private static func retainedBytes(_ suite: TestSuite, folder: URL) throws {
