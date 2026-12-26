@@ -981,7 +981,8 @@ def main():
                     for prefix in ["    private struct DiskMetadata {", "    private struct MountedVolume {",
                                    "    func sample(", "    private static func bestCounter(",
                                    "    private func metadata(", "    private func sortVolumes(",
-                                   "    private static func mountedVolumes(", "    private static func importantFree(",
+                                   "    private func mountedVolumes(", "    private func importantFree(",
+                                   "    private static func importantFree(",
                                    "    private static func positiveUInt(_ value: Int?)",
                                    "    private static func positiveUInt(_ value: Int64?)"])
           + "}\n}\n"

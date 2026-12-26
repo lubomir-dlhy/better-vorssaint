@@ -494,6 +494,7 @@ final class SystemMonitor: ObservableObject {
         var needMemory = false
         var needNetwork = false
         var needDisk = false
+        var needDiskFreeSpace = false
         var needPower = false
         var needPowerDraw = false
         var needPeripheralBattery = false
@@ -579,6 +580,10 @@ final class SystemMonitor: ObservableObject {
             || defaults.bool(forKey: DefaultsKey.menuBarDiskUsage)
             || defaults.bool(forKey: DefaultsKey.menuBarDiskActivity)
             || alertDisk
+        // Disk activity and the used figures never show the reclaimable space.
+        plan.needDiskFreeSpace = panelNeedsDisk || alertDisk
+            || (defaults.bool(forKey: DefaultsKey.menuBarDiskUsage)
+                && defaults.string(forKey: DefaultsKey.menuBarDiskStyle) == DiskMenuBarStyle.free.rawValue)
         plan.needPower = panelNeedsPower || panelBattery
             || defaults.bool(forKey: DefaultsKey.menuBarPower)
             || (hasInternalBattery && defaults.bool(forKey: DefaultsKey.menuBarBattery))
@@ -633,7 +638,10 @@ final class SystemMonitor: ObservableObject {
             || (available(.monitorGPU) && defaults.bool(forKey: DefaultsKey.menuBarGPUTemperature))
         if !available(.monitorMemory) { plan.needMemory = false }
         if !available(.monitorNetwork) { plan.needNetwork = false }
-        if !available(.monitorDisk) { plan.needDisk = false }
+        if !available(.monitorDisk) {
+            plan.needDisk = false
+            plan.needDiskFreeSpace = false
+        }
         if !available(.monitorPower) {
             plan.needPower = false
             plan.needPowerDraw = false
@@ -831,7 +839,8 @@ final class SystemMonitor: ObservableObject {
 
             if plan.needDisk {
                 if take(.disk) {
-                    let disk = self.diskSampler.sample(now: now, refreshMetadata: foregroundSampling)
+                    let disk = self.diskSampler.sample(now: now, refreshMetadata: foregroundSampling,
+                                                       refreshFreeSpace: plan.needDiskFreeSpace)
                     self.lastDiskReading = disk
                     next.disk = disk
                     let ioDevices = disk.uniqueIODevices
