@@ -469,6 +469,49 @@ enum NetworkFeatureTests {
                 && settled.downBytesPerSec == 2_000 && settled.upBytesPerSec == 500,
                "a change of counted interfaces starts a new baseline instead of a burst of traffic")
 
+        // MARK: Interface names in the routing dump
+
+        var mib: [Int32] = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0]
+        var dumpLength = 0
+        sysctl(&mib, 6, nil, &dumpLength, nil, 0)
+        var dump = [UInt8](repeating: 0, count: dumpLength + 4_096)
+        dumpLength = dump.count
+        suite.expect(sysctl(&mib, 6, &dump, &dumpLength, nil, 0) == 0, "the routing dump can be read")
+        var dumpOffset = 0
+        var named = 0, matching = 0, lookups = 0
+        var loopback: [UInt8] = []
+        while dumpOffset + 4 <= dumpLength {
+            let size = Int(dump[dumpOffset]) | Int(dump[dumpOffset + 1]) << 8
+            guard size > 0, dumpOffset + size <= dumpLength else { break }
+            if Int32(dump[dumpOffset + 3]) == RTM_IFINFO2 {
+                let message = Array(dump[dumpOffset..<dumpOffset + size])
+                message.withUnsafeBytes { raw in
+                    let index = UInt32(raw.loadUnaligned(as: if_msghdr2.self).ifm_index)
+                    let name = NetworkSampler.interfaceName(in: raw, index: index) { lookups += 1; return NetworkSampler.lookUpInterfaceName($0) }
+                    named += 1
+                    if name == NetworkSampler.lookUpInterfaceName(index) { matching += 1 }
+                    if name == "lo0" { loopback = message }
+                }
+            }
+            dumpOffset += size
+        }
+        suite.expect(named > 0 && matching == named, "every interface gets the name the system gives its index")
+        suite.expect(lookups == 0, "names come from the dump, without a lookup per interface")
+
+        let addressStart = MemoryLayout<if_msghdr2>.size
+        func fallsBack(_ change: (inout [UInt8]) -> Void) -> Bool {
+            var message = loopback
+            change(&message)
+            return message.withUnsafeBytes { NetworkSampler.interfaceName(in: $0, index: 7) { "looked up \($0)" } } == "looked up 7"
+        }
+        suite.expect(!loopback.isEmpty && fallsBack { $0.removeLast($0.count - addressStart) }
+                && fallsBack { $0.removeLast($0.count - addressStart - 9) },
+               "a message cut before or inside the name falls back to the lookup")
+        suite.expect(fallsBack { $0[addressStart + 1] = UInt8(AF_INET) } && fallsBack { $0[addressStart + 5] = 0 }
+                && fallsBack { $0[addressStart + 5] = 255 } && fallsBack { $0[addressStart] = 9 }
+                && fallsBack { bytes in (4..<8).forEach { bytes[$0] = 0 } },
+               "a link address that is missing, foreign, unnamed or too long falls back to the lookup")
+
         // MARK: History ring buffer
 
         var history = MetricHistory(capacity: 3)
