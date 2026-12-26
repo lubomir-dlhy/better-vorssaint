@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import Combine
 import QuartzCore
+import SwiftUI
 
 enum NotchEqualizerTests {
     /// Real native views and layers, with visibility supplied by a window
@@ -18,7 +20,76 @@ enum NotchEqualizerTests {
         }
     }
 
+    /// The bars as the island hosts them, fed as the audio service feeds them.
+    private static func followsLiveLevels(expect: (Bool, String) -> Void) {
+        func find(_ view: NSView) -> NotchEqualizerView? {
+            view as? NotchEqualizerView ?? view.subviews.lazy.compactMap(find).first
+        }
+        let window = Window(contentRect: CGRect(x: 0, y: 0, width: 80, height: 40),
+                            styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let levels = CurrentValueSubject<[Double]?, Never>(nil)
+        var subscribed = 0
+        let live = levels.handleEvents(receiveSubscription: { _ in subscribed += 1 },
+                                       receiveCancel: { subscribed -= 1 }).eraseToAnyPublisher()
+        func bars(playing: Bool = true, tint: Color = .white) -> NotchEqualizerBars {
+            NotchEqualizerBars(isPlaying: playing, bars: 5, barWidth: 2, height: 16, tint: tint, live: live)
+        }
+        let host = NSHostingView(rootView: bars())
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        guard let view = find(host) else { expect(false, "the island hosts native music bars"); return }
+        // The reference takes the same levels through a full configuration,
+        // as every reading reached the bars before.
+        let container = NSView(frame: host.bounds)
+        let referenceWindow = Window(contentRect: container.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+        referenceWindow.isReleasedWhenClosed = false
+        referenceWindow.contentView = container
+        let reference = NotchEqualizerView(frame: view.frame)
+        container.addSubview(reference)
+
+        expect(view.isMoving && subscribed == 1, "bars keep their usual motion until the first live level")
+        var generator = SystemRandomNumberGenerator()
+        var readings: [[Double]] = [[], [0], [1, 0], Array(repeating: 0, count: 7), Array(repeating: 1, count: 7),
+                                    [-1, 2, 0.5, .infinity, 0.25, 0, 1]]
+        readings += (0..<200).map { _ in (0..<7).map { _ in Double.random(in: 0...1, using: &generator) } }
+        var matches = true
+        for reading in readings {
+            levels.send(reading)
+            reference.configure(animates: true, bars: 5, barWidth: 2, height: 16, tint: .white, levels: reading)
+            matches = matches && view.isMoving == reference.isMoving
+                && (reading.isEmpty || view.barHeights() == reference.barHeights())
+        }
+        expect(matches, "each live level is on the bars at once, at the height a full update gives it")
+
+        let heights = view.barHeights()
+        host.rootView = bars(tint: .red)
+        host.layoutSubtreeIfNeeded()
+        expect(view.barHeights() == heights && !view.isMoving && subscribed == 1
+               && view.layer?.sublayers?.allSatisfy { $0.backgroundColor == NSColor(Color.red).cgColor } == true,
+               "a new tint keeps the live bars where they are")
+        window.exposed = false
+        window.notifyVisibility()
+        levels.send([1, 1, 1, 1, 1, 1, 1])
+        expect(view.barHeights().allSatisfy { $0 == 2 }, "covered bars rest while live levels arrive")
+        window.exposed = true
+        window.notifyVisibility()
+        expect(view.barHeights().allSatisfy { $0 == 16 }, "uncovered bars show the latest live level")
+
+        host.rootView = bars(playing: false)
+        host.layoutSubtreeIfNeeded()
+        expect(subscribed == 0 && view.barHeights().allSatisfy { $0 == 2 }, "paused bars rest and stop following levels")
+        host.rootView = bars()
+        host.layoutSubtreeIfNeeded()
+        expect(subscribed == 1 && view.barHeights().allSatisfy { $0 == 16 }, "resumed bars follow the levels again")
+        levels.send(nil)
+        expect(view.isMoving, "bars return to their usual motion when the levels end")
+        view.stop()
+        expect(subscribed == 0 && !view.isMoving, "dismantled bars stop following levels")
+    }
+
     static func run(expect: (Bool, String) -> Void) {
+        followsLiveLevels(expect: expect)
         let window = Window(contentRect: CGRect(x: 0, y: 0, width: 80, height: 40),
                             styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
