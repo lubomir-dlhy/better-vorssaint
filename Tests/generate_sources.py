@@ -2583,7 +2583,7 @@ def main():
           + "}\n}\n")
     write("MediaImagePreview.swift", "import AppKit\nimport SwiftUI\n\nextension MediaImagePreviewTests {\n"
           + "struct Preview: View, PreviewFixtures {\n@ObservedObject var fixture: Fixture\nlet compact = false\n"
-          + "@State private var watermarkLogo: NSImage?\n@State private var inputPreview: (url: URL, image: NSImage?)?\n"
+          + "@State private var watermarkLogo: NSImage?\n@State private var inputPreview: (source: InputPreviewSource, image: NSImage?)?\n"
           + "var inputURL: URL? { fixture.inputURL }\n"
           + "var body: some View { imagePreviewSection }\n"
           + declaration(media_workspace, "    private struct InputPreviewSource:")

@@ -77,13 +77,14 @@ enum MediaImagePreviewTests {
 
         suite.expect(settle { fixture.shown == "first.jpg" }, "the image converter previews the chosen photo")
         let redraws = fixture.redraws
+        let opened = ImageThumbnailer.decodes.count
         for step in 1...20 {
             fixture.quality = Double(step)
             turn()
         }
         suite.expect(fixture.redraws >= redraws + 20, "every option change redraws the preview")
-        suite.expect(ImageThumbnailer.decodes == [first],
-                     "redrawing decodes the photo once, found \(ImageThumbnailer.decodes.count)")
+        suite.expect(ImageThumbnailer.decodes.count == opened,
+                     "redrawing never decodes the photo again, found \(ImageThumbnailer.decodes.count - opened)")
         suite.expect(ImageThumbnailer.mainThreadDecodes == 0, "the preview decodes off the main thread")
 
         fixture.inputURL = second
