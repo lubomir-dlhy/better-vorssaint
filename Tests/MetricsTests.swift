@@ -61,6 +61,7 @@ struct MetricsTests {
             ("app-management", {
                 AppManagementFeatureTests.run(suite)
                 DiskImageHomebrewTests.run(suite)
+                WhatsAppOrganizerUndoTests.run(suite)
                 AppUsageMeasurementTests.run(suite)
             }),
             ("window-layout", { WindowLayoutFeatureTests.run(suite) }),

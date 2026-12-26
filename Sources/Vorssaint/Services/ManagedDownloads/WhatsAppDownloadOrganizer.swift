@@ -638,7 +638,7 @@ final class WhatsAppDownloadOrganizer: ObservableObject {
     }
 
     private static func saveUndoTransactions(_ transactions: [UndoTransaction]) {
-        let data = (try? JSONEncoder().encode(transactions)) ?? Data()
+        let data = (try? JSONEncoder().encode(transactions.map(keepingAffectedRecords))) ?? Data()
         UserDefaults.standard.set(data,
                                   forKey: DefaultsKey.whatsAppOrganizerUndoTransaction)
     }
@@ -652,6 +652,16 @@ final class WhatsAppDownloadOrganizer: ObservableObject {
         let before = recordMap(transaction.recordsBefore)
         let after = recordMap(transaction.recordsAfter)
         return Set(before.keys).union(after.keys).filter { before[$0] != after[$0] }
+    }
+
+    /// Undo never reads the records a run left alone, and there can be thousands.
+    private static func keepingAffectedRecords(_ transaction: UndoTransaction) -> UndoTransaction {
+        let paths = affectedRecordPaths(transaction)
+        return UndoTransaction(
+            id: transaction.id, actions: transaction.actions,
+            recordsBefore: transaction.recordsBefore.filter { paths.contains($0.destinationPath) },
+            recordsAfter: transaction.recordsAfter.filter { paths.contains($0.destinationPath) },
+            createdAt: transaction.createdAt)
     }
 
     private static func recordsAllowUndo(_ transaction: UndoTransaction,
