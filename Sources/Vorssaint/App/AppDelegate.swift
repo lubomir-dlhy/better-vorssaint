@@ -2084,6 +2084,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             settingsKeepsAppRegular = false
             WindowActivationPolicy.release()
         }
+        // Before it is shown, so its first frame has what the page missed.
+        SettingsWindowVisibility.shared.set(true)
         if overFullScreenApp {
             // Put the window on this Space first, so activating has a window
             // here to go to instead of travelling to a desktop Space.
@@ -2098,7 +2100,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // that page's own onAppear, since its view was never removed from
         // the hierarchy; the window itself is the only reliable signal here.
         SecureInputMonitor.shared.setSettingsWindowOpen(true)
-        SettingsWindowVisibility.shared.set(true)
         NotificationCenter.default.post(name: LaunchAtLoginSupport.settingsRefreshRequested, object: nil)
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.settingsWindow else { return }

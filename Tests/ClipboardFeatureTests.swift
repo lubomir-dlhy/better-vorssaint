@@ -465,8 +465,42 @@ enum ClipboardFeatureTests {
                      "a new presentation accepts a fresh single-click paste")
     }
 
+    /// The closed Settings window keeps its last page, which must not redraw
+    /// for every copy and must be up to date when it opens again.
+    private static func settingsPageChanges(_ suite: TestSuite) {
+        final class History: ObservableObject { @Published var copies = 0 }
+        let history = History()
+        let window = CurrentValueSubject<Bool, Never>(false)
+        let changes = SettingsPageChanges(history.objectWillChange, visible: window)
+        var redraws = 0
+        let watching = changes.objectWillChange.sink { redraws += 1 }
+        defer { watching.cancel() }
+
+        window.send(true)
+        suite.expect(redraws == 0, "opening Settings with nothing missed redraws nothing")
+        for _ in 1...3 { history.copies += 1 }
+        suite.expect(redraws == 3, "the visible Settings page follows every copy")
+        window.send(false)
+        for _ in 1...25 { history.copies += 1 }
+        suite.expect(redraws == 3, "the closed Settings page redraws for no copy")
+        window.send(true)
+        suite.expect(redraws == 4, "opening Settings brings the page up to date once")
+        window.send(false)
+        window.send(true)
+        suite.expect(redraws == 4, "reopening Settings with nothing missed redraws nothing")
+        history.copies += 1
+        suite.expect(redraws == 5, "the reopened Settings page follows copies again")
+
+        let page = (try? String(contentsOfFile: "Sources/Vorssaint/UI/Settings/ClipboardSettings.swift",
+                                encoding: .utf8)) ?? ""
+        suite.expect(page.contains("SettingsPageChanges(ClipboardHistoryService.shared.objectWillChange)")
+                     && !page.contains("@ObservedObject private var history"),
+                     "the Clipboard page follows the history only while Settings can be seen")
+    }
+
     static func run(_ suite: TestSuite) {
         ClipboardSensitiveTextPreferenceTests.run(suite)
+        settingsPageChanges(suite)
         cardClicks(suite)
         ClipboardPlainPasteTests.run(suite)
         ClipboardPreviewContract.run(suite)
