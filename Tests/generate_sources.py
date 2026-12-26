@@ -1985,6 +1985,17 @@ def main():
               "    func setSelectedZoomFocus(", "    private func applyDuringInteraction(",
               "    func beginPickingBlurArea(", "    func endPickingBlurArea("])
           + "}\n}\n")
+    editor_view = "Sources/Vorssaint/UI/Recorder/RecorderEditorView.swift"
+    write("RecorderPlayheadViews.swift", "import AppKit\nimport SwiftUI\nextension RecorderPlayheadTests {\n"
+          + declaration(recorder, "final class RecorderPlayhead:").replace("fileprivate(set) ", "", 1)
+          + "final class RecorderEditorModel: EditorState {\nlet playhead = RecorderPlayhead()\n"
+          + "override var currentPosition: Double { currentTime }\nfunc tick(_ time: Double) { currentTime = time }\n"
+          + declaration(recorder, "    private(set) var currentTime:")
+          + declaration(recorder, "    func commitZoomEdit(")
+          + "}\n"
+          + "".join(declaration(editor_view, "private struct " + name).replace("private struct", "struct", 1)
+                    for name in ["PlayheadTimeLabel:", "PlayheadLine<", "Filmstrip:", "ClickRuler:"])
+          + "}\n")
     write("NotchVolumeFeedback.swift", "import Foundation\nimport Combine\n"
           + "extension NotchVolumeFeedbackTests {\nfinal class Service: State {\n"
           + declaration(notch, "    private struct NativeVolumeKey {")

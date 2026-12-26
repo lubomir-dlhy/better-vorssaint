@@ -103,6 +103,7 @@ enum RecorderZoomAimingTests {
                      && model.rebuildCount == rebuilds + 2,
                      "following the pointer restores the preview even when the focus was already unset")
         removedByUndo(suite)
+        RecorderPlayheadTests.run(suite)
     }
 
     /// Undo can take away the zoom being aimed. Its selection goes with it,
