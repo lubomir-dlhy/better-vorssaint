@@ -67,6 +67,7 @@ enum MediaWorkspaceLayoutTests {
     }
 
     static func run(_ suite: TestSuite) {
+        MediaImagePreviewTests.run(suite)
         func settle(_ condition: () -> Bool) -> Bool {
             let deadline = Date().addingTimeInterval(2)
             while !condition(), Date() < deadline {
