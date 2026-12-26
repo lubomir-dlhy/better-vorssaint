@@ -2769,6 +2769,8 @@ def main():
                     for prefix in ["private enum UtilityPanelItem:", "private enum ControlPanelItem:",
                                    "private enum ControlCategory:"])
           + declaration("Sources/Vorssaint/Services/QuickTools/QuickTogglesService.swift", "enum QuickToggleAction:")
+          + "}\nextension MenuPanelSectionGateContract.FanSymbol {\n"
+          + declaration(menu_panel, "    private var animates: Bool", scope="private struct FanCoolingSymbol:").replace("private var", "var", 1)
           + "}\n")
 
     # The Developer probe's modes and argument check, outside its development-only file.
