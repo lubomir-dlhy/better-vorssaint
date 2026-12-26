@@ -633,6 +633,15 @@ enum AppUpdatesSupport {
         return parseOnlineCatalog(data)
     }
 
+    /// Request headers that let the server answer 304 instead of sending the
+    /// whole catalog again.
+    static func catalogValidators(_ response: HTTPURLResponse?) -> [String: String] {
+        var headers: [String: String] = [:]
+        headers["If-None-Match"] = response?.value(forHTTPHeaderField: "ETag")
+        headers["If-Modified-Since"] = response?.value(forHTTPHeaderField: "Last-Modified")
+        return headers
+    }
+
     /// Apps the online catalog may answer for. Store receipts and anything
     /// already owned by the package source never cross into this source.
     static func onlineCatalogCandidates(apps: [InstalledApp],
