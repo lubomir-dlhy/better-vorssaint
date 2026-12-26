@@ -2574,6 +2574,25 @@ def main():
           + "}\nfinal class FileView: HeightState {\n"
           + declaration("Sources/Vorssaint/UI/Notch/NotchFilesView.swift", "    private func mediaHeightChanged(").replace("private func", "func", 1)
           + "}\n}\n")
+    media_service = "Sources/Vorssaint/Services/Media/MediaService.swift"
+    write("MediaProgress.swift", "import AppKit\nimport SwiftUI\n\nextension MediaProgressTests {\n"
+          + "".join(declaration(media_service, prefix).replace("fileprivate(set) ", "") for prefix in [
+              "struct MediaImageBatchItemResult:", "struct MediaResult:", "enum MediaFailure:",
+              "enum MediaServiceState:", "final class MediaExportProgress:", "final class MediaServiceActivity:",
+              "final class MediaWorkspaceSelection:"])
+          + "final class Service: ServiceState, ObservableObject {\n@Published var state = MediaServiceState.idle\n"
+          + "var workspace: MediaWorkspaceSelection?\nlet activity = MediaServiceActivity()\n"
+          + declaration(media_service, "    private func publish(").replace("private func", "func", 1)
+          + "}\nstruct Status: View, StatusFixtures {\n@ObservedObject var workspace: MediaWorkspaceSelection\n"
+          + "let compact = false\nlet localMessage: String? = nil\nlet l10n = Strings()\nlet redraw: () -> Void\n"
+          + "var body: some View {\nlet _ = redraw()\nstatusCard\n}\n"
+          + declaration(media_workspace, "    private var statusCard:").replace("private var", "@ViewBuilder var", 1)
+          + "}\n"
+          + declaration(media_workspace, "private struct MediaProgressReader<")
+          + "}\n"
+          + declaration(media_service, "private extension MediaServiceState {")
+              .replace("extension MediaServiceState", "extension MediaProgressTests.MediaServiceState", 1)
+          + "private extension View { func panelCard() -> some View { self } }\n")
     write("MediaDialogHost.swift", "import AppKit\n\nextension MediaDialogHostContract {\nstruct Dialogs {\n"
           + "let workspace: DialogState\nvar selectedTool: MediaTool { workspace.tool }\n"
           + "var inputURLs: [URL] { workspace.inputs }\nvar isRunning: Bool { workspace.running }\n"

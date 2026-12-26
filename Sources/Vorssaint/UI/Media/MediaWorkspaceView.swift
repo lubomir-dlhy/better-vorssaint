@@ -55,7 +55,8 @@ private enum MediaCompressionLevel: String, CaseIterable, Identifiable {
 
 struct MediaWorkspaceView: View {
     @ObservedObject private var l10n = L10n.shared
-    @ObservedObject private var media: MediaService
+    private let media: MediaService
+    @ObservedObject private var activity: MediaServiceActivity
     @ObservedObject private var featureRuntime = FeatureRuntime.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.notchPresentation) private var inNotch
@@ -149,6 +150,7 @@ struct MediaWorkspaceView: View {
         self.compact = compact
         self.onClose = onClose
         self.media = media
+        activity = media.activity
         self.acceptsDirectDrops = acceptsDirectDrops
         self.initialInputs = initialInputs
         self.initialTool = initialTool
@@ -200,8 +202,7 @@ struct MediaWorkspaceView: View {
     }
 
     private var serviceIsRunning: Bool {
-        if case .running = media.state { return true }
-        return false
+        activity.isRunning
     }
 
     var body: some View {
@@ -534,17 +535,19 @@ struct MediaWorkspaceView: View {
             if let localMessage {
                 messageCard(localMessage, systemImage: "exclamationmark.triangle.fill", color: .orange)
             }
-        case let .running(progress, _):
+        case .running:
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Label(l10n.s.mediaRunning, systemImage: "gearshape.2")
                         .font(.system(size: compact ? 10.5 : 11.5, weight: .semibold))
                     Spacer()
-                    Text("\(Int((progress * 100).rounded()))%")
-                        .font(.system(size: compact ? 10 : 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                    MediaProgressReader(progress: workspace.progress) { fraction in
+                        Text("\(Int((fraction * 100).rounded()))%")
+                            .font(.system(size: compact ? 10 : 11, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                ProgressView(value: progress)
+                MediaProgressReader(progress: workspace.progress) { ProgressView(value: $0) }
             }
             .panelCard()
         case let .completed(result):
@@ -1767,4 +1770,12 @@ struct MediaWorkspaceView: View {
         formatter.minimum = 0
         return formatter
     }()
+}
+
+/// Follows a running export for its content alone.
+private struct MediaProgressReader<Content: View>: View {
+    @ObservedObject var progress: MediaExportProgress
+    @ViewBuilder let content: (Double) -> Content
+
+    var body: some View { content(progress.fraction) }
 }

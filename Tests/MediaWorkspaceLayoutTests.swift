@@ -74,6 +74,7 @@ enum MediaWorkspaceLayoutTests {
             }
             return condition()
         }
+        MediaProgressTests.run(suite)
         let fixture = Fixture()
         let fileView = FileView()
         _ = fileView.archives.openMedia(.videoCompressor, inputs: [])
