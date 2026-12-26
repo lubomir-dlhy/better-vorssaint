@@ -481,6 +481,12 @@ def main():
           + "}\n}\nextension ScreenshotCanvasModelTests.CloseController {\n"
           + declaration(editor, "    func windowShouldClose(")
           + "}\n")
+    write("ScreenshotRegionPixels.swift",
+          "import AppKit\nextension ScreenshotCanvasModelTests {\n@MainActor final class RegionHost: RegionFixture {\n"
+          + "".join(declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotSelectionController.swift", prefix)
+                    .replace("private func", "func", 1)
+                    for prefix in ["    private func finishFrozenCrop(", "    private func captureLive("])
+          + "}\n}\n")
     write("ScreenshotEditorPaste.swift",
           "import AppKit\nextension ScreenshotCanvasModelTests.Paste {\nfinal class Host: Fixture {\n"
           + declaration(editor, "    private func pasteImageFromClipboard()").replace("private func", "func", 1)
