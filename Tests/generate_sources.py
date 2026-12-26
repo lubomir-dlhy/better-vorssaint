@@ -2816,6 +2816,12 @@ def main():
           + declaration("Sources/Vorssaint/UI/MenuPanel/ClipboardEntryPreviewSidebar.swift", "    private func finishCopyText(")
               .replace("private func", "func", 1)
           + "}\n}\n")
+    entry_preview = "Sources/Vorssaint/UI/MenuPanel/ClipboardEntryPreviewSidebar.swift"
+    write("ClipboardFilesPreview.swift", "import AppKit\nimport SwiftUI\nextension ClipboardFilesPreviewTests.Sidebar {\n"
+          + declaration(entry_preview, "    private func contentScrollView(").replace("private func", "func", 1)
+          + declaration(entry_preview, "    private func multipleFilesPreview(")
+              .replace("    private func", "    @ViewBuilder\n    func", 1)
+          + "}\n")
     write("ScreenshotShareCompletion.swift", "import Foundation\n"
           + "extension ScreenshotShareCompletionTests {\nfinal class Controller: State {\n"
           + "".join(declaration(preview, prefix).replace("private func", "func", 1)
