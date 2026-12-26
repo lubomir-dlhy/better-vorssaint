@@ -71,7 +71,8 @@ final class AppUpdatesService: ObservableObject {
     var updateHandoffPending: Bool {
         !pendingUpdateHandoffs.isEmpty
     }
-    private var onlineCatalogCache: (loadedAt: Date, entries: [AppUpdatesSupport.CatalogEntry])?
+    private var onlineCatalogCache: (loadedAt: Date, entries: [AppUpdatesSupport.CatalogEntry],
+                                      validators: [String: String])?
     /// Alive only while an upgrade this service started is running, so the
     /// list refreshes itself even when no window is on screen to notice.
     private var upgradeObserver: AnyCancellable?
@@ -555,7 +556,8 @@ final class AppUpdatesService: ObservableObject {
         }
 
         let now = Date()
-        if !forceRefresh, let cache = onlineCatalogCache {
+        let cached = onlineCatalogCache
+        if !forceRefresh, let cache = cached {
             let age = now.timeIntervalSince(cache.loadedAt)
             if age >= 0, age < Self.onlineCatalogCacheLifetime {
                 completion(onlineResult(candidates: candidates,
@@ -567,16 +569,19 @@ final class AppUpdatesService: ObservableObject {
 
         var request = URLRequest(url: AppUpdatesSupport.onlineCatalogURL)
         if forceRefresh { request.cachePolicy = .reloadIgnoringLocalCacheData }
+        cached?.validators.forEach { request.setValue($1, forHTTPHeaderField: $0) }
         catalogSession.dataTask(with: request) { [weak self] data, response, _ in
             guard let self else { return }
-            let statusCode = (response as? HTTPURLResponse)?.statusCode
+            let http = response as? HTTPURLResponse
             self.workQueue.async {
-                guard mayQuery(), let entries = AppUpdatesSupport.parseOnlineCatalogResponse(
-                    data, statusCode: statusCode) else {
+                let unchanged = http?.statusCode == 304 ? cached : nil
+                guard mayQuery(), let entries = unchanged?.entries ?? AppUpdatesSupport.parseOnlineCatalogResponse(
+                    data, statusCode: http?.statusCode) else {
                     completion(SourceResult(items: [], available: false, uncheckedApps: candidates))
                     return
                 }
-                self.onlineCatalogCache = (Date(), entries)
+                self.onlineCatalogCache = (Date(), entries,
+                                           unchanged?.validators ?? AppUpdatesSupport.catalogValidators(http))
                 completion(self.onlineResult(candidates: candidates,
                                              catalog: entries,
                                              operatingSystemVersion: operatingSystemVersion))
