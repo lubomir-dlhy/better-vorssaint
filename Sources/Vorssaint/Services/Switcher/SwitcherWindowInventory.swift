@@ -94,6 +94,8 @@ final class SwitcherWindowInventory {
     private let discoveryQueue = DispatchQueue(label: "com.vorssaint.switcher.discovery", qos: .utility)
     private let titles = SwitcherWindowTitles()
     private var titleBursts: [CGWindowID: TitleBurst] = [:]
+    private var moveBursts: [CGWindowID: MoveBurst] = [:]
+    private static let moveSettle: TimeInterval = 0.15
     private var sessionActive = false
 
     var onReady: (([SwitcherItem]) -> Void)?
@@ -188,6 +190,7 @@ final class SwitcherWindowInventory {
         pendingRefresh?.cancel()
         pendingRefresh = nil
         titleBursts = [:]
+        moveBursts = [:]
         sessionActive = false
         refreshInFlight = false
         needsFullRefresh = false
@@ -381,7 +384,9 @@ final class SwitcherWindowInventory {
         sessionActive = active
         guard active else { return }
         for burst in titleBursts.values where burst.trailing != nil { invalidate(appPID: burst.pid) }
+        for burst in moveBursts.values where burst.trailing != nil { invalidate(appPID: burst.pid) }
         titleBursts = [:]
+        moveBursts = [:]
     }
 
     private func titleChanged(owner: pid_t, windowID: CGWindowID?) {
@@ -410,6 +415,51 @@ final class SwitcherWindowInventory {
         DispatchQueue.main.asyncAfter(deadline: .now() + (burst.nextRead - now), execute: work)
     }
 
+    private final class MoveBurst {
+        let pid: pid_t
+        var lastChange: TimeInterval
+        var nextRead: TimeInterval
+        var trailing: DispatchWorkItem?
+
+        init(pid: pid_t, now: TimeInterval) {
+            self.pid = pid
+            lastChange = now
+            nextRead = now + 2
+        }
+
+        deinit { trailing?.cancel() }
+    }
+
+    /// A drag or live resize reports every step. Each read asks the app that is
+    /// busy drawing it, so read the first step and the place it settles.
+    private func windowMoved(_ windowID: CGWindowID, pid: pid_t) {
+        guard !sessionActive else { invalidate(appPID: pid); return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard let burst = moveBursts[windowID], burst.pid == pid, now - burst.lastChange < 0.5 else {
+            moveBursts[windowID] = MoveBurst(pid: pid, now: now)
+            invalidate(appPID: pid)
+            return
+        }
+        burst.lastChange = now
+        if burst.trailing == nil { scheduleMoveRead(burst, after: Self.moveSettle) }
+    }
+
+    private func scheduleMoveRead(_ burst: MoveBurst, after delay: TimeInterval) {
+        let work = DispatchWorkItem { [weak self, weak burst] in
+            guard let self, let burst else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            let due = min(burst.lastChange + Self.moveSettle, burst.nextRead)
+            guard due - now < 0.001 else { self.scheduleMoveRead(burst, after: due - now); return }
+            burst.trailing = nil
+            self.pendingPIDs.insert(burst.pid)
+            self.pendingRefresh?.cancel()
+            self.pendingRefresh = nil
+            self.refresh()
+        }
+        burst.trailing = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
     func invalidate(pid: pid_t? = nil) {
         let appPID = pid.map { owner in remembered.items.first { $0.windowOwnerPID == owner }?.pid ?? owner }
         invalidate(appPID: appPID)
@@ -433,12 +483,13 @@ final class SwitcherWindowInventory {
             return
         case .destroyed(let id):
             titleBursts.removeValue(forKey: id)
+            moveBursts.removeValue(forKey: id)
             WindowUseTracker.shared.recordDestroyedWindow(id)
             discardFocusBurst(id)
             for source in groupedSources.values where source.observedWindowID == id { source.observedWindowID = nil }
             onRemoval?(.window(id))
             windowID = id
-        case .changed(let id), .focused(let id):
+        case .changed(let id), .moved(let id), .focused(let id):
             windowID = id
         }
         guard !NSApp.windows.contains(where: { SwitcherWindowEvents.matchesWindowNumber($0.windowNumber, windowID: windowID) }) else {
@@ -466,6 +517,9 @@ final class SwitcherWindowInventory {
             if let item { invalidate(pid: item.pid) }
         case .changed:
             if let item { invalidate(pid: item.pid) }
+            else { discover(windowID) }
+        case .moved:
+            if let item { windowMoved(windowID, pid: item.pid) }
             else { discover(windowID) }
         case .spacesChanged, .membershipChanged:
             break
@@ -566,6 +620,7 @@ final class SwitcherWindowInventory {
 
     private func remove(pid: pid_t) {
         titleBursts = titleBursts.filter { $0.value.pid != pid && $0.value.owner != pid }
+        moveBursts = moveBursts.filter { $0.value.pid != pid }
         groupedSources = groupedSources.filter { !$0.value.request.involves(pid) }
         onRemoval?(.process(pid))
         terminatedDuringRefresh.insert(pid)
@@ -604,6 +659,11 @@ final class SwitcherWindowInventory {
         // during the scan must still get a follow-up, even for the same app.
         let nextTitleRead = ProcessInfo.processInfo.systemUptime + 2
         for burst in titleBursts.values where pids?.contains(burst.pid) != false {
+            burst.trailing?.cancel()
+            burst.trailing = nil
+            burst.nextRead = nextTitleRead
+        }
+        for burst in moveBursts.values where pids?.contains(burst.pid) != false {
             burst.trailing?.cancel()
             burst.trailing = nil
             burst.nextRead = nextTitleRead
@@ -703,6 +763,7 @@ final class SwitcherWindowInventory {
         }
         let currentIDs = Set(updated.items.compactMap(\.windowID))
         titleBursts = titleBursts.filter { currentIDs.contains($0.key) }
+        moveBursts = moveBursts.filter { currentIDs.contains($0.key) }
         updated.accessibilityElements = updated.accessibilityElements.filter { currentIDs.contains($0.key) }
         updated.focusedWindowIDsByOwner = updated.focusedWindowIDsByOwner.filter { currentIDs.contains($0.value) }
         for (pid, source) in groupedSources {
