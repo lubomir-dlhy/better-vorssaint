@@ -2169,6 +2169,7 @@ enum ClipboardFeatureTests {
                         url,
                         "a single scheme-less URL with encoded whitespace still restores its scheme")
         }
+        hugeText(suite)
 
         ClipboardHistoryWriteTests.run(suite)
         ClipboardHistoryImageEditorTests.run(suite)
@@ -2985,5 +2986,54 @@ enum ClipboardPreviewContract {
         deepService.setEntries([shortNote, documentEntry])
         suite.expect(deepService.filteredEntries(matching: "nginx").map(\.id) == [shortNote.id, documentEntry.id],
                      "an indexed match keeps its place above the deferred one")
+    }
+}
+
+extension ClipboardFeatureTests {
+    /// The size limit and the link checks answer as they did when they read
+    /// the whole text, without reading all of a huge one.
+    fileprivate static func hugeText(_ suite: TestSuite) {
+        let pieces = ["a", "é", "e\u{301}", "👨‍👩‍👧‍👦", "\r\n", "日", "\n"]
+        suite.expect((0..<600).allSatisfy { seed in
+            let text = (0..<(seed % 23)).map { pieces[(seed / 9 + $0 * $0) % pieces.count] }.joined()
+            return (0...9).allSatisfy { ClipboardHistoryEditing.fits(text, limit: $0) == (text.count <= $0) }
+        }, "the text limit counts characters exactly, at and around the limit")
+
+        func isLink(_ text: String) -> Bool {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.contains(where: \.isWhitespace), let url = URL(string: trimmed),
+                  let scheme = url.scheme?.lowercased() else { return false }
+            return (scheme == "http" || scheme == "https") && url.host != nil
+        }
+        func isCleanable(_ text: String) -> Bool {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.contains(where: \.isWhitespace), let parts = URLComponents(string: trimmed),
+                  let scheme = parts.scheme?.lowercased() else { return false }
+            return (scheme == "http" || scheme == "https") && parts.host != nil && parts.url != nil
+        }
+        let copies = ["http://a.example", "HTTPS://A.example/x?q=1", "hTtp://a.example/é", " \n\thttps://a.example/\n", "http", "http:",
+                      "https://", "http:a", "httpx://a.example", "ftp://a.example", "data:text/plain,http://a.example", "//a.example",
+                      "\"https://a.example\"", "\u{FEFF}https://a.example", "\u{200B}https://a.example", "http\u{301}://a.example",
+                      "ｈttp://a.example", "h", "", " ", "http://a.example b", "mailto:http@a.example", "https://日本.example/道"]
+        for copy in copies {
+            let read = ClipboardHistoryPasteboardText.preferredText(webURLString: copy, plainText: nil)
+            suite.expect((read != nil) == isLink(copy), "a copied address is still told from other text: \(copy.debugDescription)")
+            suite.expect((URLCleaning.clean(copy) != nil) == isCleanable(copy), "the link cleaner still takes the same addresses: \(copy.debugDescription)")
+        }
+
+        func seconds(_ work: () -> Bool, _ message: String) -> Double {
+            let start = DispatchTime.now().uptimeNanoseconds
+            suite.expect(work(), message)
+            return Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9
+        }
+        let token = String(repeating: "QUJDREVGR0hJSktMTU5PUFFSU1RVVldY", count: 400_000)
+        let full = seconds({ !isLink(token) && token.count > ClipboardHistoryEditing.maxCharacters }, "a huge token is no link")
+        suite.expect(seconds({ ClipboardHistoryPasteboardText.preferredText(webURLString: nil, plainText: token) == token },
+                             "a huge token stays as copied") < full / 4, "a huge token is not parsed as a link")
+        suite.expect(seconds({ URLCleaning.clean(token) == nil }, "a huge token has nothing to clean") < full / 4,
+                     "the link cleaner does not parse a huge token")
+        let count = seconds({ token.count > ClipboardHistoryEditing.maxCharacters }, "a huge token is over the limit")
+        suite.expect(seconds({ !ClipboardHistoryEditing.fits(token) }, "a huge token does not fit") < count / 2,
+                     "counting stops at the limit")
     }
 }
