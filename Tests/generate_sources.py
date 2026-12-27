@@ -1155,6 +1155,21 @@ def main():
           + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
                         "    static func selectionEntries(")
           + "}\n}\n")
+    write("CommandBarSoundMute.swift", "import AppKit\n"
+          + "extension CommandBarSoundMuteTests.CommandBarCatalog {\n"
+          + "static func build() -> [CommandBarEntry] {\n"
+          + "let bar = FeatureStrings.commandBar(.enUS)\nvar entries: [CommandBarEntry] = []\n"
+          + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
+                        "        if AppFeature.mixer.isAvailable, let muted")
+          + "return entries\n}\n"
+          + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
+                        "    static func readSoundMuted(")
+          + "}\nextension CommandBarSoundMuteTests.Bar {\n"
+          + "".join(declaration(bar, prefix).replace("private ", "", 1) for prefix in [
+              "    private func refreshSoundMute(", "    private func scheduleAnswerRefresh(",
+              "    private func beginPresentation(", "    private func freshFullEntry(",
+              "    func noteHubChange(", "    private func ensureCatalogIndexed("])
+          + "}\n")
     write("CommandBarBrightness.swift", "import AppKit\n"
           + "extension CommandBarFeatureTests.BrightnessHost {\n"
           + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
