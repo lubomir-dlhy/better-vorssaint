@@ -131,6 +131,7 @@ enum MixerLimiterIdleTests {
     }
 
     static func run(_ suite: TestSuite) {
+        MixerListenerTests.run(suite)
         let release = BoostLimiter.release(sampleRate: 48_000)
         // Quiet, over-ceiling burst, quiet again long enough to recover.
         let shape: [(Float, Int)] = [(0.3, 4_000), (1.6, 1_500), (0.3, 3_000), (0.5, 60_000), (0.9, 2_000)]

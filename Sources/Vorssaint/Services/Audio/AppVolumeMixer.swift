@@ -303,6 +303,7 @@ final class AppVolumeMixer: ObservableObject {
     private var airPlayActive = false
     /// The global HAL listeners (devices, default output, process list), kept
     /// so stop() can remove each one again when the mixer leaves the hub.
+    /// Touched on `halQueue` only, like `runningListeners`.
     private var globalListeners: [AudioObjectPropertySelector] = []
     /// Running-state listeners per live process object, kept so every
     /// registration can be removed when the process disappears.
@@ -425,11 +426,14 @@ final class AppVolumeMixer: ObservableObject {
             return
         }
         listenerInstalled = true
-        installListener(selector: kAudioHardwarePropertyDevices)
-        installListener(selector: kAudioHardwarePropertyDefaultOutputDevice)
-        installListener(selector: kAudioHardwarePropertyDefaultSystemOutputDevice)
-        if processMonitoringEnabled, Self.isSupported {
-            installListener(selector: kAudioHardwarePropertyProcessObjectList)
+        let watchesProcesses = processMonitoringEnabled && Self.isSupported
+        // The app's first audio call connects to the audio daemon and waits for
+        // it. The refresh below queues behind this, so no change is missed.
+        halQueue.async { [self] in
+            installListener(selector: kAudioHardwarePropertyDevices)
+            installListener(selector: kAudioHardwarePropertyDefaultOutputDevice)
+            installListener(selector: kAudioHardwarePropertyDefaultSystemOutputDevice)
+            if watchesProcesses { installListener(selector: kAudioHardwarePropertyProcessObjectList) }
         }
         if wakeObserver == nil {
             wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -483,7 +487,7 @@ final class AppVolumeMixer: ObservableObject {
         // A refresh already reading the HAL must not publish into a mixer that
         // is no longer watching, nor re-register the listeners just removed.
         refresh.discardInFlight()
-        pruneRunningListeners(keeping: [])
+        followProcesses([])
         removeGlobalListeners()
         if let wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
@@ -555,16 +559,18 @@ final class AppVolumeMixer: ObservableObject {
         guard listenerInstalled else { return }
         listenerInstalled = false
         removeOutputControlListeners()
-        for selector in globalListeners {
-            var address = AudioObjectPropertyAddress(mSelector: selector,
-                                                     mScope: kAudioObjectPropertyScopeGlobal,
-                                                     mElement: kAudioObjectPropertyElementMain)
-            AudioObjectRemovePropertyListener(AudioObjectID(kAudioObjectSystemObject),
-                                              &address,
-                                              Self.listenerCallback,
-                                              listenerClient)
+        halQueue.async { [self] in
+            for selector in globalListeners {
+                var address = AudioObjectPropertyAddress(mSelector: selector,
+                                                         mScope: kAudioObjectPropertyScopeGlobal,
+                                                         mElement: kAudioObjectPropertyElementMain)
+                AudioObjectRemovePropertyListener(AudioObjectID(kAudioObjectSystemObject),
+                                                  &address,
+                                                  Self.listenerCallback,
+                                                  listenerClient)
+            }
+            globalListeners.removeAll()
         }
-        globalListeners.removeAll()
     }
 
     private func subscribeToOutputControls(of device: AudioObjectID?) {
@@ -646,6 +652,15 @@ final class AppVolumeMixer: ObservableObject {
                     }
                 }
             }
+        }
+    }
+
+    /// Audio starting/stopping can leave the process object list
+    /// unchanged — subscribe to the running-state properties of each one.
+    private func followProcesses(_ objects: [AudioObjectID]) {
+        halQueue.async { [self] in
+            pruneRunningListeners(keeping: Set(objects))
+            for object in objects { subscribeToRunningChanges(of: object) }
         }
     }
 
@@ -2029,12 +2044,7 @@ final class AppVolumeMixer: ObservableObject {
             return
         }
 
-        pruneRunningListeners(keeping: Set(snapshot.processObjects))
-        for object in snapshot.processObjects {
-            // Audio starting/stopping can leave the process object list
-            // unchanged — subscribe to its running-state properties.
-            subscribeToRunningChanges(of: object)
-        }
+        followProcesses(snapshot.processObjects)
 
         // The pass resolved volumes from a copy captured when it was requested,
         // and a write made while it read the HAL is newer than that copy.

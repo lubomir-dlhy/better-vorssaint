@@ -1475,6 +1475,15 @@ def main():
             .replace("private final class", "final class", 1)
           + "func process(now: UnsafePointer<AudioTimeStamp>, input: UnsafePointer<AudioBufferList>, "
             "output: UnsafeMutablePointer<AudioBufferList>) {\n" + callback + "}\n}\n")
+    listeners = "".join(declaration(mixer, prefix).replace("private ", "", 1) for prefix in [
+        "    func start() {", "    private func installListener(selector:", "    private func removeGlobalListeners()",
+        "    private func followProcesses(", "    private func subscribeToRunningChanges(of object:",
+        "    private func pruneRunningListeners(", "    private static func runningAddress("])
+    listeners += declaration(mixer, "    private static let runningListenerSelectors:", closing="]").replace("private ", "", 1)
+    for operation in ("AddPropertyListener", "RemovePropertyListener"):
+        listeners = listeners.replace("AudioObject" + operation + "(", "HAL." + operation + "(")
+    write("MixerListeners.swift", "import AppKit\nimport CoreAudio\nimport Foundation\n"
+          + "extension MixerListenerTests.Mixer {\n" + listeners + "}\n")
     write("MixerUniversalRouting.swift", "import CoreAudio\nimport Foundation\n"
           + "extension MixerUniversalRoutingContract {\n"
           + declaration(mixer, "struct MixerApp:") + declaration(mixer, "struct MixerHiddenApp:") + "}\n"
