@@ -960,6 +960,7 @@ def main():
           + declaration(ports, "    func refresh(")
           + declaration(ports, "    private static func snapshot(").replace("private static", "static", 1)
           + declaration(ports, "    private static func startTimes(").replace("private static", "static", 1)
+          + declaration(ports, "    private static func lsofPorts(").replace("private static", "static", 1)
           + "}\n}\n")
     write("URLCleanerPoll.swift", "import Foundation\n"
           + "extension RepositoryFeatureTests.URLCleanerPollHost {\n"
