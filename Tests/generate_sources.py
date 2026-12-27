@@ -800,6 +800,7 @@ def main():
           .replace("applyConfiguration(configuration, resuming:", "sendConfiguration(configuration, resuming:", 1)
           + declaration(fan_control, "    private func applyConfiguration(_ configuration:")
           .replace("private func applyConfiguration", "func sendConfiguration", 1)
+          + declaration(fan_control, "    private init()").replace("private init()", "func openedByMenuPanel()", 1)
           + "".join(declaration(fan_control, prefix, closing="}()").replace("@Published ", "", 1)
                     for prefix in ["    @Published private(set) var awaitingSystemControl:",
                                    "    @Published private(set) var interruption:"])
