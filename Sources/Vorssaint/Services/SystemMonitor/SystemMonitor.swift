@@ -250,6 +250,12 @@ final class SystemMonitor: ObservableObject {
                 self.refresh(suppressImmediateGPU: true)
             }
         }
+        diskSampler.onVolumesReady = { [weak self] in
+            DispatchQueue.main.async {
+                guard let self, self.shouldRun, self.currentPlan(defaults: .standard).needDisk else { return }
+                self.refresh(suppressImmediateGPU: true, forcing: [.disk])
+            }
+        }
     }
 
     deinit {
@@ -834,6 +840,11 @@ final class SystemMonitor: ObservableObject {
                     let disk = self.diskSampler.sample(now: now, refreshMetadata: foregroundSampling)
                     self.lastDiskReading = disk
                     next.disk = disk
+                    // Before any volume is ready the card keeps waiting instead of showing no disks.
+                    if disk.isEmpty, self.diskSampler.awaitsVolumes {
+                        self.lastDiskReading = nil
+                        next.disk = nil
+                    }
                     let ioDevices = disk.uniqueIODevices
                     let readValues = ioDevices.compactMap(\.readBytesPerSec)
                     let writeValues = ioDevices.compactMap(\.writeBytesPerSec)

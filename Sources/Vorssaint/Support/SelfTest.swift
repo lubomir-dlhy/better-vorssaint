@@ -81,7 +81,13 @@ enum SelfTest {
         }
 
         let diskCounters = DiskSampler.readCounters()
-        let disks = DiskSampler().sample(now: ProcessInfo.processInfo.systemUptime)
+        let diskSampler = DiskSampler()
+        let volumesReady = DispatchSemaphore(value: 0)
+        diskSampler.onVolumesReady = { volumesReady.signal() }
+        var disks = diskSampler.sample(now: ProcessInfo.processInfo.systemUptime)
+        if diskSampler.awaitsVolumes, volumesReady.wait(timeout: .now() + 6) == .success {
+            disks = diskSampler.sample(now: ProcessInfo.processInfo.systemUptime)
+        }
         if diskCounters.isEmpty {
             warnings.append("disk counters unavailable")
         }
