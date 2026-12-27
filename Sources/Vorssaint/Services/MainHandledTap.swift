@@ -47,6 +47,8 @@ enum MainHandledTap {
         let callback: Callback
         let userInfo: UnsafeMutableRawPointer?
         let stallPolicy: StallPolicy?
+        /// Set before the port is served and only read afterwards.
+        var ignores: ((CGEventType, CGEvent) -> Bool)?
         private let lock = NSLock()
         private var retired = false
 
@@ -100,6 +102,10 @@ enum MainHandledTap {
                     guard !link.isRetired else { return }
                     _ = link.callback(nil, type, event, link.userInfo)
                 }
+                return Unmanaged.passUnretained(event)
+            }
+
+            if let ignores = link.ignores, ignores(type, event) {
                 return Unmanaged.passUnretained(event)
             }
 
@@ -223,6 +229,13 @@ enum MainHandledTap {
         }
         linksLock.withLock { links[ObjectIdentifier(port)] = (port, link) }
         return port
+    }
+
+    /// Lets events the handler would only pass on go through without waiting
+    /// for the main thread. `ignores` runs on the relay thread. Call it before
+    /// `serve`.
+    static func passThrough(_ port: CFMachPort, when ignores: @escaping (CGEventType, CGEvent) -> Bool) {
+        linksLock.withLock { links[ObjectIdentifier(port)]?.link.ignores = ignores }
     }
 
     /// Serves the source of a tap made with `create` on the relay thread.

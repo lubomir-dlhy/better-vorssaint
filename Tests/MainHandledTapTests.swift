@@ -41,6 +41,7 @@ enum MainHandledTapTests {
         suite.run("main handled tap answers") { checkAnswered(suite) }
         suite.run("main handled tap stall") { checkStall(suite) }
         suite.run("cleaning lock during a stall") { checkCleaningStall(suite) }
+        suite.run("main handled tap pass-through") { checkPassThrough(suite) }
         suite.run("main handled tap overrun") { checkOverrun(suite) }
         suite.run("main handled tap notices and retirement") { checkNoticesAndRetirement(suite) }
         suite.run("main handled tap port hand-back") { checkPortHandBack(suite) }
@@ -97,6 +98,48 @@ enum MainHandledTapTests {
     /// Sends an empty message to `port`, which is what makes the run loop
     /// serving it call its callback: an event arriving from the window
     /// server, as far as that thread can tell.
+    /// Nothing here lets the main thread run, so an event that needed it could
+    /// only come back after the wait.
+    private static func checkPassThrough(_ suite: TestSuite) {
+        guard let plain = keyDown(), let command = keyDown() else {
+            suite.expect(false, "the test could not create a key event")
+            return
+        }
+        command.flags = .maskCommand
+        var scheduled = 0
+        var handled: [CGEventType] = []
+        let relay = MainHandledTap.Relay(
+            schedule: { _ in scheduled += 1 },
+            limits: MainThreadGate.Limits(start: 0.02, startAfterStall: 0.02, run: 0.02, caution: 10))
+        let link = MainHandledTap.Link(callback: { _, type, _, _ in handled.append(type); return nil }, userInfo: nil)
+        link.ignores = { _, event in !event.flags.contains(.maskCommand) }
+        for _ in 0..<50 {
+            suite.expect(same(relay.receive(link, proxy: nil, type: .keyDown, event: plain), plain),
+                         "an ignored event goes on untouched")
+        }
+        suite.expect(scheduled == 0 && handled.isEmpty, "ignored events never ask the main thread")
+        _ = relay.receive(link, proxy: nil, type: .keyDown, event: command)
+        suite.expect(scheduled > 0, "an event the handler needs is still handed to the main thread")
+        let before = scheduled
+        _ = relay.receive(link, proxy: nil, type: .tapDisabledByTimeout, event: plain)
+        suite.expect(scheduled == before + 1, "a disabling notice always reaches the handler")
+
+        let dock = DockClickPassThroughFixture()
+        let origin = CGPoint(x: 100, y: 100)
+        guard let drag = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged,
+                                 mouseCursorPosition: origin, mouseButton: .left) else {
+            suite.expect(false, "the test could not create a drag")
+            return
+        }
+        suite.expect(!dock.ignores(.leftMouseDown) && dock.ignores(.leftMouseDragged) && dock.ignores(.leftMouseUp)
+                        && dock.handleDragged(drag) != nil && dock.handleUp(drag) != nil && dock.commits == 0,
+                     "without a held Dock press, drags and releases skip the main thread and the handler passes them on")
+        dock.pendingClick = .init(origin: origin)
+        suite.expect(!dock.ignores(.leftMouseDragged) && !dock.ignores(.leftMouseUp)
+                        && dock.handleUp(drag) == nil && dock.commits == 1 && dock.ignores(.leftMouseUp),
+                     "a held Dock press keeps its drags and release until it is let go")
+    }
+
     private static func signal(_ port: CFMachPort) -> Bool {
         var message = mach_msg_header_t()
         // The receive right is this process's, so the send right is made from it.

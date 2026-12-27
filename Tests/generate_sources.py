@@ -3653,6 +3653,19 @@ def main():
           + "}\n" + f'#sourceLocation(file: {json.dumps(checks)}, line: 1)\n'
           + (ROOT / checks).read_text() + "\n#sourceLocation()\n")
 
+    dock_click = "Sources/Vorssaint/Services/DockClick/DockClickService.swift"
+    write("DockClickPassThrough.swift", "import AppKit\nimport ApplicationServices\n"
+          + "final class DockClickPassThroughFixture {\nvar commits = 0\n"
+          + "static let syntheticEventMarker: Int64 = 1\n"
+          + "let holdLock = NSLock()\nvar holdsClick = false\n"
+          + "struct PendingClick { let origin: CGPoint }\n"
+          + "func commit(_ pending: PendingClick) { commits += 1 }\n"
+          + "".join(declaration(dock_click, prefix).replace("    private ", "    ", 1)
+                    .replace("down.post(tap: .cghidEventTap)", "_ = down") for prefix in [
+              "    private var pendingClick:", "    private func ignores(",
+              "    private func handleDragged(", "    private func handleUp("])
+          + "}\n")
+
     # The mouse-navigation tap answers the same refusal: its resync has to
     # replace a tap that ended before the deferred teardown ran, and the
     # refusal names the tap it released so a newer one is left alone.

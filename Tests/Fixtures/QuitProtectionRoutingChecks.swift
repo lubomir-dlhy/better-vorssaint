@@ -242,10 +242,59 @@ extension QuitProtectionRoutingContract.QuitProtectionService {
         service.isRunning = true
         suite.expect(!send(12), "stopping the service clears native switcher ownership before a restart")
         send(12, .keyUp)
+        passThroughChecks(suite)
     }
 }
 
 extension QuitProtectionRoutingContract.QuitProtectionService {
+    /// Whatever the relay thread lets through has to be an event the handler
+    /// would have passed on without changing anything.
+    static func passThroughChecks(_ suite: TestSuite) {
+        typealias Contract = QuitProtectionRoutingContract
+        let defaults = Contract.UserDefaults.standard
+        defaults.removePersistentDomain(forName: "vorss.tests.quit-routing")
+        defer {
+            defaults.removePersistentDomain(forName: "vorss.tests.quit-routing")
+            Contract.SymbolicHotKeys.snapshot = nil
+        }
+        defaults.set(true, forKey: DefaultsKey.quitProtectionQuitEnabled)
+        defaults.set(true, forKey: DefaultsKey.quitProtectionCloseEnabled)
+        Contract.SymbolicHotKeys.snapshot = [
+            LiveSystemShortcut(id: 1, keyCode: 48, flags: .maskCommand, enabled: true),
+        ]
+        let service = Self()
+        service.isRunning = true
+        service.frontmostProcessIdentifier = 100
+        service.frontmostBundleIdentifier = "com.google.Chrome"
+        defer { service.stop() }
+
+        var random = SystemRandomNumberGenerator()
+        let keys: [CGKeyCode] = [0, 6, 12, 12, 13, 48, 53]
+        let flags: [CGEventFlags] = [[], [], .maskShift, .maskAlternate, .maskCommand, .maskCommand, [.maskCommand, .maskShift]]
+        var ignored = 0, ignoredWhileHeld = 0, wrong = 0
+        for mode in QuitProtectionMode.allCases {
+            defaults.set(mode.rawValue, forKey: DefaultsKey.quitProtectionQuitMode)
+            for _ in 0..<3_000 {
+                let type = [CGEventType.keyDown, .keyUp, .flagsChanged].randomElement(using: &random)!
+                let event = CGEvent(keyboardEventSource: nil, virtualKey: type == .flagsChanged ? 55 : keys.randomElement(using: &random)!,
+                                    keyDown: type == .keyDown)!
+                event.flags = flags.randomElement(using: &random)!
+                func state() -> String {
+                    "\(service.pending?.shortcut as Any) \(service.swallowShortcut as Any) \(service.nativeSwitcherSessionActive)"
+                }
+                let before = state()
+                let ignores = service.ignores(event)
+                let passed = service.handle(type: type, event: event) != nil
+                guard ignores else { continue }
+                ignored += 1
+                if before != state() || !passed { wrong += 1 }
+                if service.hasPressInFlight || service.nativeSwitcherSessionActive { ignoredWhileHeld += 1 }
+            }
+        }
+        suite.expect(ignored > 500 && wrong == 0 && ignoredWhileHeld == 0,
+                     "only keys the handler passes on unchanged skip the main thread (\(ignored) ignored, \(wrong) wrong)")
+    }
+
     /// A refused re-arm ends the tap's lifetime, and its port is handed back a
     /// turn later on the main queue. The service has to be able to install
     /// again in that gap, and the notice for the tap it tore down must not
