@@ -3692,6 +3692,19 @@ def main():
           + mouse_refused.replace("private func tapWasRefused(", "func tapWasRefused(", 1)
           + "}\n}\n" + f'#sourceLocation(file: {json.dumps(checks)}, line: 1)\n'
           + (ROOT / checks).read_text() + "\n#sourceLocation()\n")
+    permissions = "Sources/Vorssaint/Core/Permissions.swift"
+    readers = [line.replace("private let", "let", 1)
+               for line in (ROOT / permissions).read_text().splitlines(keepends=True)
+               if line.startswith("    private let ") and "= PermissionReader(" in line]
+    if len(readers) != 3:
+        raise ValueError("Expected Screen Recording, camera and microphone readers in Permissions")
+    write("PermissionReads.swift", "import AVFoundation\n"
+          + "extension PermissionReadsTests {\nfinal class Service: Fixture {\n"
+          + "".join(readers)
+          + "".join(declaration(permissions, prefix).replace("private func", "func", 1) for prefix in [
+              "    private func refreshCameraPermission()", "    private func refreshMicrophonePermission()",
+              "    private func refreshActivePermissions()", "    func requestMicrophone("])
+          + "}\n}\n")
     hud = "Sources/Vorssaint/UI/QuitProtection/QuitProtectionHUD.swift"
     checks = "Tests/Fixtures/QuitProtectionHUDChecks.swift"
     write("QuitProtectionHUDBodies.swift",
