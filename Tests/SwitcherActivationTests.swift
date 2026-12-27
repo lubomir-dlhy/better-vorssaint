@@ -455,6 +455,86 @@ enum SwitcherActivationTests {
         runHiddenSpaceContracts(suite)
         runFocusWithoutRaise(suite)
         runDesktopFocusRestore(suite)
+        runFrontPreparation(suite)
+    }
+
+    /// The production wait for the target app, with an app that answers when
+    /// the test lets it.
+    enum FrontPreparation {
+        typealias NSWorkspace = SwitcherActivationTests.Workspace
+        final class SwitcherWindowMinimizeRestore {
+            let generation: UInt64 = 1
+            var valid = true
+            func invalidate() { valid = false }
+            func appliesWhileFrontmost(_ pid: pid_t?) -> Bool { pid == 20 }
+        }
+        static let frontPreparationBudget: TimeInterval = 0.1
+        static var pendingMinimizeRestore: SwitcherWindowMinimizeRestore?
+        static var currentGeneration: UInt64 = 1
+        static func isCurrentActivation(_ generation: UInt64) -> Bool { currentGeneration == generation }
+    }
+
+    private static func runFrontPreparation(_ suite: TestSuite) {
+        typealias Front = FrontPreparation
+        let frontmost = Workspace.shared.frontmostApplication
+        defer {
+            Workspace.shared.frontmostApplication = frontmost
+            Front.pendingMinimizeRestore = nil
+            Front.currentGeneration = 1
+        }
+
+        var askedOnMain = false
+        var preparedInTime = false
+        let watch = Front.SwitcherWindowMinimizeRestore()
+        // A loaded machine may miss the budget, so an answer in time is tried for.
+        for _ in 0..<20 where !preparedInTime {
+            Front.pendingMinimizeRestore = nil
+            Front.askTargetBeforeFronting(watch: { askedOnMain = askedOnMain || Thread.isMainThread; return watch },
+                                          prepare: { preparedInTime = $0() })
+        }
+        suite.expect(!askedOnMain, "the main thread never asks the target app itself")
+        suite.expect(preparedInTime && Front.pendingMinimizeRestore === watch,
+                     "an app that answers is prepared and watched before its window comes forward")
+
+        Front.askTargetBeforeFronting(watch: { nil }, prepare: { _ in })
+        suite.expect(Front.pendingMinimizeRestore == nil, "a switch without a watch keeps none")
+
+        for (generation, pid, installs) in [(UInt64(1), pid_t(20), true), (2, 20, false), (1, 30, false)] {
+            let answer = DispatchSemaphore(value: 0)
+            let finished = DispatchSemaphore(value: 0)
+            let late = Front.SwitcherWindowMinimizeRestore()
+            var stillWaitedFor = true
+            Front.currentGeneration = 1
+            Front.askTargetBeforeFronting(
+                watch: {
+                    // Bounded, so a wait on the main thread fails instead of hanging.
+                    _ = answer.wait(timeout: .now() + 5)
+                    return late
+                },
+                prepare: { stillWaitedFor = $0(); finished.signal() })
+            suite.expect(Front.pendingMinimizeRestore == nil && finished.wait(timeout: .now()) == .timedOut,
+                         "a silent app does not hold the main thread")
+            Front.currentGeneration = generation
+            Workspace.shared.frontmostApplication = App(processIdentifier: pid)
+            answer.signal()
+            suite.expect(finished.wait(timeout: .now() + 5) == .success && !stillWaitedFor,
+                         "preparation is given up once the window came forward without it")
+            let deadline = Date(timeIntervalSinceNow: 5)
+            while Front.pendingMinimizeRestore == nil, late.valid, Date() < deadline {
+                RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
+            }
+            suite.expect(installs ? Front.pendingMinimizeRestore === late && late.valid
+                                  : Front.pendingMinimizeRestore == nil && !late.valid,
+                         "a late watch is kept only while its switch is still current")
+            Front.pendingMinimizeRestore = nil
+        }
+
+        HiddenSpaceActivator.reset()
+        _ = HiddenSpaceActivator.prepareWindowForActivation(windowID: 77, pid: 20, generation: 1,
+                                                            isCurrent: { false })
+        suite.expect(HiddenSpaceActivator.transportEvents.isEmpty,
+                     "a preparation nobody waits for asks the app nothing")
+        HiddenSpaceActivator.reset()
     }
 
     /// The guarded path a real switch takes: remote Accessibility focus and the
