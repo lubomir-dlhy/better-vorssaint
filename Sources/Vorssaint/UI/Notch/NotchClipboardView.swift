@@ -10,6 +10,7 @@ struct NotchClipboardView: View {
     @ObservedObject var service: NotchService
     let size: CGSize
     @ObservedObject private var history = ClipboardHistoryService.shared
+    @ObservedObject private var files = ClipboardFileReads.shared
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
     @AppStorage(DefaultsKey.clipboardHistoryEnabled) private var enabled = false
@@ -777,7 +778,7 @@ private enum ClipboardFileIcons {
 
     static func icon(for paths: [String]) -> NSImage? {
         if let cached = cache[paths] { return cached }
-        guard let icon = NSWorkspace.shared.icon(forFiles: paths) else { return nil }
+        guard let icon = ClipboardFileReads.shared.icon(forFiles: paths) else { return nil }
         // Entries come and go over days; a full cache starts again.
         if cache.count >= 256 { cache.removeAll() }
         cache[paths] = icon
