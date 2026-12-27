@@ -950,7 +950,7 @@ enum SwitcherHoverSelectionTests {
         service.open()
         service.refreshSessionPreviews(for: service.windows, generation: service.sessionStartGeneration)
         suite.expect(wait { Fake.entered.wait(timeout: .now()) == .success }
-                     && service.pendingPreviewUpdates[1] != nil && provider.warming,
+                     && wait { service.pendingPreviewUpdates[1] != nil } && provider.warming,
                      "the second capture starts with the first waiting to be published")
         let task = service.previewCaptureTask
         service.simpleModeEnabled = true
