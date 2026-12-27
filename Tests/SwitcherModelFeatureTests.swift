@@ -519,6 +519,7 @@ enum SwitcherModelFeatureTests {
         SwitcherQuickCommitTests.run(suite)
         SwitcherRememberedSelectionTests.run(suite)
         ScrollingTitleMotionTests.run(suite)
+        SwitcherCardMotionTests.run(suite)
         scrollNavigationChecks(suite)
         accessibilityPrefetchChecks(suite)
         secureInputRegressionChecks(suite)

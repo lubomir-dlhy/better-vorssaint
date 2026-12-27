@@ -2713,6 +2713,14 @@ def main():
           + declaration(switcher_service, "    private var selectedItemID:")
           + declaration(switcher_service, "    private func applySearchFilter(")
           + "}\n")
+    write("SwitcherCardMotion.swift", "import AppKit\nimport SwiftUI\n"
+          + "extension SwitcherCardMotionTests {\n"
+          + "".join(declaration(switcher, "private " + prefix).replace("private ", "", 1)
+                    for prefix in ["enum SwitcherIconStyle {", "struct SwitcherHiddenAppBadge:",
+                                   "struct SwitcherIconTile:", "struct WindowCard:"])
+          + declaration("Sources/Vorssaint/UI/Switcher/ScrollingTitle.swift", "struct ScrollingTitle:")
+          + "}\n" + declaration(switcher, "private extension View {")
+            .replace("modifier(SwitcherHiddenAppBadge(", "modifier(SwitcherCardMotionTests.SwitcherHiddenAppBadge("))
     write("SwitcherSearchLayout.swift", "import AppKit\nimport SwiftUI\n"
           + "extension SwitcherSearchLayoutTests {\n"
           + declaration(switcher_service, "struct SwitcherGrid:")
