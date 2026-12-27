@@ -12,6 +12,62 @@ import ImageIO
 import VMStatisticsCompat
 
 enum RecorderFeatureTests {
+    /// Only the hidden files an export itself writes, and only once no export
+    /// can still be writing them, are cleared from the person's own folder.
+    private static func abandonedExports(_ suite: TestSuite, root: URL) {
+        let manager = FileManager.default
+        let folder = root.appendingPathComponent("Exports", isDirectory: true)
+        let destination = folder.appendingPathComponent("recording.mp4")
+        let old = Date().addingTimeInterval(-RecorderSupport.abandonedStagingAge - 60)
+        func write(_ name: String, modified: Date) {
+            let file = folder.appendingPathComponent(name)
+            try? Data("bytes".utf8).write(to: file)
+            try? manager.setAttributes([.modificationDate: modified], ofItemAtPath: file.path)
+        }
+        func names() -> Set<String> { Set((try? manager.contentsOfDirectory(atPath: folder.path)) ?? []) }
+        try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        let id = UUID().uuidString
+        let kept = [
+            "recording.mp4", "clip.gif", ".hidden.mp4", ".vorssaint-partial-.mp4", ".vorssaint-partial-notes.mp4",
+            ".vorssaint-partial-\(id)", ".vorssaint-partial-\(id).mov", ".vorssaint-partial-\(id).mp4.txt",
+            ".vorssaint-partial-\(id) copy.mp4", ".vorssaint-partial-\(id.lowercased()).gif",
+            "vorssaint-partial-\(id).mp4", ".vorssaint-\(id).partial", ".vorssaint-replaced-\(id).partial",
+        ]
+        for name in kept { write(name, modified: old) }
+        let link = ".vorssaint-partial-\(UUID().uuidString).mp4"
+        try? manager.createSymbolicLink(at: folder.appendingPathComponent(link), withDestinationURL: destination)
+        let audioStaging = ".vorssaint-partial-\(UUID().uuidString).mp4"
+        try? manager.createDirectory(at: folder.appendingPathComponent(audioStaging), withIntermediateDirectories: false)
+        let live = RecorderSupport.stagingURL(for: destination).lastPathComponent
+        write(live, modified: Date().addingTimeInterval(-RecorderSupport.abandonedStagingAge + 60))
+        let ahead = RecorderSupport.stagingURL(for: destination).lastPathComponent
+        write(ahead, modified: Date().addingTimeInterval(3600))
+        let expected = Set(kept + [link, audioStaging, live, ahead])
+        suite.expect(names() == expected, "the abandoned export fixture is complete")
+        for name in ["recording.mp4", "clip.gif"] {
+            write(RecorderSupport.stagingURL(for: folder.appendingPathComponent(name)).lastPathComponent,
+                  modified: old)
+        }
+
+        RecorderSupport.removeAbandonedStaging(beside: destination)
+        suite.expect(names() == expected,
+                     "an export clears only week-old partial exports from the folder it saves to")
+        RecorderSupport.removeAbandonedStaging(beside: root.appendingPathComponent("missing/recording.mp4"))
+
+        let abandoned = RecorderSupport.stagingURL(for: destination).lastPathComponent
+        write(abandoned, modified: old)
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            let take = RecorderTakeStore.Take(id: UUID(), folder: folder)
+            _ = await RecorderExporter().export(take: take, document: RecorderEditDocument(), output: .video,
+                                                to: destination) { _ in }
+            done.signal()
+        }
+        suite.expect(done.wait(timeout: .now() + 30) == .success && names() == expected,
+                     "the next export clears what an interrupted one left behind")
+    }
+
     static func run(_ suite: TestSuite) {
         RecorderSystemAudioTapLifecycleTests.run(suite)
         RecorderSystemAudioTrustTests.run(suite)
@@ -433,6 +489,8 @@ enum RecorderFeatureTests {
                     to: exportDestination)
                 && (try? Data(contentsOf: exportDestination)) == exportedBytes,
                "an export that wrote no file at all leaves the saved recording as it is")
+
+        abandonedExports(suite, root: directSaveRoot)
 
         // An edit that cannot be composed stops the export. The plain path
         // draws the recording untouched, so answering with it would hand back
