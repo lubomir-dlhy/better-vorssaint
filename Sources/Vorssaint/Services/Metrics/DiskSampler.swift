@@ -159,8 +159,7 @@ final class DiskSampler {
             .volumeIsLocalKey,
             .volumeUUIDStringKey,
         ]
-        guard let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: Array(keys),
-                                                               options: [.skipHiddenVolumes]) else {
+        guard let urls = LocalVolumes.urls(for: keys) else {
             return []
         }
 

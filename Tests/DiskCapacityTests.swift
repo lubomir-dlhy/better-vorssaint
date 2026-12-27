@@ -33,12 +33,8 @@ enum DiskCapacityTests {
         }
     }
 
-    struct FileManager {
-        static let `default` = FileManager()
-        func mountedVolumeURLs(includingResourceValuesForKeys keys: [URLResourceKey],
-                               options: Foundation.FileManager.VolumeEnumerationOptions) -> [URL]? {
-            Fixture.volumes
-        }
+    enum LocalVolumes {
+        static func urls(for keys: Set<URLResourceKey>) -> [URL]? { Fixture.volumes }
     }
 
     class Fixture {
@@ -75,6 +71,7 @@ enum DiskCapacityTests {
     }
 
     static func run(_ suite: TestSuite) {
+        LocalVolumesTests.run(suite)
         defer {
             Fixture.volumes = []
             Fixture.importantReads = []
@@ -328,5 +325,44 @@ enum DiskCapacityTests {
         suite.expect(Delivery.Notifier.requests.count == 5, "an accepted critical notification suppresses repeats")
         evaluate(critical, at: 123 + 6 * 3_600)
         suite.expect(Delivery.Notifier.requests.count == 6, "persistent critical space repeats after six hours")
+    }
+}
+
+enum LocalVolumesTests {
+    static func run(_ suite: TestSuite) {
+        let keys: Set<URLResourceKey> = [.volumeNameKey, .volumeIsLocalKey]
+        let system = (FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: Array(keys),
+                                                            options: [.skipHiddenVolumes]) ?? [])
+            .filter { (try? $0.resourceValues(forKeys: keys))?.volumeIsLocal != false }
+        guard let mounts = LocalVolumes.mountTable() else {
+            suite.expect(false, "the mount table is readable")
+            return
+        }
+        let share = LocalVolumes.Mount(path: "/Volumes/Silent Share", isLocal: false, isBrowsable: true)
+        let withShare = LocalVolumes.urls(for: keys, mounts: [share] + mounts)
+        suite.expect(withShare?.map(\.absoluteString) == system.map(\.absoluteString),
+                     "with a network share mounted the Mac's own volumes are the ones the system lists, in its order")
+        suite.expect(withShare?.contains { $0.path == share.path } == false, "the share itself is never listed or asked")
+
+        let hidden = FileManager.default.temporaryDirectory.appendingPathComponent(".hidden-\(UUID().uuidString)",
+                                                                                   isDirectory: true)
+        try? FileManager.default.createDirectory(at: hidden, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: hidden) }
+        let paths = LocalVolumes.urls(for: keys, mounts: [
+            share,
+            .init(path: "/", isLocal: true, isBrowsable: true),
+            .init(path: hidden.path, isLocal: true, isBrowsable: true),
+            .init(path: "/System/Volumes/VM", isLocal: true, isBrowsable: false),
+        ])?.map(\.path)
+        suite.expect(paths == ["/"], "hidden and system volumes stay out of the list")
+        suite.expect(LocalVolumes.urls(for: keys, mounts: nil)?.isEmpty == false,
+                     "an unreadable mount table falls back to the system's own list")
+
+        for file in ["Services/Metrics/DiskSampler", "Services/QuickTools/QuickTogglesService",
+                     "UI/Settings/DiskExclusionsList"] {
+            let source = (try? String(contentsOfFile: "Sources/Vorssaint/\(file).swift", encoding: .utf8)) ?? ""
+            suite.expect(source.contains("LocalVolumes.urls(for: keys)") && !source.contains("[.skipHiddenVolumes]"),
+                         "\(file) never asks a network share about itself")
+        }
     }
 }
