@@ -39,8 +39,12 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     @Published private(set) var editPresets: [RecorderEditPreset] = []
     @Published private(set) var isUpdatingPreset = false
     @Published private(set) var audioWaveforms: [RecorderAudioSource: [Float]] = [:]
-    @Published var document: RecorderEditDocument {
-        didSet { documentDidChange(from: oldValue) }
+    var document: RecorderEditDocument {
+        willSet { if !isSliderStep { objectWillChange.send() } }
+        didSet {
+            if slide == .moved, !isSliderStep { slide = .held }
+            documentDidChange(from: oldValue)
+        }
     }
 
     /// Undo keeps whole documents. They are a few dozen bytes each, so the
@@ -1298,6 +1302,48 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         commitZoomEdit()
     }
 
+    // MARK: - Style sliders
+
+    /// Announces the steps of a dragged slider to the few views that show them.
+    let sliderSteps = RecorderSliderSteps()
+    private enum Slide { case none, held, moved }
+    private var slide = Slide.none
+    private var isSliderStep = false
+    private var slideRest: Task<Void, Never>?
+
+    /// The first step of a drag is an ordinary edit, which carries the undo
+    /// entry for all of it. So is the first one after any other edit.
+    func slide(_ change: (inout RecorderEditDocument) -> Void) {
+        var next = document
+        change(&next)
+        guard next != document else { return }
+        guard slide == .moved else {
+            document = next
+            if slide == .held { slide = .moved }
+            return
+        }
+        isSliderStep = true
+        applyDuringInteraction(next)
+        isSliderStep = false
+        sliderSteps.objectWillChange.send()
+        persist()
+        // The rest of the editor catches up when the slider rests, after the preview.
+        slideRest?.cancel()
+        slideRest = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            if !Task.isCancelled { self?.objectWillChange.send() }
+        }
+        rebuildPreview()
+    }
+
+    func setSliding(_ sliding: Bool) {
+        let moved = slide == .moved
+        slide = sliding ? .held : .none
+        guard moved else { return }
+        slideRest?.cancel()
+        objectWillChange.send()
+    }
+
     // MARK: - Background
 
     /// The saved looks are the SAME list the screenshot tool keeps, so a
@@ -1308,8 +1354,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         get { document.resolvedBackdrop }
         set {
             var next = document
-            let sanitized = newValue.sanitized()
-            next.backdrop = sanitized.kind == .none ? "" : sanitized.encoded()
+            next.setBackdrop(newValue)
             document = next
         }
     }
@@ -1912,6 +1957,8 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
         }
     }
 }
+
+final class RecorderSliderSteps: ObservableObject {}
 
 /// A single captured selection keeps a Save As sheet's extension, type and
 /// encoder consistent even if the editor selection later changes.

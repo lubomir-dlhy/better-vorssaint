@@ -32,6 +32,7 @@ struct RecorderExportFormatControl: View {
 
 struct RecorderExportSizeControl: View {
     @ObservedObject var model: RecorderEditorModel
+    let exportSize: CGSize
     @ObservedObject private var l10n = L10n.shared
     @State private var showsCustom = false
     @State private var draftPercent = 75.0
@@ -57,9 +58,9 @@ struct RecorderExportSizeControl: View {
     private var title: String {
         if isGIF {
             return gifTitle(model.document.resolvedGIFScalePercent)
-                + " \(model.document.resolvedGIFScalePercent)% · " + dimensions(model.exportSize)
+                + " \(model.document.resolvedGIFScalePercent)% · " + dimensions(exportSize)
         }
-        return strings.qualityTitle(model.document.resolvedQuality) + "  " + dimensions(model.exportSize)
+        return strings.qualityTitle(model.document.resolvedQuality) + "  " + dimensions(exportSize)
     }
 
     var body: some View {
