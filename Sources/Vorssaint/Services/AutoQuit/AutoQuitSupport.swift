@@ -429,4 +429,67 @@ enum AutoQuitSupport {
         }
         return false
     }
+
+    /// Waits for apps to answer Accessibility without holding the main thread.
+    /// Everything but `answers` runs on the main thread, one round per app.
+    final class AnswerWait {
+        static let delays = [0.15, 0.4, 1.0, 2.5, 5.0, 10.0]
+
+        private final class Round { var question: Operation? }
+        private var rounds: [pid_t: Round] = [:]
+        private let answers: (pid_t) -> Bool
+        private let later: (TimeInterval, @escaping () -> Void) -> Void
+        private let queue = OperationQueue()
+
+        init(later: @escaping (TimeInterval, @escaping () -> Void) -> Void = {
+                 DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1)
+             },
+             answers: @escaping (pid_t) -> Bool) {
+            self.answers = answers
+            self.later = later
+            queue.qualityOfService = .userInitiated
+            // Each unanswered question holds a thread until it times out.
+            queue.maxConcurrentOperationCount = 8
+        }
+
+        /// Asks at once and then after each delay, until the app answers.
+        /// `asked` says that the first question already went unanswered.
+        func start(_ pid: pid_t, asked: Bool = false, isWanted: @escaping () -> Bool,
+                   answered: @escaping () -> Void) {
+            cancel(pid)
+            let round = Round()
+            rounds[pid] = round
+            if asked { retry(pid, round, attempt: 0, isWanted, answered) }
+            else { ask(pid, round, attempt: 0, isWanted, answered) }
+        }
+
+        func cancel(_ pid: pid_t) { rounds.removeValue(forKey: pid)?.question?.cancel() }
+
+        func cancelAll() { for pid in Array(rounds.keys) { cancel(pid) } }
+
+        private func ask(_ pid: pid_t, _ round: Round, attempt: Int,
+                         _ isWanted: @escaping () -> Bool, _ answered: @escaping () -> Void) {
+            guard rounds[pid] === round else { return }
+            guard isWanted() else { cancel(pid); return }
+            let question = BlockOperation { [weak self, answers] in
+                let answer = answers(pid)
+                DispatchQueue.main.async {
+                    guard let self, self.rounds[pid] === round else { return }
+                    guard answer else { self.retry(pid, round, attempt: attempt, isWanted, answered); return }
+                    self.cancel(pid)
+                    if isWanted() { answered() }
+                }
+            }
+            round.question = question
+            queue.addOperation(question)
+        }
+
+        private func retry(_ pid: pid_t, _ round: Round, attempt: Int,
+                           _ isWanted: @escaping () -> Bool, _ answered: @escaping () -> Void) {
+            guard attempt < Self.delays.count else { cancel(pid); return }
+            later(Self.delays[attempt]) { [weak self] in
+                self?.ask(pid, round, attempt: attempt + 1, isWanted, answered)
+            }
+        }
+    }
 }

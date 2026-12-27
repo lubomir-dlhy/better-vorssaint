@@ -2283,6 +2283,7 @@ enum AppManagementFeatureTests {
                "panel item order keeps saved valid items first and appends defaults")
 
         runNonModalAlertChecks(suite)
+        runAnswerWaitChecks(suite)
     }
 
     private static func checkCoreServicesDiscovery(_ suite: TestSuite) {
@@ -2338,6 +2339,68 @@ enum AppManagementFeatureTests {
     /// Window Layout shortcut, until the alert closes, and its modal panel
     /// mode stops default-mode timers (issue #1665). The alert is never
     /// ordered on screen here.
+    private static func runAnswerWaitChecks(_ suite: TestSuite) {
+        let lock = NSLock()
+        var questions: [pid_t: Int] = [:], onMain = 0, answersAt: [pid_t: Int] = [:]
+        var delays: [TimeInterval] = [], waiting: [() -> Void] = [], answered: [pid_t] = [], wanted = true
+        func count(_ pid: pid_t) -> Int { lock.withLock { questions[pid] ?? 0 } }
+        let wait = AutoQuitSupport.AnswerWait(later: { delays.append($0); waiting.append($1) }) { pid in
+            lock.withLock {
+                questions[pid, default: 0] += 1
+                if Thread.isMainThread { onMain += 1 }
+                return answersAt[pid].map { questions[pid]! >= $0 } ?? false
+            }
+        }
+        func start(_ pid: pid_t, asked: Bool = false) {
+            wait.start(pid, asked: asked, isWanted: { wanted }, answered: {
+                if !Thread.isMainThread { onMain = -1000 }
+                answered.append(pid)
+            })
+        }
+        func pump(until done: () -> Bool) {
+            let limit = Date().addingTimeInterval(20)
+            while !done(), Date() < limit { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01)) }
+        }
+        /// Lets each delay pass at once, up to the last question or the answer.
+        func finish(_ pid: pid_t) {
+            for asked in 1...7 {
+                pump { count(pid) == asked && (!waiting.isEmpty || !answered.isEmpty || asked == 7) }
+                let due = waiting; waiting = []
+                due.forEach { $0() }
+                if !answered.isEmpty { return }
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+
+        start(1); finish(1)
+        suite.expect(count(1) == 7 && delays == [0.15, 0.4, 1.0, 2.5, 5.0, 10.0] && answered.isEmpty,
+                     "an app that never answers is asked seven times on a growing delay, then left alone")
+        answersAt[2] = 3
+        start(2); finish(2)
+        suite.expect(count(2) == 3 && answered == [2], "an app is watched once, as soon as it answers")
+        delays = []
+        start(3, asked: true)
+        suite.expect(count(3) == 0 && delays == [0.15], "a question that already failed counts as the first of its round")
+        wait.cancel(3)
+        waiting.forEach { $0() }; waiting = []
+        suite.expect(count(3) == 0, "a cancelled round asks nothing more")
+
+        answered = []; answersAt[4] = 1
+        start(4); start(4)
+        pump { !answered.isEmpty }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        suite.expect(answered == [4], "launching and then activating an app watches it once")
+        answered = []; answersAt[5] = 1
+        start(5); wanted = false
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        suite.expect(answered.isEmpty, "an app that quit or a feature that stopped while asking is not watched")
+        suite.expect(lock.withLock { onMain } == 0, "no question holds the main thread, and every answer arrives on it")
+        let service = (try? String(contentsOfFile: "Sources/Vorssaint/Services/AutoQuit/AutoQuitService.swift",
+                                   encoding: .utf8)) ?? ""
+        suite.expect(service.components(separatedBy: "attachOnceAnswering(app)").count == 4,
+                     "launched, activated and already running apps are all asked off the main thread")
+    }
+
     private static func runNonModalAlertChecks(_ suite: TestSuite) {
         func makeAlert() -> NSAlert {
             let alert = NSAlert()
