@@ -63,6 +63,22 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     @Published private(set) var outputDuration: Double = 0
     private(set) var sourceSize: CGSize = .zero
     private var sourceFrameRate = 60
+    /// The edit the player's item was built from, and how long that made it.
+    private var itemDocument = RecorderEditDocument()
+    private var itemDuration = 0.0
+    /// A trim handle being dragged. Only while there is one may the player keep
+    /// an item that differs from the document, showing the frame at the handle.
+    private struct TrimHold {
+        let before: RecorderEditDocument
+        var after: RecorderEditDocument
+        var changed = false
+        /// Whether the last mouse move left the trim alone, against an edge.
+        var rests = true
+        /// Whether the handle left the item, which then gets the untrimmed recording.
+        var widens = false
+        var watch: Task<Void, Never>?
+    }
+    private var trimHold: TrimHold?
     private var audioTrackIDs: [RecorderAudioSource: CMPersistentTrackID] = [:]
     private(set) var audioSources: Set<RecorderAudioSource> = []
     private(set) var pointerTrack = RecorderPointerTrack()
@@ -149,24 +165,39 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     /// What the player actually plays: the kept stretches, joined. Building it
     /// is what makes a piece cut out of the middle genuinely absent while
     /// scrubbing instead of skipped over by a player pretending.
-    func rebuildComposition() {
+    func rebuildComposition(keepsPlayhead: Bool = false) {
         compositionTask?.cancel()
         guard duration > 0 else { return }
-        let ranges = document.keptRanges(duration: duration)
+        var built = document
+        if trimHold?.widens == true {
+            built.trimStart = 0
+            built.trimEnd = duration
+        }
+        let itemDocument = built
+        let ranges = built.keptRanges(duration: duration)
         let asset = sourceAsset
         compositionTask = Task { @MainActor [weak self] in
-            guard let result = await RecorderComposition.build(from: asset,
-                                                               ranges: ranges,
-                                                               includesAudio: true),
-                  let self, !Task.isCancelled
-            else { return }
-            let item = AVPlayerItem(asset: result.asset)
-            self.audioTrackIDs = result.audioTrackIDs
-            item.audioMix = RecorderComposition.audioMix(trackIDs: result.audioTrackIDs,
-                                                         document: self.document)
-            self.player.replaceCurrentItem(with: item)
-            self.player.isMuted = false
-            self.outputDuration = CMTimeGetSeconds(result.duration)
+            let result = await RecorderComposition.build(from: asset,
+                                                         ranges: ranges,
+                                                         includesAudio: true)
+            guard let self, !Task.isCancelled else { return }
+            self.compositionTask = nil
+            if let result {
+                self.itemDocument = itemDocument
+                self.itemDuration = CMTimeGetSeconds(result.duration)
+                let item = AVPlayerItem(asset: result.asset)
+                self.audioTrackIDs = result.audioTrackIDs
+                item.audioMix = RecorderComposition.audioMix(trackIDs: result.audioTrackIDs,
+                                                             document: self.document)
+                self.player.replaceCurrentItem(with: item)
+                self.player.isMuted = false
+            }
+            if self.trimHold == nil {
+                self.outputDuration = self.itemDuration
+                if self.isPlaying { self.player.play() }
+            }
+            guard result != nil else { return }
+            if self.trimHold != nil || keepsPlayhead { self.seekOutput(to: self.currentTime) }
             self.rebuildPreview()
         }
     }
@@ -222,7 +253,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 1.0 / 30, preferredTimescale: 600),
             queue: .main) { [weak self] time in
-                guard let self else { return }
+                guard let self, self.trimHold == nil, self.compositionTask == nil else { return }
                 // The player runs on the FINISHED video's clock; the strip,
                 // the lane and everything else run on the recording's. One
                 // conversion, in one place.
@@ -245,9 +276,32 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     private func seekOutput(to seconds: Double) {
         let clamped = max(0, min(seconds, max(0, outputDuration)))
         currentTime = clamped
-        player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600),
+        var time = clamped
+        if let hold = trimHold {
+            guard let held = heldItemTime(forOutput: clamped) else {
+                if !hold.widens {
+                    trimHold?.widens = true
+                    rebuildComposition()
+                }
+                return
+            }
+            time = held
+        }
+        player.seek(to: CMTime(seconds: time, preferredTimescale: 600),
                     toleranceBefore: .zero,
                     toleranceAfter: .zero)
+    }
+
+    /// Nil when the held handle has left what the player's item covers.
+    private func heldItemTime(forOutput output: Double) -> Double? {
+        let source = RecorderTimeline.sourceTime(
+            forOutput: output,
+            trim: trim,
+            cuts: RecorderTimeline.normalized(cuts: document.cuts, duration: duration))
+        return RecorderTimeline.outputTime(
+            forSource: source,
+            trim: itemDocument.trim(duration: duration),
+            cuts: RecorderTimeline.normalized(cuts: itemDocument.cuts, duration: duration))
     }
 
     func togglePlay() {
@@ -259,6 +313,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     /// thing play has to catch is a playhead sitting at the very end, which
     /// would otherwise play nothing.
     func play() {
+        commitTrim()
         if outputDuration > 0, currentTime >= outputDuration - 0.05 {
             seekOutput(to: 0)
         }
@@ -267,6 +322,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     }
 
     func pause() {
+        commitTrim()
         player.pause()
         isPlaying = false
     }
@@ -275,6 +331,11 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     /// the nearest one that still exists, so the playhead can never sit in a
     /// place the video does not have.
     func seek(to seconds: Double) {
+        commitTrim(keepsPlayhead: true)
+        show(seconds)
+    }
+
+    private func show(_ seconds: Double) {
         let trim = document.trim(duration: duration)
         let cuts = RecorderTimeline.normalized(cuts: document.cuts, duration: duration)
         if let output = RecorderTimeline.outputTime(forSource: seconds, trim: trim, cuts: cuts) {
@@ -285,7 +346,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         guard let nearest = ranges.min(by: {
             abs($0.lowerBound - seconds) < abs($1.lowerBound - seconds)
         }) else { return }
-        seek(to: nearest.lowerBound)
+        show(nearest.lowerBound)
     }
 
     // MARK: - Editing
@@ -294,15 +355,65 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         var next = document
         next.trimStart = seconds
         next.trimEnd = document.trimEnd == 0 ? duration : document.trimEnd
-        document = next.sanitized(duration: duration)
-        seek(to: trim.start)
+        dragTrim(to: next.sanitized(duration: duration))
+        show(trim.start)
     }
 
     func setTrimEnd(_ seconds: Double) {
         var next = document
         next.trimEnd = seconds
-        document = next.sanitized(duration: duration)
-        seek(to: max(trim.start, trim.end - 0.05))
+        dragTrim(to: next.sanitized(duration: duration))
+        show(max(trim.start, trim.end - 0.05))
+    }
+
+    private func dragTrim(to next: RecorderEditDocument) {
+        if trimHold == nil {
+            commitZoomEdit()
+            trimHold = TrimHold(before: document, after: document)
+            player.pause()
+        }
+        watchForRelease()
+        let moves = next.affectsTiming(document)
+        trimHold?.rests = !moves
+        if moves { trimHold?.changed = true }
+        // Added up as the build does it, so the release does not change it.
+        outputDuration = next.keptRanges(duration: duration).reduce(CMTime.zero) {
+            $0 + CMTime(seconds: $1.upperBound - $1.lowerBound, preferredTimescale: 600)
+        }.seconds
+        guard next != document else { return }
+        trimHold?.after = next
+        applyDuringInteraction(next)
+        persist()
+    }
+
+    /// Ends the hold when the button is up but the release was never reported.
+    private func watchForRelease() {
+        trimHold?.watch?.cancel()
+        trimHold?.watch = Task { @MainActor [weak self] in
+            repeat {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                guard !Task.isCancelled, self != nil else { return }
+            } while NSEvent.pressedMouseButtons & 1 != 0
+            self?.commitTrim()
+        }
+    }
+
+    /// The only way out of a hold: the release, and anything else that arrives
+    /// during one. From here on the document decides what the player gets.
+    func commitTrim(keepsPlayhead: Bool = false) {
+        guard let hold = trimHold else { return }
+        trimHold = nil
+        hold.watch?.cancel()
+        if hold.after != hold.before {
+            undoStack.append(hold.before)
+            redoStack.removeAll()
+        }
+        if hold.changed || hold.widens || compositionTask != nil {
+            rebuildComposition(keepsPlayhead: keepsPlayhead || hold.rests)
+        } else {
+            outputDuration = itemDuration
+            if isPlaying { player.play() }
+        }
     }
 
     func toggleSound() {
@@ -361,6 +472,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
             endPickingBlurArea()
         }
         guard !suppressUndo, previous != document else { return }
+        commitTrim()
         undoStack.append(previous)
         redoStack.removeAll()
         persist()
@@ -381,12 +493,17 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         // While an area is being drawn the stage shows the recording as
         // captured; whatever changed meanwhile is drawn when the drawing ends.
         guard duration > 0, sourceSize.width > 0, !isPickingBlurArea, !isAimingZoom else { return }
-        let document = document
+        var document = document
+        if trimHold != nil {
+            document.trimStart = itemDocument.trimStart
+            document.trimEnd = itemDocument.trimEnd
+            document.cuts = itemDocument.cuts
+        }
         let track = pointerTrack
         let sourceSize = sourceSize
         let frameRate = sourceFrameRate
         let duration = duration
-        previewTask = Task { @MainActor [weak self] in
+        previewTask = Task { @MainActor [weak self, document] in
             try? await Task.sleep(nanoseconds: 120_000_000)
             guard !Task.isCancelled, let self, let item = self.player.currentItem else { return }
             guard let plan = RecorderComposer.makePlan(document: document,
@@ -416,12 +533,14 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     }
 
     func undo() {
+        commitTrim()
         guard let previous = undoStack.popLast() else { return }
         redoStack.append(document)
         apply(previous)
     }
 
     func redo() {
+        commitTrim()
         guard let next = redoStack.popLast() else { return }
         undoStack.append(document)
         apply(next)
@@ -899,6 +1018,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     }
 
     private func beginInteraction() {
+        commitTrim()
         guard interactionSnapshot == nil else { return }
         interactionSnapshot = document
     }

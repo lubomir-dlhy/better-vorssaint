@@ -368,7 +368,7 @@ struct RecorderEditorView: View {
                 }
             }
             timelineRow(strings.editorTitle) {
-                Filmstrip(model: model).frame(height: 54)
+                Filmstrip(model: model, endTrim: { model.commitTrim() }).frame(height: 54)
             }
         }
         .padding(.horizontal, 18)
@@ -790,6 +790,7 @@ private struct PlayerSurface: NSViewRepresentable {
 /// second place to type numbers, because there does not need to be.
 private struct Filmstrip: View {
     @ObservedObject var model: RecorderEditorModel
+    var endTrim: () -> Void = {}
     private enum Handle { case start, end }
 
     private let handleWidth: CGFloat = 12
@@ -798,6 +799,8 @@ private struct Filmstrip: View {
     /// scrubbing. Decided on its first movement and kept, so letting go of
     /// Shift halfway through does not turn the pick into a scrub.
     @State private var dragPicksCut: Bool?
+    /// Also falls back to false when the system takes the drag away.
+    @GestureState private var holdsHandle = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -896,6 +899,10 @@ private struct Filmstrip: View {
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .coordinateSpace(.named(coordinateSpace))
         }
+        .onChange(of: holdsHandle) { _, holds in
+            if !holds { endTrim() }
+        }
+        .onDisappear(perform: endTrim)
     }
 
     private var thumbnails: some View {
@@ -937,6 +944,7 @@ private struct Filmstrip: View {
 
     private func drag(_ handle: Handle, width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(coordinateSpace))
+            .updating($holdsHandle) { _, holds, _ in holds = true }
             .onChanged { value in
                 let time = seconds(at: value.location.x, width: width)
                 switch handle {
