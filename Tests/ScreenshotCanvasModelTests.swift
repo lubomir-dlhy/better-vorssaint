@@ -433,6 +433,7 @@ enum ScreenshotCanvasModelTests {
     }
 
     static func run(_ suite: TestSuite) {
+        ScreenshotEditorReadsTests.run(suite)
         historyStopsByBytes(suite)
         closingWithInlineText(suite)
         if ProcessInfo.processInfo.environment["VORSSAINT_SCREENSHOT_MEMORY_SMOKE"] == "1" {
