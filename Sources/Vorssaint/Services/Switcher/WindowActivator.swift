@@ -106,7 +106,8 @@ struct SwitcherCloseTarget {
 /// then performs remote Accessibility focus off the keyboard callback.
 enum WindowActivator {
     private static let focusRetryDelay = WindowFocusHistory.switchConfirmationInterval
-    private static let frontPreparationBudget: TimeInterval = 0.1
+    /// How long a switch waits for the target app's first answer.
+    private static let firstAnswerBudget: TimeInterval = 0.05
     private static let fullscreenFocusRetryDelays: [TimeInterval] = [0.18, 0.38, 0.68]
     fileprivate static let activationAXQueue = DispatchQueue(label: "com.vorssaint.switcher-activation-ax",
                                                                qos: .userInitiated)
@@ -257,31 +258,38 @@ enum WindowActivator {
         if initialSnapshotTaken, !usedValidatedSnapshot {
             knownWindowIDs = windowIDs(ownerPID: windowOwnerPID, options: .optionAll)
         }
-        askTargetBeforeFronting(
-            watch: {
-                makeTargetMinimizeWatch(windowID: windowID,
-                                        targetPID: item.pid,
-                                        targetWindowOwnerPID: windowOwnerPID,
-                                        sourcePID: sourcePID,
-                                        sourceWindowID: sourceWindowID,
-                                        sourceWindowOwnerPID: sourceWindowOwnerPID,
-                                        activationPlan: activationPlan,
-                                        generation: generation,
-                                        targetWindow: targetWindow)
-            },
-            prepare: { isWaitedFor in
-                // Preparing a minimized window here would deminiaturize it while its
-                // app is still in the background. The window server shows the
-                // restoring window above the old app, then drops it beneath that app
-                // again until activation, which reads as a flash. Leave the window
-                // alone: the exact-window front below activates its app, and the
-                // focus pass restores and focuses the window once the app is front.
-                guard !targetStartedMinimized else { return }
-                prepareWindowForActivation(windowID: windowID, pid: windowOwnerPID,
-                                           generation: generation,
-                                           target: targetWindow,
-                                           isCurrent: isWaitedFor)
+        let makeMinimizeWatch = targetMinimizeWatch(windowID: windowID,
+                                                    targetPID: item.pid,
+                                                    targetWindowOwnerPID: windowOwnerPID,
+                                                    sourcePID: sourcePID,
+                                                    sourceWindowID: sourceWindowID,
+                                                    sourceWindowOwnerPID: sourceWindowOwnerPID,
+                                                    activationPlan: activationPlan,
+                                                    generation: generation,
+                                                    targetWindow: targetWindow)
+        // An app too busy to answer the first question is not asked the rest
+        // here: the focus pass makes the same writes off the main thread.
+        let targetAnswers = (makeMinimizeWatch == nil && targetStartedMinimized)
+            || !Permissions.shared.accessibility
+            || answersInTime({ _ = targetWindow.element() }, otherwise: {
+                guard let watch = makeMinimizeWatch?() else { return }
+                DispatchQueue.main.async { installLateMinimizeWatch(watch) }
             })
+        if targetAnswers, let watch = makeMinimizeWatch?() {
+            watch.install()
+            pendingMinimizeRestore = watch
+        }
+        // Preparing a minimized window here would deminiaturize it while its
+        // app is still in the background. The window server shows the
+        // restoring window above the old app, then drops it beneath that app
+        // again until activation, which reads as a flash. Leave the window
+        // alone: the exact-window front below activates its app, and the
+        // focus pass restores and focuses the window once the app is front.
+        if !targetStartedMinimized, targetAnswers {
+            prepareWindowForActivation(windowID: windowID, pid: windowOwnerPID,
+                                       generation: generation,
+                                       target: targetWindow)
+        }
         let writeGuard = SwitcherActivationWriteGuard()
         if sourceWasFullscreen || item.isFullscreen {
             let retryState = SwitcherWindowFocusRetryState(
@@ -1399,60 +1407,55 @@ enum WindowActivator {
         return shouldContinue
     }
 
-    /// Every question here can wait out a busy app's whole timeout. Past the
-    /// budget the window comes forward anyway: the focus pass that follows makes
-    /// the same writes as `prepare`, and the watch is installed late.
-    private static func askTargetBeforeFronting(watch: @escaping () -> SwitcherWindowMinimizeRestore?,
-                                                prepare: @escaping (_ isWaitedFor: () -> Bool) -> Void) {
+    /// Asks off the main thread and waits at most `firstAnswerBudget`. Exactly
+    /// one of a true result and a call to `late`, on that thread, happens.
+    private static func answersInTime(_ question: @escaping () -> Void,
+                                      otherwise late: @escaping () -> Void) -> Bool {
         let lock = NSLock()
-        var waiting = true
-        var watched: SwitcherWindowMinimizeRestore?
+        var answered = false
+        var gaveUp = false
         let finished = DispatchSemaphore(value: 0)
         DispatchQueue.global(qos: .userInteractive).async {
-            if let watch = watch() {
-                let inTime = lock.withLock {
-                    if waiting { watched = watch }
-                    return waiting
-                }
-                if !inTime {
-                    DispatchQueue.main.async { installLateMinimizeWatch(watch) }
-                }
+            question()
+            let isLate = lock.withLock {
+                answered = true
+                return gaveUp
             }
-            prepare { lock.withLock { waiting } }
-            finished.signal()
+            if isLate { late() } else { finished.signal() }
         }
-        _ = finished.wait(timeout: .now() + frontPreparationBudget)
-        pendingMinimizeRestore = lock.withLock {
-            waiting = false
-            return watched
+        if finished.wait(timeout: .now() + firstAnswerBudget) == .success { return true }
+        return lock.withLock {
+            gaveUp = !answered
+            return answered
         }
     }
 
     private static func installLateMinimizeWatch(_ watch: SwitcherWindowMinimizeRestore) {
         let frontmostPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        guard isCurrentActivation(watch.generation), watch.appliesWhileFrontmost(frontmostPID) else {
-            watch.invalidate()
-            return
-        }
+        guard isCurrentActivation(watch.generation), watch.appliesWhileFrontmost(frontmostPID) else { return }
+        watch.install()
         pendingMinimizeRestore = watch
     }
 
-    private static func makeTargetMinimizeWatch(windowID: CGWindowID,
-                                                targetPID: pid_t,
-                                                targetWindowOwnerPID: pid_t,
-                                                sourcePID: pid_t?,
-                                                sourceWindowID: CGWindowID?,
-                                                sourceWindowOwnerPID: pid_t?,
-                                                activationPlan: SwitcherActivationPlan,
-                                                generation: UInt64,
-                                                targetWindow: SwitcherActivationTargetWindow)
-        -> SwitcherWindowMinimizeRestore? {
+    /// Nil when this switch is not one to return from. The closure asks the
+    /// target app and can run on any thread; `install` belongs to main.
+    private static func targetMinimizeWatch(windowID: CGWindowID,
+                                            targetPID: pid_t,
+                                            targetWindowOwnerPID: pid_t,
+                                            sourcePID: pid_t?,
+                                            sourceWindowID: CGWindowID?,
+                                            sourceWindowOwnerPID: pid_t?,
+                                            activationPlan: SwitcherActivationPlan,
+                                            generation: UInt64,
+                                            targetWindow: SwitcherActivationTargetWindow)
+        -> (() -> SwitcherWindowMinimizeRestore?)? {
         guard activationPlan.restoreSourceWhenTargetMinimizes,
               let sourcePID,
               SwitcherSupport.shouldRestoreSourceAfterTargetMinimize(targetPID: targetPID,
                                                                      sourcePID: sourcePID,
                                                                      frontmostPID: targetPID,
-                                                                     targetIsMinimized: true)
+                                                                     targetIsMinimized: true),
+              Permissions.shared.accessibility
         else {
             return nil
         }
@@ -1460,14 +1463,16 @@ enum WindowActivator {
         // The element is resolved here, after the guard, so a switch that
         // never installs the observer does not ask the app for its window
         // list at all.
-        return SwitcherWindowMinimizeRestore(windowID: windowID,
-                                             targetPID: targetPID,
-                                             targetWindowOwnerPID: targetWindowOwnerPID,
-                                             sourcePID: sourcePID,
-                                             sourceWindowID: sourceWindowID,
-                                             sourceWindowOwnerPID: sourceWindowOwnerPID,
-                                             generation: generation,
-                                             axWindow: targetWindow.element())
+        return {
+            SwitcherWindowMinimizeRestore(windowID: windowID,
+                                          targetPID: targetPID,
+                                          targetWindowOwnerPID: targetWindowOwnerPID,
+                                          sourcePID: sourcePID,
+                                          sourceWindowID: sourceWindowID,
+                                          sourceWindowOwnerPID: sourceWindowOwnerPID,
+                                          generation: generation,
+                                          axWindow: targetWindow.element())
+        }
     }
 
     fileprivate static func cancelPendingMinimizeRestore() {
@@ -1546,11 +1551,9 @@ enum WindowActivator {
                                                    pid: pid_t,
                                                    generation: UInt64? = nil,
                                                    writeGuard: SwitcherActivationWriteGuard? = nil,
-                                                   target: SwitcherActivationTargetWindow? = nil,
-                                                   isCurrent externalIsCurrent: () -> Bool = { true }) -> Bool {
+                                                   target: SwitcherActivationTargetWindow? = nil) -> Bool {
         func isCurrent() -> Bool {
-            externalIsCurrent()
-                && (generation.map { isCurrentActivation($0) } ?? true)
+            (generation.map { isCurrentActivation($0) } ?? true)
                 && (writeGuard?.isActive ?? true)
         }
         guard isCurrent(), Permissions.shared.accessibility else { return false }
@@ -2231,10 +2234,6 @@ fileprivate final class SwitcherWindowMinimizeRestore {
           sourceWindowOwnerPID: pid_t?,
           generation: UInt64,
           axWindow: AXUIElement? = nil) {
-        guard Permissions.shared.accessibility else {
-            return nil
-        }
-
         let axApp = AXUIElementCreateApplication(targetWindowOwnerPID)
         AXUIElementSetMessagingTimeout(axApp, 0.35)
         // The element of this activation's target window is used when the
@@ -2281,7 +2280,6 @@ fileprivate final class SwitcherWindowMinimizeRestore {
             return nil
         }
 
-        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
         let focusedAddResult = AXObserverAddNotification(observer,
                                                          axApp,
                                                          kAXFocusedWindowChangedNotification as CFString,
@@ -2301,6 +2299,13 @@ fileprivate final class SwitcherWindowMinimizeRestore {
                                                                     refcon)
             _ = minimizeButtonAddResult
         }
+    }
+
+    /// Main thread only. Nothing can call back before the source is added here,
+    /// so a watch made on another thread is safe to drop uninstalled.
+    fileprivate func install() {
+        guard let observer else { return }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
         workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil,
@@ -2449,7 +2454,7 @@ fileprivate final class SwitcherWindowMinimizeRestore {
             }
             return
         }
-        WindowActivator.cancelPendingMinimizeRestore(self)
+        WindowActivator.cancelPendingMinimizeRestore()
     }
 
     /// The rule of `handleAppActivation`, for a watch installed after the fact.

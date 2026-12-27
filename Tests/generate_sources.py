@@ -671,7 +671,7 @@ def main():
                                    "    private static func stageSourceBehindTargetIfNeeded("])
           + "}\nextension SwitcherActivationTests.FrontPreparation {\n"
           + "".join(declaration(activator, prefix).replace("private static", "static", 1)
-                    for prefix in ["    private static func askTargetBeforeFronting(",
+                    for prefix in ["    private static func answersInTime(",
                                    "    private static func installLateMinimizeWatch("])
           + "}\nextension SwitcherActivationTests.Bridge {\n"
           + declaration("Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift", "    private enum FocusAttempt")

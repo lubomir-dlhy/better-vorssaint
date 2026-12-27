@@ -458,17 +458,17 @@ enum SwitcherActivationTests {
         runFrontPreparation(suite)
     }
 
-    /// The production wait for the target app, with an app that answers when
-    /// the test lets it.
+    /// The production wait for the target app's first answer, with an app that
+    /// answers when the test lets it.
     enum FrontPreparation {
         typealias NSWorkspace = SwitcherActivationTests.Workspace
         final class SwitcherWindowMinimizeRestore {
             let generation: UInt64 = 1
-            var valid = true
-            func invalidate() { valid = false }
+            var installs = 0
+            func install() { installs += 1 }
             func appliesWhileFrontmost(_ pid: pid_t?) -> Bool { pid == 20 }
         }
-        static let frontPreparationBudget: TimeInterval = 0.1
+        static let firstAnswerBudget: TimeInterval = 0.05
         static var pendingMinimizeRestore: SwitcherWindowMinimizeRestore?
         static var currentGeneration: UInt64 = 1
         static func isCurrentActivation(_ generation: UInt64) -> Bool { currentGeneration == generation }
@@ -484,57 +484,40 @@ enum SwitcherActivationTests {
         }
 
         var askedOnMain = false
-        var preparedInTime = false
-        let watch = Front.SwitcherWindowMinimizeRestore()
+        var inTime = false
+        var lateCalls = 0
+        var misses = 0
         // A loaded machine may miss the budget, so an answer in time is tried for.
-        for _ in 0..<20 where !preparedInTime {
-            Front.pendingMinimizeRestore = nil
-            Front.askTargetBeforeFronting(watch: { askedOnMain = askedOnMain || Thread.isMainThread; return watch },
-                                          prepare: { preparedInTime = $0() })
+        for _ in 0..<20 where !inTime {
+            let settled = DispatchSemaphore(value: 0)
+            inTime = Front.answersInTime({ askedOnMain = Thread.isMainThread },
+                                         otherwise: { lateCalls += 1; settled.signal() })
+            if !inTime {
+                misses += 1
+                suite.expect(settled.wait(timeout: .now() + 5) == .success,
+                             "an answer that missed the budget is always handed on")
+            }
         }
-        suite.expect(!askedOnMain, "the main thread never asks the target app itself")
-        suite.expect(preparedInTime && Front.pendingMinimizeRestore === watch,
-                     "an app that answers is prepared and watched before its window comes forward")
+        suite.expect(inTime && lateCalls == misses, "an answer in time is not also handled as a late one")
+        suite.expect(!askedOnMain, "the main thread never waits inside the target app")
 
-        Front.askTargetBeforeFronting(watch: { nil }, prepare: { _ in })
-        suite.expect(Front.pendingMinimizeRestore == nil, "a switch without a watch keeps none")
+        let answer = DispatchSemaphore(value: 0)
+        let handled = DispatchSemaphore(value: 0)
+        // Bounded, so a wait without a limit fails instead of hanging.
+        let waited = Front.answersInTime({ _ = answer.wait(timeout: .now() + 5) }, otherwise: { handled.signal() })
+        suite.expect(!waited && handled.wait(timeout: .now()) == .timedOut, "a silent app does not hold the main thread")
+        answer.signal()
+        suite.expect(handled.wait(timeout: .now() + 5) == .success, "its answer is handled once it comes")
 
         for (generation, pid, installs) in [(UInt64(1), pid_t(20), true), (2, 20, false), (1, 30, false)] {
-            let answer = DispatchSemaphore(value: 0)
-            let finished = DispatchSemaphore(value: 0)
             let late = Front.SwitcherWindowMinimizeRestore()
-            var stillWaitedFor = true
-            Front.currentGeneration = 1
-            Front.askTargetBeforeFronting(
-                watch: {
-                    // Bounded, so a wait on the main thread fails instead of hanging.
-                    _ = answer.wait(timeout: .now() + 5)
-                    return late
-                },
-                prepare: { stillWaitedFor = $0(); finished.signal() })
-            suite.expect(Front.pendingMinimizeRestore == nil && finished.wait(timeout: .now()) == .timedOut,
-                         "a silent app does not hold the main thread")
+            Front.pendingMinimizeRestore = nil
             Front.currentGeneration = generation
             Workspace.shared.frontmostApplication = App(processIdentifier: pid)
-            answer.signal()
-            suite.expect(finished.wait(timeout: .now() + 5) == .success && !stillWaitedFor,
-                         "preparation is given up once the window came forward without it")
-            let deadline = Date(timeIntervalSinceNow: 5)
-            while Front.pendingMinimizeRestore == nil, late.valid, Date() < deadline {
-                RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
-            }
-            suite.expect(installs ? Front.pendingMinimizeRestore === late && late.valid
-                                  : Front.pendingMinimizeRestore == nil && !late.valid,
-                         "a late watch is kept only while its switch is still current")
-            Front.pendingMinimizeRestore = nil
+            Front.installLateMinimizeWatch(late)
+            suite.expect(late.installs == (installs ? 1 : 0) && (Front.pendingMinimizeRestore === late) == installs,
+                         "a late watch is installed only while its switch is still current")
         }
-
-        HiddenSpaceActivator.reset()
-        _ = HiddenSpaceActivator.prepareWindowForActivation(windowID: 77, pid: 20, generation: 1,
-                                                            isCurrent: { false })
-        suite.expect(HiddenSpaceActivator.transportEvents.isEmpty,
-                     "a preparation nobody waits for asks the app nothing")
-        HiddenSpaceActivator.reset()
     }
 
     /// The guarded path a real switch takes: remote Accessibility focus and the
