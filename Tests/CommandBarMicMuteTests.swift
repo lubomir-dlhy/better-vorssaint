@@ -180,9 +180,10 @@ enum CommandBarSoundMuteTests {
             if index { entriesByStableKey = Dictionary(uniqueKeysWithValues: catalog.map { ($0.stableKey, $0) }) }
         }
         /// The steps of an opening that touch the catalog, in their real order.
-        func open() {
+        func open(beforeFilling: () -> Void = {}) {
             let id = beginPresentation()
             isVisible = true
+            beforeFilling()
             presentationLifecycle.completeHomeHydration(id, isVisible: true)
             rebuildCatalog(index: false)
         }
@@ -191,9 +192,15 @@ enum CommandBarSoundMuteTests {
 
     static func run(_ suite: TestSuite) {
         let text = FeatureStrings.commandBar(.enUS)
+        /// Behind the reading, then behind its delivery, then until no refresh is owed.
         func settle(_ bar: Bar) {
-            bar.soundMuteQueue.sync {}
-            RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+            var delivered = false
+            bar.soundMuteQueue.sync { DispatchQueue.main.async { delivered = true } }
+            let deadline = Date().addingTimeInterval(60)
+            while !delivered || bar.pendingAnswerRefresh != nil, Date() < deadline {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+            }
+            suite.expect(delivered && bar.pendingAnswerRefresh == nil, "the audio system's answer reaches the bar")
         }
         CommandBarCatalog.cachedSoundMuted = nil
         AppVolumeMixer.muted = false
@@ -220,6 +227,24 @@ enum CommandBarSoundMuteTests {
         bar.open()
         settle(bar)
         suite.expect(bar.refreshes == 2, "an unchanged answer does not rebuild the bar")
+
+        AppVolumeMixer.muted = false
+        AppVolumeMixer.busy.lock()
+        bar.open()
+        bar.isVisible = false
+        bar.presentationLifecycle.hide()
+        AppVolumeMixer.busy.unlock()
+        settle(bar)
+        suite.expect(bar.refreshes == 2, "an answer after the bar closed does not rebuild it")
+        AppVolumeMixer.busy.lock()
+        bar.open()
+        suite.expect(bar.sound?.title == text.soundMute, "the next opening starts from the answer that came too late")
+        AppVolumeMixer.busy.unlock()
+        settle(bar)
+        AppVolumeMixer.muted = true
+        bar.open(beforeFilling: { settle(bar) })
+        suite.expect(bar.sound?.title == text.soundUnmute && bar.refreshes == 2,
+                     "an answer that lands before the rows are filled is in them")
         suite.expect(AppVolumeMixer.mainReads == 0, "no opening read the audio system on the main thread")
 
         bar.isVisible = false
