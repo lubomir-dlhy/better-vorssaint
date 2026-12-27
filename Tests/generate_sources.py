@@ -1933,6 +1933,8 @@ def main():
           + declaration(shelf_tiles, "    private static func revealIfNeeded(")
           + declaration(shelf_tiles, "    static func rebuildTiles(")
           + "}\nfinal class Tile: TileState {\n"
+          + next(line for line in (ROOT / shelf_tiles).read_text().splitlines(keepends=True)
+                 if line.startswith("    fileprivate var holdsGesture:"))
           + declaration(shelf_tiles, "    fileprivate func updateContent(")
           + declaration(shelf_tiles, "    override func mouseDown(", scope="final class ShelfTileView:")
               .replace("override func", "func", 1)
