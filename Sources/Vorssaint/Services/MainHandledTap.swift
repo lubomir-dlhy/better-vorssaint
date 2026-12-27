@@ -49,8 +49,17 @@ enum MainHandledTap {
         let stallPolicy: StallPolicy?
         /// Set before the port is served and only read afterwards.
         var ignores: ((CGEventType, CGEvent) -> Bool)?
+        /// Whether the handler still sees a copy of what `ignores` let through.
+        /// Set together with it.
+        var reportsIgnored = false
+        /// Copies kept for a main thread that is behind. Past this the handler
+        /// is told it missed events instead.
+        static let reportLimit = 1_000
         private let lock = NSLock()
         private var retired = false
+        private var reports: [(type: CGEventType, event: CGEvent)] = []
+        private var nextReport = 0
+        private var lostReports = false
 
         init(callback: @escaping Callback, userInfo: UnsafeMutableRawPointer?, stallPolicy: StallPolicy? = nil) {
             self.callback = callback
@@ -62,6 +71,50 @@ enum MainHandledTap {
 
         func retire() {
             lock.withLock { retired = true }
+        }
+
+        /// Returns whether the main thread has to be asked to deliver.
+        func queueReport(_ type: CGEventType, _ event: CGEvent) -> Bool {
+            lock.withLock {
+                let wasEmpty = reports.isEmpty && !lostReports
+                if reports.count >= Self.reportLimit {
+                    reports.removeAll()
+                    nextReport = 0
+                    lostReports = true
+                }
+                reports.append((type, event))
+                return wasEmpty
+            }
+        }
+
+        /// Main thread. Runs before anything newer reaches the handler, one
+        /// event at a time, so a handler that spins the run loop keeps the order.
+        func deliverReports() {
+            while true {
+                let next = lock.withLock { () -> (lost: Bool, report: (type: CGEventType, event: CGEvent)?) in
+                    if lostReports {
+                        lostReports = false
+                        return (true, nil)
+                    }
+                    guard nextReport < reports.count else {
+                        reports.removeAll(keepingCapacity: true)
+                        nextReport = 0
+                        return (false, nil)
+                    }
+                    defer { nextReport += 1 }
+                    return (false, reports[nextReport])
+                }
+                guard !isRetired else { return }
+                if next.lost {
+                    if let notice = Relay.missedEventsNotice() {
+                        _ = callback(nil, .tapDisabledByTimeout, notice, userInfo)
+                    }
+                } else if let report = next.report {
+                    _ = callback(nil, report.type, report.event, userInfo)
+                } else {
+                    return
+                }
+            }
         }
     }
 
@@ -99,6 +152,7 @@ enum MainHandledTap {
                 // Nothing waits for the answer to a notice, and the proxy is
                 // gone by the time the main thread reads it.
                 schedule {
+                    link.deliverReports()
                     guard !link.isRetired else { return }
                     _ = link.callback(nil, type, event, link.userInfo)
                 }
@@ -106,6 +160,9 @@ enum MainHandledTap {
             }
 
             if let ignores = link.ignores, ignores(type, event) {
+                if link.reportsIgnored, let copy = event.copy(), link.queueReport(type, copy) {
+                    schedule { link.deliverReports() }
+                }
                 return Unmanaged.passUnretained(event)
             }
 
@@ -122,6 +179,7 @@ enum MainHandledTap {
                     }
                 },
                 { () -> Unmanaged<CGEvent>? in
+                    link.deliverReports()
                     guard !link.isRetired else { return Unmanaged.passUnretained(event) }
                     return link.callback(proxy, type, event, link.userInfo)
                 })
@@ -177,6 +235,7 @@ enum MainHandledTap {
         /// Runs on the main thread once it caught up.
         private static func reportMissedEvents(to owners: [AnyObject]) {
             for case let link as Link in owners where !link.isRetired {
+                link.deliverReports()
                 guard let notice = missedEventsNotice() else { continue }
                 _ = link.callback(nil, .tapDisabledByTimeout, notice, link.userInfo)
             }
@@ -233,9 +292,15 @@ enum MainHandledTap {
 
     /// Lets events the handler would only pass on go through without waiting
     /// for the main thread. `ignores` runs on the relay thread. Call it before
-    /// `serve`.
-    static func passThrough(_ port: CFMachPort, when ignores: @escaping (CGEventType, CGEvent) -> Bool) {
-        linksLock.withLock { links[ObjectIdentifier(port)]?.link.ignores = ignores }
+    /// `serve`. With `reporting` the handler still sees a copy of each, in
+    /// order with the events it answers; its answer to a copy is not used.
+    static func passThrough(_ port: CFMachPort, reporting: Bool = false,
+                            when ignores: @escaping (CGEventType, CGEvent) -> Bool) {
+        linksLock.withLock {
+            guard let link = links[ObjectIdentifier(port)]?.link else { return }
+            link.ignores = ignores
+            link.reportsIgnored = reporting
+        }
     }
 
     /// Serves the source of a tap made with `create` on the relay thread.

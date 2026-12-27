@@ -143,6 +143,7 @@ final class SmoothScrollService: ObservableObject {
         runLoopSource = source
         // Its isRunning is read from the tap callback, so it is built off the event path.
         _ = ScrollInverter.shared
+        MainHandledTap.passThrough(tap, reporting: true) { Self.passesUntouched($0, $1) }
         MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
         installScreenObserver()
@@ -169,6 +170,15 @@ final class SmoothScrollService: ObservableObject {
         runLoopSource = nil
         stopGlide()
         isRunning = false
+    }
+
+    /// Touch scrolling, which `handle` always hands on as it came. It still
+    /// has to see it: a touch ends the glide and marks the gesture's tail.
+    private static func passesUntouched(_ type: CGEventType, _ event: CGEvent) -> Bool {
+        type == .scrollWheel
+            && event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
+            && (event.getIntegerValueField(.scrollWheelEventScrollPhase) != 0
+                || event.getIntegerValueField(.scrollWheelEventMomentumPhase) != 0)
     }
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {

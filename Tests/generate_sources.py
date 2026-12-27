@@ -1435,6 +1435,7 @@ def main():
           + declaration(selection, "    static func isActiveLoupeWindow(")
           + "}\nextension SmoothScrollRoutingTests.Service {\n"
           + smooth_handler
+          + declaration(smooth, "    private static func passesUntouched(").replace("private static", "static", 1)
           + declaration(smooth, "    private func stopGlide()").replace("private func", "func", 1)
           + declaration(smooth, "    private func emitFrame(at timestamp:").replace("private func", "func", 1)
           + declaration(smooth, "    private static func pixelField(").replace("private static", "static", 1)
@@ -3462,7 +3463,13 @@ def main():
               "    private func gestureChord(",
               "    private func arm(",
               "    private func promote("])
-          + "}\n}\n")
+          + "}\n}\nextension WindowEdgeSnapRuntimeTests.Fixture {\n"
+          + "".join(declaration(window_directional, prefix).replace("private ", "", 1)
+                    for prefix in [
+              "    private func passesUntouched(",
+              "    private func publishGestureCustody()",
+              "    private func publishDragScreenFrames("])
+          + "}\n")
     write("WindowGestureTargetRuntime.swift", "import AppKit\nimport ApplicationServices\nimport CoreGraphics\nimport Foundation\n"
           + "extension WindowGestureTargetRuntimeTests {\n"
           + "".join(declaration(window_directional, prefix).replace("private ", "", 1)
