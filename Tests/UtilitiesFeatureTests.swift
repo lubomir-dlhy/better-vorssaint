@@ -1398,6 +1398,27 @@ enum UtilitiesFeatureTests {
         suite.expect(DockClickSupport.restoreSequence(ids: [nil, nil], frontToBack: []) == [0, 1],
                "unresolvable windows are never deduped away")
 
+        // MARK: Running apps behind a Dock tile
+
+        var checked = [Int]()
+        func instances(_ matching: Set<Int>, among running: [Int], likely: [Int]) -> [Int] {
+            checked = []
+            return DockClickSupport.instances(among: running, likely: likely) { app in
+                checked.append(app)
+                return matching.contains(app)
+            }
+        }
+        suite.expect(instances([2], among: [1, 2, 3, 4], likely: [2]) == [2] && checked == [2],
+                     "apps with another identifier are not read when the likely one matches")
+        suite.expect(instances([2, 4], among: [1, 2, 3, 4], likely: [2, 3, 4]) == [2, 4] && checked == [2, 3, 4],
+                     "every instance is found, without a copy of the app that runs from elsewhere")
+        suite.expect(instances([3], among: [1, 2, 3], likely: []) == [3],
+                     "an app whose bundle moved away or has no identifier is still found")
+        suite.expect(instances([3], among: [1, 2, 3], likely: [1]) == [3],
+                     "an app whose bundle was replaced by one with another identifier is still found")
+        suite.expect(instances([5], among: [1, 2], likely: [5]).isEmpty,
+                     "an app the workspace does not list yet is not an instance yet")
+
         // MARK: Dock tiles for apps that run as several processes
 
         func pid(of tile: String, in pairings: [DockTilePairing<String>]) -> pid_t? {
