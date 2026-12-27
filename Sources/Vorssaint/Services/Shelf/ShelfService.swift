@@ -1952,10 +1952,10 @@ final class ShelfService: ObservableObject {
     /// work and shows the real thumbnail immediately, unless the file is one
     /// `decodesCheaplyInline` rules out.
     private func fileItem(for file: ShelfFileResolution.Candidate, title: String? = nil,
-                          deferImageThumbnail: Bool = false) -> Item {
+                          deferImageThumbnail: Bool = false, icon: NSImage? = nil) -> Item {
         let url = file.url
         let isImage = Self.contentThumbnailKind(for: url) == .image
-        let fallbackIcon = NSWorkspace.shared.icon(forFile: url.path)
+        let fallbackIcon = icon ?? NSWorkspace.shared.icon(forFile: url.path)
         let inlineThumbnail = isImage && !deferImageThumbnail && Self.decodesCheaplyInline(url)
             ? ImageThumbnailer.thumbnail(for: url, pointSize: Self.contentThumbnailPointSize)
             : nil
@@ -2172,15 +2172,17 @@ final class ShelfService: ObservableObject {
         return []
     }
 
-    func fileURLs(from pasteboard: NSPasteboard) -> [URL] {
+    func fileURLs(from pasteboard: NSPasteboard, removingDuplicates: Bool = true) -> [URL] {
         let fileOptions: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: fileOptions) as? [NSURL],
            !urls.isEmpty {
-            return unique(urls.map { $0 as URL }.filter(ShelfFileResolution.isLocalFile))
+            let files = urls.map { $0 as URL }.filter(ShelfFileResolution.isLocalFile)
+            return removingDuplicates ? unique(files) : files
         }
         if let paths = pasteboard.propertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String],
            !paths.isEmpty {
-            return unique(paths.filter(ShelfFileResolution.isAbsolutePath).map { URL(fileURLWithPath: $0) })
+            let files = paths.filter(ShelfFileResolution.isAbsolutePath).map { URL(fileURLWithPath: $0) }
+            return removingDuplicates ? unique(files) : files
         }
         return []
     }
@@ -2189,7 +2191,8 @@ final class ShelfService: ObservableObject {
         if pasteboard.canReadObject(forClasses: [NSFilePromiseReceiver.self], options: nil) {
             return ShelfPersistenceSupport.canAdd(existingLeaves: itemCount, newLeaves: 1)
         }
-        if !fileURLs(from: pasteboard).isEmpty {
+        // Asked on every move of a drag, and telling duplicates apart reads the disk.
+        if !fileURLs(from: pasteboard, removingDuplicates: false).isEmpty {
             return true
         }
         if pasteboardHasGIF(pasteboard) {
@@ -2552,15 +2555,16 @@ final class ShelfService: ObservableObject {
             guard let self else { return }
             // The disk work (decode, existence checks, unmounted-volume
             // handling) belongs off the main thread. Turning each entry into an
-            // Item does not: it builds the icon with AppKit drawing,
-            // NSWorkspace and SF Symbols, which are only safe on the main
-            // thread, so that step waits for the hop below.
+            // Item does not: it draws the icon with AppKit and SF Symbols,
+            // which are only safe on the main thread, so that step waits for
+            // the hop below.
             var sanitized: [ShelfPersistedItem] = []
+            var files: RestoredFiles = [:]
             let store = ShelfPersistenceSupport.load(data)
             switch store {
             case let .items(decoded), let .partial(decoded):
                 sanitized = ShelfPersistenceSupport.sanitized(decoded, fileExists: { path in
-                    if FileManager.default.fileExists(atPath: path) { return true }
+                    if ShelfPersistenceSupport.mayExist(atPath: path) { return true }
                     // A file on an unmounted volume is not gone: the app can
                     // launch at login before an external or network drive
                     // appears, and dropping the item here would lose it the
@@ -2570,11 +2574,12 @@ final class ShelfService: ObservableObject {
                     }
                     return false
                 }, resolveBookmark: Self.resolvedBookmarkPath)
+                Self.readFiles(of: sanitized, into: &files)
             case .unreadable:
                 break
             }
             DispatchQueue.main.async {
-                let restored = sanitized.compactMap { self.restoredItem(from: $0) }
+                let restored = sanitized.compactMap { self.restoredItem(from: $0, files: files) }
                 let liveItemCount = self.itemCount
                 self.restoreCompleted = true
                 if !restored.isEmpty {
@@ -2639,13 +2644,25 @@ final class ShelfService: ObservableObject {
         }
     }
 
-    private func restoredItem(from persisted: ShelfPersistedItem) -> Item? {
+    private typealias RestoredFiles = [String: (url: URL, icon: NSImage)]
+
+    /// Runs off the main thread: every file asks its drive, which may be asleep.
+    private static func readFiles(of items: [ShelfPersistedItem], into files: inout RestoredFiles) {
+        for item in items {
+            if let path = item.path, files[path] == nil, let url = item.restoredFile?.url {
+                files[path] = (url, NSWorkspace.shared.icon(forFile: url.path))
+            }
+            readFiles(of: item.children ?? [], into: &files)
+        }
+    }
+
+    private func restoredItem(from persisted: ShelfPersistedItem, files: RestoredFiles) -> Item? {
         switch persisted.kind {
         case .file:
-            guard let file = persisted.restoredFile else { return nil }
-            return fileItem(for: file,
+            guard let path = persisted.path, let file = files[path] else { return nil }
+            return fileItem(for: .init(id: persisted.id, url: file.url, bookmark: persisted.bookmark),
                             title: persisted.title.isEmpty ? nil : persisted.title,
-                            deferImageThumbnail: true)
+                            deferImageThumbnail: true, icon: file.icon)
         case .text:
             guard let text = persisted.text else { return nil }
             let firstLine = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
@@ -2658,7 +2675,7 @@ final class ShelfService: ObservableObject {
             return Item(id: persisted.id, payload: .link(url), title: title,
                         icon: symbol("link"), isImage: false)
         case .batch:
-            let children = (persisted.children ?? []).compactMap { restoredItem(from: $0) }
+            let children = (persisted.children ?? []).compactMap { restoredItem(from: $0, files: files) }
             guard !children.isEmpty else { return nil }
             guard children.count > 1 else { return children[0] }
             return batchItem(id: persisted.id, children: children)

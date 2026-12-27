@@ -1689,6 +1689,13 @@ enum ShelfPersistenceSupport {
                          fileExists: fileExists, resolveBookmark: resolveBookmark)
     }
 
+    /// False only when the file is known to be gone. A drive that fails to
+    /// answer says nothing about it, and dropping the item would lose it.
+    static func mayExist(atPath path: String) -> Bool {
+        var info = stat()
+        return stat(path, &info) == 0 || (errno != ENOENT && errno != ENOTDIR)
+    }
+
     /// For a path under /Volumes, the volume root directory that must exist
     /// for the file's absence to be meaningful; nil for boot-volume paths.
     static func unmountedVolumeRoot(of path: String) -> String? {
