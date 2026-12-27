@@ -80,6 +80,7 @@ enum MixerOutputAdjustmentContract {
     }
 
     static func run(_ suite: TestSuite) {
+        MixerWakeListenerTests.run(suite)
         func make() -> Mixer {
             DispatchQueue.main = Queue()
             Hardware.reset()
