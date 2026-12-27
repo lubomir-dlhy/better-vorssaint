@@ -74,6 +74,7 @@ enum QuickTogglesAlertTests {
     private enum Origin: CaseIterable { case event, key, other, hidden, absent }
 
     static func run(_ suite: TestSuite) {
+        EjectCaptionTests.run(suite)
         _ = NSApplication.shared
         let policy = AppKit.NSApp.activationPolicy()
         AppKit.NSApp.setActivationPolicy(.prohibited)

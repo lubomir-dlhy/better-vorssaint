@@ -1858,6 +1858,15 @@ def main():
     write("QuickTogglesAlert.swift", "import AppKit\nextension QuickTogglesAlertTests {\nfinal class Host: Fixture {\n"
           + declaration("Sources/Vorssaint/Services/QuickTools/QuickTogglesService.swift", "    func emptyTrash()")
           + "}\n}\n")
+    toggles = "Sources/Vorssaint/Services/QuickTools/QuickTogglesService.swift"
+    write("EjectCaption.swift", "import Combine\nimport Foundation\nextension EjectCaptionTests {\n"
+          + "final class Service: ServiceState {\n"
+          + "@Published var ejectableVolumeCount: Int?\nvar volumeCount = MixerRefreshCoordinator()\n"
+          + declaration(toggles, "    func refreshEjectableVolumeCount()")
+          + "}\nstruct Row {\nlet toggles: Service\nlet l10n = Localized()\n"
+          + "var caption: String { ejectCaption(QuickToggleFeatureStrings()) }\n"
+          + declaration("Sources/Vorssaint/UI/MenuPanel/QuickTogglesSection.swift", "    private func ejectCaption(")
+          + "}\n}\n")
     quit_panel = "Sources/Vorssaint/Services/QuickTools/QuitAppsPanelController.swift"
     quit_service = "Sources/Vorssaint/Services/QuickTools/QuickTogglesService.swift"
     write("QuitAppsRuntime.swift", "import AppKit\nimport Carbon.HIToolbox\nimport Combine\nimport SwiftUI\n"
