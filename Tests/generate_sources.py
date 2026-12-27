@@ -2772,6 +2772,8 @@ def main():
           + "}\n")
 
     # The Developer probe's modes and argument check, outside its development-only file.
+    write("NotchRollingDigits.swift", "import SwiftUI\nextension View {\n"
+          + declaration("Sources/Vorssaint/UI/Notch/NotchComponents.swift", "    func rollingDigits(") + "}\n")
     probe = "Sources/Vorssaint/Support/NotchPresentationProbe.swift"
     write("NotchPresentationProbeArguments.swift", "import Foundation\n\nextension NotchPresentationProbeArgumentTests {\n"
           + "enum Probe {\n"
