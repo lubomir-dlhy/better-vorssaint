@@ -2771,9 +2771,11 @@ def main():
           + declaration("Sources/Vorssaint/Services/QuickTools/QuickTogglesService.swift", "enum QuickToggleAction:")
           + "}\n")
 
+    write("NotchSystemValue.swift", "import SwiftUI\nextension NotchSystemValueTests {\n"
+          + next(line for line in (ROOT / "Sources/Vorssaint/UI/Notch/NotchSystemView.swift").read_text().splitlines(keepends=True)
+                 if line.startswith("    private static let valueTransition =")).replace("private ", "", 1)
+          + "}\n")
     # The Developer probe's modes and argument check, outside its development-only file.
-    write("NotchRollingDigits.swift", "import SwiftUI\nextension View {\n"
-          + declaration("Sources/Vorssaint/UI/Notch/NotchComponents.swift", "    func rollingDigits(") + "}\n")
     probe = "Sources/Vorssaint/Support/NotchPresentationProbe.swift"
     write("NotchPresentationProbeArguments.swift", "import Foundation\n\nextension NotchPresentationProbeArgumentTests {\n"
           + "enum Probe {\n"

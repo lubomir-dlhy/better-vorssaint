@@ -113,7 +113,7 @@ struct NotchNoticeView: View {
                         .monospacedDigit()
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .rollingDigits()
+                        .contentTransition(.numericText())
                 }
             }
             // A level's mark keeps its place while a shorter reading leaves

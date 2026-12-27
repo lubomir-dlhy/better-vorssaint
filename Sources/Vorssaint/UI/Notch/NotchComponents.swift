@@ -88,17 +88,6 @@ struct NotchMeter: View {
     }
 }
 
-extension View {
-    /// CoreGraphics keeps every glyph size a roll passes through; the GPU layer
-    /// keeps none. The padding leaves room for digits rolling past the line.
-    func rollingDigits(countsDown: Bool = false) -> some View {
-        contentTransition(.numericText(countsDown: countsDown))
-            .padding(8)
-            .drawingGroup()
-            .padding(-8)
-    }
-}
-
 /// A clock's digits roll into the next reading, downward while it counts
 /// down and upward while it counts up; Reduce Motion changes them in place.
 struct NotchRollingDigits: ViewModifier {
@@ -110,7 +99,7 @@ struct NotchRollingDigits: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .rollingDigits(countsDown: countsDown)
+            .contentTransition(.numericText(countsDown: countsDown))
             .animation(reduceMotion ? nil : .smooth(duration: 0.3),
                        value: NotchTimerSupport.rollingValue(value, everySecond: everySecond))
     }

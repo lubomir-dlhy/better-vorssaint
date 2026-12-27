@@ -177,7 +177,7 @@ private struct NotchEditablePercent: View {
             Text(valueLabel ?? "\(percent)%")
                 .font(.system(size: height > 18 ? 12 : 10, weight: .medium)).monospacedDigit()
                 .foregroundStyle(tint)
-                .rollingDigits()
+                .contentTransition(.numericText())
                 .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: percent)
                 // A boost's orange fades in and out with the speaker's.
                 .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: tint)

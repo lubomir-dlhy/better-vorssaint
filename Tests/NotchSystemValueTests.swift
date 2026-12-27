@@ -2,11 +2,10 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
-import Metal
 import SwiftUI
 
-/// Real rolling digits in a window that is never ordered onscreen.
-enum NotchRollingDigitsTests {
+/// The System page's changing value, in a window that is never ordered onscreen.
+enum NotchSystemValueTests {
     private final class Model: ObservableObject {
         @Published var value = 0
     }
@@ -18,8 +17,8 @@ enum NotchRollingDigitsTests {
             Text("\(model.value)%")
                 .font(.system(size: 22, weight: .medium))
                 .monospacedDigit()
-                .rollingDigits()
-                .animation(.easeOut(duration: 0.14), value: model.value)
+                .contentTransition(NotchSystemValueTests.valueTransition)
+                .animation(.smooth(duration: 0.25), value: model.value)
                 .frame(width: 160, height: 60)
         }
     }
@@ -29,8 +28,6 @@ enum NotchRollingDigitsTests {
     }
 
     @MainActor private static func check(_ suite: TestSuite) {
-        // Without a GPU a drawing group falls back to CoreGraphics.
-        guard MTLCreateSystemDefaultDevice() != nil else { return }
         _ = NSApplication.shared
         let model = Model()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 160, height: 60),
@@ -41,9 +38,9 @@ enum NotchRollingDigitsTests {
             window.contentView = nil
             window.close()
         }
-        func roll() {
+        func change() {
             model.value = (model.value + 11) % 100
-            let end = Date(timeIntervalSinceNow: 0.18)
+            let end = Date(timeIntervalSinceNow: 0.3)
             while Date() < end {
                 autoreleasepool {
                     window.contentView?.layoutSubtreeIfNeeded()
@@ -53,13 +50,13 @@ enum NotchRollingDigitsTests {
             }
         }
 
-        for _ in 0..<10 { roll() }
+        for _ in 0..<10 { change() }
         // The median, so memory other tests let go of meanwhile does not count.
         let growth = (0..<21).map { _ in
             let before = Int(mstats().bytes_used)
-            roll()
+            change()
             return Int(mstats().bytes_used) - before
         }.sorted()
-        suite.expect(growth[10] < 1_000_000, "a digit roll leaves no memory behind (\(growth[10]) bytes a roll)")
+        suite.expect(growth[10] < 1_000_000, "a changing System page value leaves no memory behind (\(growth[10]) bytes a change)")
     }
 }
