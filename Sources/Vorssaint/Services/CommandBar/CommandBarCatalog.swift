@@ -963,12 +963,12 @@ enum CommandBarCatalog {
                             bar: CommandBarFeatureStrings) -> [CommandBarEntry] {
         let home = NSHomeDirectory()
         return paths.map { path in
-            let url = URL(fileURLWithPath: path)
+            let name = (path as NSString).lastPathComponent
             let folder = CommandBarFileSearchSupport.abbreviating(
-                url.deletingLastPathComponent().path, homeDirectory: home)
+                (path as NSString).deletingLastPathComponent, homeDirectory: home)
             return CommandBarEntry(
                 id: "file.\(path)",
-                title: url.lastPathComponent,
+                title: name,
                 subtitle: folder,
                 keywords: bar.sourceFiles,
                 icon: .filePath(path),
@@ -976,10 +976,10 @@ enum CommandBarCatalog {
                 revealPath: path,
                 run: { _ in
                     guard FileManager.default.fileExists(atPath: path) else {
-                        QuickToolHUD.show(icon: "doc.questionmark", message: url.lastPathComponent)
+                        QuickToolHUD.show(icon: "doc.questionmark", message: name)
                         return
                     }
-                    NSWorkspace.shared.open(url)
+                    NSWorkspace.shared.open(URL(fileURLWithPath: path))
                 })
         }
     }
