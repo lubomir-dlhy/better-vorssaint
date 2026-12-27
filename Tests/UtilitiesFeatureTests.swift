@@ -13,6 +13,7 @@ import VMStatisticsCompat
 
 enum UtilitiesFeatureTests {
     static func run(_ suite: TestSuite) {
+        PanelActionDelayTests.run(suite)
         FinderNewFileTests.run(suite)
         // MARK: Port manager parser
 

@@ -763,9 +763,11 @@ final class RadialMenuService: ObservableObject {
 
     private func run(_ tool: RadialMenuTool) {
         guard tool.isRunnable() else { return }
+        // Neither needs the wheel gone first.
+        let delay = tool == .micMute || tool == .keepAwake ? 0 : 0.15
         // The same beat the quick panel gives screen-touching tools, so the
         // wheel is really gone before anything captures or presents.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             switch tool {
             case .screenshot: ScreenshotService.shared.capture()
             case .screenRecorder: ScreenRecorderService.shared.toggle()
@@ -795,7 +797,12 @@ final class RadialMenuService: ObservableObject {
 
     private func run(_ action: RadialMenuQuickToggle) {
         guard action.feature.isAvailable else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+        let delay: TimeInterval
+        switch action {
+        case .darkMode, .ejectDisks, .hiddenFiles, .desktopIcons: delay = 0
+        case .emptyTrash, .quitAllApps, .lockScreen, .displayOff, .screenSaver: delay = 0.15
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             let toggles = QuickTogglesService.shared
             switch action {
             case .darkMode: toggles.toggleDarkMode()

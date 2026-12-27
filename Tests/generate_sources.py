@@ -3604,6 +3604,19 @@ def main():
                                    "    private func noteClaudeCheck(", "    private func networkChanged("])
           + "}\n}\n")
 
+    write("PanelActionDelays.swift", "import AppKit\nextension PanelActionDelayTests {\nfinal class Service {\nstatic var isInstalled: Bool { true }\n"
+          + "static func openSettings(at page: SettingsPage) { record(\"settings.\\(page)\") }\n"
+          + "".join(declaration("Sources/Vorssaint/Services/RadialMenu/RadialMenuService.swift", prefix)
+                    .replace("private func", "func", 1)
+                    .replace("tool.isRunnable()", "Self.isInstalled")
+                    .replace("action.feature.isAvailable", "Self.isInstalled")
+                    for prefix in ["    private func run(_ tool:",
+                                   "    private func run(_ action: RadialMenuQuickToggle)"])
+          + "}\nfinal class SnippetLibrary {\nvar promptedForAccessibility = true\n"
+          + "func hide() { record(\"hidden\") }\n"
+          + "".join(declaration("Sources/Vorssaint/Services/Snippets/SnippetLibraryService.swift", prefix)
+                    for prefix in ["    func insert(_ snippet:", "    private func postWhenModifiersReleased("])
+          + "}\n}\n")
     write("AgentUsagePolling.swift", "import Foundation\n"
           + "extension AgentUsagePollingTests {\nfinal class Host: Fixture {\n"
           + declaration("Sources/Vorssaint/Services/AgentUsage/AgentUsageService.swift",
