@@ -102,6 +102,9 @@ enum AgentUsageReadTests {
     }
 
     static func run(_ suite: TestSuite) {
+        let waited = (try? String(contentsOfFile: "Sources/Vorssaint/Services/AgentUsage/AgentUsageService.swift", encoding: .utf8)) ?? ""
+        suite.expect(waited.components(separatedBy: #"queue.async(qos: .userInitiated, flags: .enforceQoS)"#).count == 2,
+                     "opening the page speeds up a first read still going")
         let folder = FileManager.default.temporaryDirectory.appending(path: "vorss-streaming-\(UUID().uuidString)")
         defer {
             AgentLogReader.beforeLine = nil
