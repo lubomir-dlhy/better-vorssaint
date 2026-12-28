@@ -3230,15 +3230,32 @@ final class CommandBarService: ObservableObject {
         appsLoading = true
         let listsUninstallable = AppFeature.uninstaller.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.uninstallerCommandBarEnabled)
+        let hasApps = !cachedApps.isEmpty
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let apps = SpotlightNames.enriching(InstalledApps.installedApplications(
-                includeSystemApplications: true,
-                includeBundledApplications: true,
-                spotlightPaths: Self.spotlightApplicationPaths()))
-            // The uninstall browse offers only what the uninstaller will
-            // take, and its check reads the disk for every app.
-            let uninstallable = listsUninstallable
-                ? UninstallerSupport.acceptedApplicationIDs(apps) : []
+            let (apps, uninstallable) = CommandBarAppScan.run(
+                waitsForSpotlight: hasApps,
+                spotlight: Self.spotlightApplicationPaths,
+                scan: { paths -> ([InstalledApps.InstalledApp], Set<String>) in
+                    let apps = SpotlightNames.enriching(InstalledApps.installedApplications(
+                        includeSystemApplications: true,
+                        includeBundledApplications: true,
+                        spotlightPaths: paths))
+                    // The uninstall browse offers only what the uninstaller will
+                    // take, and its check reads the disk for every app.
+                    return (apps, listsUninstallable ? UninstallerSupport.acceptedApplicationIDs(apps) : [])
+                },
+                showFolderApps: { apps, uninstallable in
+                    DispatchQueue.main.async {
+                        guard let self, AppFeature.commandBar.isAvailable, self.cachedApps.isEmpty else { return }
+                        self.cachedApps = apps
+                        self.uninstallableAppIDs = uninstallable
+                        self.rebuildRunningEntries()
+                        guard self.presentationLifecycle.acceptsSharedCacheCompletion(
+                            startedBy: id, currentID: self.presentationID,
+                            isVisible: self.isVisible) else { return }
+                        self.refreshResults()
+                    }
+                })
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.appsLoading = false
