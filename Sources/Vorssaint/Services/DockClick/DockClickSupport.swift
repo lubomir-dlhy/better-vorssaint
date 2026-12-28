@@ -47,6 +47,15 @@ struct DockTilePairing<Tile> {
 extension DockTilePairing: Equatable where Tile: Equatable {}
 
 enum DockClickSupport {
+    /// The running apps that match. The first read from each app is slow, so the
+    /// likely ones are checked first and the rest only when none of them match:
+    /// the bundle on disk can have changed its identifier since launch.
+    static func instances<App: Equatable>(among running: [App], likely: [App],
+                                          matching isMatch: (App) -> Bool) -> [App] {
+        let found = likely.filter { running.contains($0) && isMatch($0) }
+        return found.isEmpty ? running.filter(isMatch) : found
+    }
+
     /// Both local and published builds may be running during development.
     /// Neither is ever a valid target for the other's global Dock click tap.
     static func isOwnBundleIdentifier(_ bundleIdentifier: String?) -> Bool {
