@@ -216,12 +216,11 @@ enum WindowEnumerator {
                 regularApps[app.pid] = app.localizedName ?? ""
             }
         }
-        let hostPaths = regularBundlePaths(in: runningApps)
+        let hosts = SwitcherHostIndex(regularBundlePaths(in: runningApps))
         let embeddedHostPairs: [(pid_t, pid_t)] = runningApps.compactMap { app in
             guard !app.isRegular,
                   let helperPath = app.bundlePath,
-                  let hostPID = SwitcherSupport.embeddedHostPID(helperBundlePath: helperPath,
-                                                               regularBundlePaths: hostPaths)
+                  let hostPID = hosts.hostPID(ofHelper: helperPath)
             else { return nil }
             return (app.pid, hostPID)
         }
@@ -724,7 +723,7 @@ enum WindowEnumerator {
         let normalLevelWindowIDs = windowServerSnapshot.normalLevelWindowIDs
         let windowOwnerPIDs = windowServerSnapshot.normalLevelOwnerPIDs
         // A front-app confirmation can precede workspace registration of that app's new helper.
-        lazy var hostPaths = regularBundlePaths(in: snapshot.runningApps)
+        lazy var hosts = SwitcherHostIndex(regularBundlePaths(in: snapshot.runningApps))
         let mergedApps = SwitcherSupport.usableApps(
             snapshot.runningApps,
             windowOwnerPIDs: windowOwnerPIDs,
@@ -732,7 +731,7 @@ enum WindowEnumerator {
             isRegular: \.isRegular,
             isEmbeddedHelper: { app in
                 guard forFrontAppSession, let filterPID, let path = app.bundlePath else { return false }
-                return SwitcherSupport.embeddedHostPID(helperBundlePath: path, regularBundlePaths: hostPaths) == filterPID
+                return hosts.hostPID(ofHelper: path) == filterPID
             },
             // Runs off main; NSRunningApplication(processIdentifier:) is thread-safe.
             resolve: { pid in
