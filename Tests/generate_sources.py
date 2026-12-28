@@ -1617,6 +1617,7 @@ def main():
           + "                           _ callback: AudioObjectPropertyListenerProc, _ client: UnsafeMutableRawPointer?) {}\n"
           + "private var pendingOutputAdjustment: OutputAdjustment?\nprivate var outputWriteInFlight: OutputAdjustment?\n"
           + "let outputControlLock = NSLock()\nvar outputControlLifetime = UUID()\nvar outputKeyGeneration = 0\nvar nativeOutputKeyLifetime: UUID?\nlet halQueue = Queue()\n"
+          + "var refresh = MixerRefreshCoordinator()\n"
           + "var controlRefreshes: [AudioObjectID] = []\nvar listenerRefreshes = 0\n"
           + "static let outputControlListenerCallback: AudioObjectPropertyListenerProc = { _, _, _, _ in noErr }\n"
           + "var listenerClient: UnsafeMutableRawPointer? { nil }\n"
@@ -1636,7 +1637,7 @@ def main():
             .replace("guard AudioObjectHasProperty(device, &address) else { continue }", "")
             .replace("AudioObjectAddPropertyListener(", "addControlListener(")
           + declaration(mixer, "    private func removeOutputControlListeners(")
-            .replace("AudioObjectRemovePropertyListener(", "removeControlListener(")
+            .replace("AudioObjectRemovePropertyListener(", "self.removeControlListener(")
           + "func selectOutput(_ device: AudioObjectID?, volume: Double?, muted: Bool?, uid: String = UUID().uuidString) {\n"
           + "currentOutputDeviceUID = device == nil ? nil : uid\n"
           + "applyOutputControlSnapshot(device: device, nativeVolumeSteps: Self.volumeStepsNeedNativeKeys(for: device),\n"
@@ -1666,6 +1667,14 @@ def main():
           + declaration("Sources/Vorssaint/UI/MenuPanel/MixerSection.swift", "    private func setSystemOutputVolume(")
             .replace("private func", "func", 1)
           + "}\n")
+    wake = "".join(declaration(mixer, prefix).replace("private ", "", 1) for prefix in [
+        "    private var outputControlListenerDevice:", "    private func subscribeToOutputControls(",
+        "    private func removeOutputControlListeners(", "    private func applyOutputControlSnapshot("])
+    wake += declaration(mixer, "    private static let outputVolumeSelectors:", closing="]").replace("private ", "", 1)
+    for operation in ("HasProperty", "AddPropertyListener", "RemovePropertyListener"):
+        wake = wake.replace("AudioObject" + operation + "(", "HAL." + operation + "(")
+    write("MixerWakeListeners.swift", "import AudioToolbox\nimport Foundation\n"
+          + "extension MixerWakeListenerTests {\nfinal class Mixer: Fixture {\n" + wake + "}\n}\n")
     write("MixerHeadphonesDisconnect.swift", "import CoreAudio\nimport Foundation\n"
           + "extension MixerHeadphonesDisconnectContract.Mixer {\n"
           + "".join(declaration(mixer, prefix).replace("private ", "", 1) for prefix in [
