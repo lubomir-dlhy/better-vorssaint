@@ -37,7 +37,28 @@ enum DiskCapacityTests {
         static func urls(for keys: Set<URLResourceKey>) -> [URL]? { Fixture.volumes }
     }
 
+    /// Runs lookups at once, or keeps them while a test plays a slow `diskutil`.
+    final class LookupQueue {
+        var waiting: [() -> Void]?
+        func async(_ work: @escaping () -> Void) {
+            if waiting == nil { work() } else { waiting?.append(work) }
+        }
+        func finish() {
+            let ready = waiting ?? []
+            waiting = []
+            ready.forEach { $0() }
+        }
+    }
+
     class Fixture {
+        static let metadataQueue = LookupQueue()
+        static var bsdName = "disk4s1"
+        let metadataLock = NSLock()
+        var metadataLookups = Set<String>()
+        var omittedVolumes = false
+        var awaitsVolumes = false
+        var unreadVolumes = Set<String>()
+        var onVolumesReady: (() -> Void)?
         static var volumes: [URL] = []
         static var importantReads: [String] = []
         static var metadataReads = 0
@@ -59,7 +80,7 @@ enum DiskCapacityTests {
             return metadata
         }
         static func statfsIdentity(for path: String) -> (bsdName: String?, fileSystemType: String?) {
-            ("disk4s1", path == "/" ? "apfs" : "exfat")
+            (bsdName, path == "/" ? "apfs" : "exfat")
         }
         static func readBlockStorageCounters() -> [String: DiskIOCounters] { blockCounters }
         static func addMediaCounters(to counters: inout [String: DiskIOCounters]) {
@@ -198,6 +219,7 @@ enum DiskCapacityTests {
         alertTiming(suite, sample: sample)
         alertVolumes(suite, sample: sample)
         alertDelivery(suite, sample: sample)
+        slowDetails(suite)
     }
 
     private static func freeSpaceReads(_ suite: TestSuite) {
@@ -405,6 +427,46 @@ enum DiskCapacityTests {
         suite.expect(Delivery.Notifier.requests.count == 5, "an accepted critical notification suppresses repeats")
         evaluate(critical, at: 123 + 6 * 3_600)
         suite.expect(Delivery.Notifier.requests.count == 6, "persistent critical space repeats after six hours")
+    }
+
+    private static func slowDetails(_ suite: TestSuite) {
+        let queue = Fixture.metadataQueue
+        queue.waiting = []
+        defer {
+            queue.waiting = nil
+            Fixture.bsdName = "disk4s1"
+        }
+        let sampler = Sampler()
+        var ready = 0
+        sampler.onVolumesReady = { ready += 1 }
+        let start = URL(path: "/")
+        let external = URL()
+        func paths(_ volumes: [URL], at now: TimeInterval) -> [String] {
+            Fixture.volumes = volumes
+            return sampler.sample(now: now).devices.map(\.mountPath)
+        }
+        Fixture.metadataReads = 0
+        suite.expect(paths([start], at: 0).isEmpty && sampler.awaitsVolumes && Fixture.metadataReads == 0,
+                     "the first sample returns without waiting for a volume's details")
+        _ = paths([start], at: 2)
+        suite.expect(queue.waiting?.count == 1, "a slow lookup is not started again")
+        queue.finish()
+        suite.expect(ready == 1 && paths([start], at: 3) == ["/"] && !sampler.awaitsVolumes,
+                     "the volume shows as soon as its details are ready")
+        suite.expect(paths([start], at: 40) == ["/"] && queue.waiting?.count == 1 && Fixture.metadataReads == 1,
+                     "old details stay up while new ones are read")
+        queue.finish()
+        suite.expect(ready == 1 && Fixture.metadataReads == 2, "a plain refresh asks for no extra sample")
+        suite.expect(paths([start, external], at: 41) == ["/"] && sampler.awaitsVolumes,
+                     "a disk just plugged in does not hold back the others")
+        queue.finish()
+        suite.expect(ready == 2 && paths([start, external], at: 42) == ["/", external.path],
+                     "a disk just plugged in joins once it is known")
+        Fixture.bsdName = "disk5s1"
+        suite.expect(paths([external], at: 43).isEmpty && sampler.awaitsVolumes,
+                     "another disk at the same path never shows the old disk's details")
+        queue.finish()
+        suite.expect(ready == 3 && paths([external], at: 44) == [external.path], "the new disk's details replace them")
     }
 }
 

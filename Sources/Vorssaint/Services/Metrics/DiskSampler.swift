@@ -15,6 +15,8 @@ final class DiskSampler {
         var isRemovable: Bool?
         var isEjectable: Bool?
         var smart: DiskSMARTReading?
+        /// The device mounted when these were read, so another disk at the same path never inherits them.
+        var mountedFrom: String?
     }
 
     private var previous: [String: (counters: DiskIOCounters, time: TimeInterval)] = [:]
@@ -81,7 +83,10 @@ final class DiskSampler {
                                      totalReadBytes: rates.totalRead,
                                      totalWrittenBytes: rates.totalWritten)
         }
-        return DiskReading(devices: devices.sorted(by: sortVolumes))
+        let ready = devices.filter { !unreadVolumes.contains($0.mountPath) }
+        awaitsVolumes = !unreadVolumes.isEmpty
+        unreadVolumes = []
+        return DiskReading(devices: ready.sorted(by: sortVolumes))
     }
 
     private static func bestCounter(from ids: [String], counters: [String: DiskIOCounters])
@@ -114,12 +119,19 @@ final class DiskSampler {
         return (speed.read, speed.write, totals.read, totals.written)
     }
 
+    /// `diskutil` takes about 0.1 s per volume and up to its 5 s limit, so no sample waits for it.
+    private static let metadataQueue = DispatchQueue(label: "com.vorssaint.utils.disk-details", qos: .utility)
+    private let metadataLock = NSLock()
+    private var metadataLookups = Set<String>()
+    private var omittedVolumes = false
+    /// Called off the main thread once volumes left out of a sample can be shown.
+    var onVolumesReady: (() -> Void)?
+    /// Whether the last sample left out volumes whose details are still being read.
+    private(set) var awaitsVolumes = false
+    /// Mount paths without details in the running sample; touched only by the sampling queue.
+    private var unreadVolumes = Set<String>()
+
     private func metadata(for volume: MountedVolume, now: TimeInterval, refresh: Bool) -> DiskMetadata {
-        if let cached = metadataCache[volume.mountPath],
-           now - cached.updatedAt < Self.metadataRefreshInterval,
-           cached.isFull || !refresh {
-            return cached.metadata
-        }
         // Panel closed: keep reusing the last full lookup instead of building a
         // lightweight identity. Synthesized APFS BSD names carry no
         // IOBlockStorageDriver statistics (they live on the physical store, e.g.
@@ -128,15 +140,37 @@ final class DiskSampler {
         // every sample and never falls back to this identity cache, even when
         // the current free or used count is zero. A background cold start pays
         // a single diskutil run per volume.
-        if !refresh,
-           let cached = metadataCache[volume.mountPath],
-           cached.isFull,
-           now - cached.updatedAt < Self.backgroundMetadataRefreshInterval {
+        let maxAge = refresh ? Self.metadataRefreshInterval : Self.backgroundMetadataRefreshInterval
+        let cached = metadataLock.withLock { metadataCache[volume.mountPath] }
+        if let cached, cached.metadata.mountedFrom == volume.bsdName, now - cached.updatedAt < maxAge {
             return cached.metadata
         }
-        let metadata = Self.diskutilInfo(for: volume.mountPath)
-        metadataCache[volume.mountPath] = (metadata, now, true)
-        return metadata
+        lookUpMetadata(for: volume, now: now)
+        return metadataLock.withLock {
+            if let known = metadataCache[volume.mountPath], known.metadata.mountedFrom == volume.bsdName {
+                return known.metadata
+            }
+            omittedVolumes = true
+            unreadVolumes.insert(volume.mountPath)
+            return DiskMetadata()
+        }
+    }
+
+    private func lookUpMetadata(for volume: MountedVolume, now: TimeInterval) {
+        guard metadataLock.withLock({ metadataLookups.insert(volume.mountPath).inserted }) else { return }
+        Self.metadataQueue.async { [weak self] in
+            var metadata = Self.diskutilInfo(for: volume.mountPath)
+            metadata.mountedFrom = volume.bsdName
+            guard let self else { return }
+            let ready = self.metadataLock.withLock { () -> Bool in
+                self.metadataCache[volume.mountPath] = (metadata, now, true)
+                self.metadataLookups.remove(volume.mountPath)
+                guard self.metadataLookups.isEmpty, self.omittedVolumes else { return false }
+                self.omittedVolumes = false
+                return true
+            }
+            if ready { self.onVolumesReady?() }
+        }
     }
 
     private func sortVolumes(_ lhs: DiskDeviceReading, _ rhs: DiskDeviceReading) -> Bool {
