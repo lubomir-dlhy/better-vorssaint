@@ -65,7 +65,7 @@ enum CommandBarFeatureTests {
         typealias NSPasteboard = Pasteboard
         final class Access {
             static let shared = Access()
-            func async<T>(_ work: @escaping () -> T, then completion: @escaping (T) -> Void) { completion(work()) }
+            func async<T>(qos: DispatchQoS? = nil, _ work: @escaping () -> T, then completion: @escaping (T) -> Void) { completion(work()) }
         }
         typealias GeneralPasteboardAccess = Access
         enum HUD {

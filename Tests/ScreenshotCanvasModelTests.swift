@@ -103,7 +103,7 @@ enum ScreenshotCanvasModelTests {
             private var pending: [() -> Void] = []
             private(set) var isRunning = false
             var queued: Int { pending.count }
-            func async<T>(_ work: @escaping () -> T, then completion: @escaping (T) -> Void) {
+            func async<T>(qos: DispatchQoS? = nil, _ work: @escaping () -> T, then completion: @escaping (T) -> Void) {
                 pending.append { [unowned self] in
                     isRunning = true
                     let value = work()

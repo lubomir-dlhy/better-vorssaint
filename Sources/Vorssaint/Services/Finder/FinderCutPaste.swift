@@ -354,7 +354,7 @@ final class FinderCutPaste: ObservableObject {
         let fallback = NormalPaste(finder: finder,
                                    delivery: .init(changeCount: expectedChangeCount),
                                    generation: generation)
-        GeneralPasteboardAccess.shared.async { [weak self] in
+        GeneralPasteboardAccess.shared.async(qos: .userInitiated) { [weak self] in
             let pasteboard = NSPasteboard.general
             let content = FinderPasteImageSupport.read(
                 expectedChangeCount: expectedChangeCount,
@@ -424,7 +424,7 @@ final class FinderCutPaste: ObservableObject {
         keyUp.flags = .maskCommand
         // Resolve the target and session before the last pasteboard read.
         // Only local cancellation flags and the clock follow that read.
-        GeneralPasteboardAccess.shared.async { [weak self] in
+        GeneralPasteboardAccess.shared.async(qos: .userInitiated) { [weak self] in
             guard let self, request.delivery.isPending,
                   request.finder.isActive, !request.finder.isTerminated,
                   let session = CGSessionCopyCurrentDictionary() as? [String: Any],

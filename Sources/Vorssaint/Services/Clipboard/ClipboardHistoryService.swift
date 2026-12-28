@@ -233,7 +233,7 @@ final class ClipboardHistoryService: ObservableObject {
             return
         }
         copyInFlight = true
-        GeneralPasteboardAccess.shared.async(timeout: Self.pasteboardTimeout, { isExpired -> ClipboardHistoryWriteResult? in
+        GeneralPasteboardAccess.shared.async(timeout: Self.pasteboardTimeout, qos: .userInitiated, { isExpired -> ClipboardHistoryWriteResult? in
             if let paste {
                 return write.writeForPaste(to: NSPasteboard.general, expected: paste.expected,
                                            isCurrent: { TransientPaste.confirmOnMain(paste.isCurrent) },
@@ -841,7 +841,7 @@ final class ClipboardHistoryService: ObservableObject {
         // A closing panel counts as holding them, since the click outside
         // that closes it may already have taken them away.
         let historyPanelIsKey = historyPanelClosing || panel?.isKeyWindow == true
-        GeneralPasteboardAccess.shared.async(timeout: Self.pasteboardTimeout, qos: .utility, { isExpired
+        GeneralPasteboardAccess.shared.async(timeout: Self.pasteboardTimeout, { isExpired
             -> (changeCount: Int, content: CapturedContent?, declaredSource: String?, remote: Bool)? in
             let changeCount = NSPasteboard.general.changeCount
             guard !isExpired() else { return nil }
@@ -1693,7 +1693,7 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     func readPasteboardChangeCount(_ completion: @escaping (Int?) -> Void) {
-        GeneralPasteboardAccess.shared.async(timeout: Self.pasteboardTimeout, { _ in
+        GeneralPasteboardAccess.shared.async(timeout: Self.pasteboardTimeout, qos: .userInitiated, { _ in
             NSPasteboard.general.changeCount
         }, then: completion)
     }
