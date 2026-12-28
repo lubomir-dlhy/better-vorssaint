@@ -34,6 +34,7 @@ enum DockPreviewFrameRestorationTests {
     static func axFrame(_ rect: CGRect) -> CGRect { rect }
 
     static func run(_ suite: TestSuite) {
+        DockPreviewEmptyTileTests.run(suite)
         let original = CGRect(x: 0, y: 25, width: 1440, height: 875)
         let bottom = CGRect(x: 0, y: 25, width: 1440, height: 810)
         let left = CGRect(x: 65, y: 25, width: 1375, height: 875)

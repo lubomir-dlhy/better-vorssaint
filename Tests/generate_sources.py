@@ -1258,6 +1258,10 @@ def main():
           + declaration("Sources/Vorssaint/UI/Switcher/DockPreviewPanelView.swift",
                         "private struct DockPreviewPanelContent:").replace("private struct", "struct", 1)
           + "}\n")
+    write("DockPreviewEmptyTile.swift", "import AppKit\nimport Foundation\n"
+          + "extension DockPreviewEmptyTileTests.Service {\n"
+          + declaration(dock, "    private func dockHit(at axPoint: CGPoint)").replace("private func", "func", 1)
+          + "}\n")
     write("DockPreviewPosition.swift", "import AppKit\nimport Combine\nimport Foundation\n"
           + declaration(dock, "private func requestDockPreviewApplicationQuit(")
               .replace("NSRunningApplication", "DockPreviewPositionTests.App")
