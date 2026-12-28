@@ -9,6 +9,7 @@ enum ScreenshotWatermarkTests {
     static func run(_ suite: TestSuite) {
         backupChecks(suite)
         renderingChecks(suite)
+        ScreenshotEditorFooterTests.run(suite)
         for language in AppLanguage.allCases {
             let strings = FeatureStrings.screenshot(language)
             let colors = ScreenshotSupport.ColorID.allCases.map(strings.watermarkColorName)
