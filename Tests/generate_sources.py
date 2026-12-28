@@ -936,6 +936,12 @@ def main():
                     .replace("    private ", "    ", 1) for prefix in [
                         "    func noteOwnInputSourceSwitch(", "    private func inputSourceChanged("])
           + "}\n")
+    menus = "Sources/Vorssaint/Services/CommandBar/CommandBarMenus.swift"
+    write("CommandBarMenusReading.swift", "import ApplicationServices\nimport Foundation\n"
+          + "extension CommandBarMenusContract {\n"
+          + declaration(menus, "struct CommandBarMenuItem {")
+          + declaration(menus, "enum CommandBarMenus {")
+          + "}\n")
     write("CommandBarKillProcessOrder.swift", "import Foundation\n"
           + "extension CommandBarKillProcessOrderContract {\nfinal class Service: Fixture {\n"
           + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarService.swift",

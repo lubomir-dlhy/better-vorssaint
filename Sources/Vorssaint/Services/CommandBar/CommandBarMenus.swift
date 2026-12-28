@@ -62,18 +62,19 @@ enum CommandBarMenus {
                                 into collected: inout [CommandBarMenuItem],
                                 depth: Int) {
         guard depth <= maximumDepth, collected.count < maximumItems else { return }
-        let role = copyString(element, kAXRoleAttribute)
+        let item = ItemReader(element)
+        let role = string(item.value(kAXRoleAttribute))
         if role == kAXMenuRole as String {
-            for child in children(of: element) {
+            for child in elements(item.value(kAXChildrenAttribute)) {
                 collect(child, path: path, into: &collected, depth: depth + 1)
             }
             return
         }
         guard role == kAXMenuItemRole as String,
-              let title = copyString(element, kAXTitleAttribute),
+              let title = string(item.value(kAXTitleAttribute)),
               !title.isEmpty else { return }
 
-        let submenus = children(of: element)
+        let submenus = elements(item.value(kAXChildrenAttribute))
         if !submenus.isEmpty {
             // A title that only opens another menu is not a command.
             for child in submenus {
@@ -81,10 +82,10 @@ enum CommandBarMenus {
             }
             return
         }
-        guard isEnabled(element) else { return }
+        guard isEnabled(item) else { return }
         collected.append(CommandBarMenuItem(path: path,
                                             title: title,
-                                            shortcut: shortcut(of: element),
+                                            shortcut: shortcut(of: item),
                                             element: element))
     }
 
@@ -97,8 +98,42 @@ enum CommandBarMenus {
 
     // MARK: - Accessibility reading
 
+    /// Asks for everything a menu row needs in one request, which the app in
+    /// front answers on its main thread, for every item it has.
+    private struct ItemReader {
+        private static let attributes = [kAXRoleAttribute, kAXTitleAttribute, kAXChildrenAttribute,
+                                         kAXEnabledAttribute, "AXMenuItemCmdChar", "AXMenuItemCmdModifiers"]
+        private let element: AXUIElement
+        /// Nil when the app cannot answer several at once, so each is asked alone.
+        private let values: [CFTypeRef]?
+
+        init(_ element: AXUIElement) {
+            self.element = element
+            var answers: CFArray?
+            let result = AXUIElementCopyMultipleAttributeValues(element, Self.attributes as CFArray, [], &answers)
+            if result == .cannotComplete {
+                values = []
+            } else {
+                let read = result == .success ? answers as? [CFTypeRef] : nil
+                values = read?.count == Self.attributes.count ? read : nil
+            }
+        }
+
+        /// A missing attribute comes back as an error value of another type,
+        /// which every caller's type check refuses.
+        func value(_ attribute: String) -> CFTypeRef? {
+            guard let values else { return copyValue(element, attribute) }
+            guard !values.isEmpty, let index = Self.attributes.firstIndex(of: attribute) else { return nil }
+            return values[index]
+        }
+    }
+
     private static func children(of element: AXUIElement) -> [AXUIElement] {
-        guard let raw = copyValue(element, kAXChildrenAttribute) else { return [] }
+        elements(copyValue(element, kAXChildrenAttribute))
+    }
+
+    private static func elements(_ raw: CFTypeRef?) -> [AXUIElement] {
+        guard let raw else { return [] }
         // The type has to be checked before the cast: a wrong cast on an AX
         // value is a crash, not a nil.
         guard CFGetTypeID(raw) == CFArrayGetTypeID() else { return [] }
@@ -112,8 +147,11 @@ enum CommandBarMenus {
     }
 
     private static func copyString(_ element: AXUIElement, _ attribute: String) -> String? {
-        guard let raw = copyValue(element, attribute),
-              CFGetTypeID(raw) == CFStringGetTypeID() else { return nil }
+        string(copyValue(element, attribute))
+    }
+
+    private static func string(_ raw: CFTypeRef?) -> String? {
+        guard let raw, CFGetTypeID(raw) == CFStringGetTypeID() else { return nil }
         return (raw as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -124,19 +162,19 @@ enum CommandBarMenus {
         return value
     }
 
-    private static func isEnabled(_ element: AXUIElement) -> Bool {
-        guard let raw = copyValue(element, kAXEnabledAttribute),
+    private static func isEnabled(_ item: ItemReader) -> Bool {
+        guard let raw = item.value(kAXEnabledAttribute),
               CFGetTypeID(raw) == CFBooleanGetTypeID() else { return true }
         return (raw as? Bool) ?? true
     }
 
     /// The item's shortcut written the way the menu writes it, from the
     /// command character and the modifier mask macOS exposes.
-    private static func shortcut(of element: AXUIElement) -> String? {
-        guard let character = copyString(element, "AXMenuItemCmdChar"), !character.isEmpty
+    private static func shortcut(of item: ItemReader) -> String? {
+        guard let character = string(item.value("AXMenuItemCmdChar")), !character.isEmpty
         else { return nil }
         var modifiers = 0
-        if let raw = copyValue(element, "AXMenuItemCmdModifiers"),
+        if let raw = item.value("AXMenuItemCmdModifiers"),
            CFGetTypeID(raw) == CFNumberGetTypeID() {
             modifiers = (raw as? Int) ?? 0
         }
