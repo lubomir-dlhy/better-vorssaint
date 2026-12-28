@@ -644,6 +644,7 @@ enum DefaultsKey {
     static let screenOCRRemoveLineBreaks = "screenOCRRemoveLineBreaks"
     static let screenOCRShowCopyConfirmation = "screenOCRShowCopyConfirmation"
     static let screenOCRDetectQRCodes = "screenOCRDetectQRCodes" // QR content wins over OCR text
+    static let screenOCRPreparedSystem = "screenOCRPreparedSystem" // system build the text model was compiled on
     static let micMuteShortcutEnabled = "micMuteShortcutEnabled"
     static let micMuteShortcut = "micMuteShortcut"
     static let micMuteFollowCallApps = "micMuteFollowCallApps"

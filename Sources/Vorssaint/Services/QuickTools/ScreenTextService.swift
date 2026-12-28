@@ -17,6 +17,7 @@ final class ScreenTextService: ObservableObject {
     static let shared = ScreenTextService()
 
     private var recognitionGeneration = 0
+    private var triedPreparingRecognition = false
 
     private init() {}
 
@@ -25,6 +26,47 @@ final class ScreenTextService: ObservableObject {
             cancelSession()
             return
         }
+        if UserDefaults.standard.bool(forKey: DefaultsKey.screenOCRShortcutEnabled) {
+            prepareRecognition()
+        }
+    }
+
+    /// macOS compiles its text model for an app on first use and again after a
+    /// system update, which takes about half a minute. Done once per system
+    /// build, ahead of the first capture that needs it. A failure waits for
+    /// the next launch.
+    func prepareRecognition() {
+        guard AppFeature.screenOCR.isAvailable, !triedPreparingRecognition,
+              let build = Self.systemBuild(),
+              UserDefaults.standard.string(forKey: DefaultsKey.screenOCRPreparedSystem) != build,
+              !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              !ScreenRecorderService.shared.hasActiveCapture else { return }
+        triedPreparingRecognition = true
+        // Later, to stay clear of the launch or the capture overlay's first draw.
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) {
+            guard Self.readsSample() else { return }
+            UserDefaults.standard.set(build, forKey: DefaultsKey.screenOCRPreparedSystem)
+        }
+    }
+
+    private static func systemBuild() -> String? {
+        var bytes = [CChar](repeating: 0, count: 64)
+        var size = bytes.count
+        return sysctlbyname("kern.osversion", &bytes, &size, nil, 0) == 0 ? String(cString: bytes) : nil
+    }
+
+    /// The sample holds a word, because an empty image never loads the model.
+    private static func readsSample() -> Bool {
+        guard let context = CGContext(data: nil, width: 160, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 160, height: 48))
+        context.textPosition = CGPoint(x: 12, y: 12)
+        CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(
+            string: "Text", attributes: [.font: NSFont.systemFont(ofSize: 28)])), context)
+        guard let image = context.makeImage() else { return false }
+        return !recognizedLines(in: image, level: .accurate, automaticallyDetectLanguage: true).isEmpty
     }
 
     func suspend() {
