@@ -255,7 +255,8 @@ final class AgentUsageService: ObservableObject {
         if !preview { pageVisible = true }
         guard running else { return }
         refreshClaudeLimits(pageShows: true)
-        queue.async { [self] in
+        // Also speeds up a first read still going ahead of this.
+        queue.async(qos: .userInitiated, flags: .enforceQoS) { [self] in
             guard readerSession >= 0 else { return }
             readClaudePlan()
             readClaudeApp(now: Date())
