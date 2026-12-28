@@ -22,6 +22,7 @@ enum NotchNotificationTests {
                && NotchSupport.shouldReplace(.systemNotification, with: .battery),
                "a preview held open yields only to the next message or to what the user just did")
         previewLayoutContracts(expect: expect)
+        NotchNotificationScanContract.run(suite)
         expect(NotchNotificationSupport.closeAction(in: ["Name:Close\nTarget:0x0\nSelector:(null)"], title: "Close") != nil
                && NotchNotificationSupport.closeAction(in: ["Name:Close All\nTarget:0x0"], title: "Close") == nil,
                "native closing uses the exact system action label and cannot match a group action")
@@ -230,5 +231,49 @@ enum NotchNotificationTests {
         expect(narrowSize.width == max(400, narrow.cameraWidth + 200) && narrowSize.width <= narrow.expandedWidth
                && narrow.screen.contains(narrow.frame(for: narrowSize)),
                "a wide camera keeps its clearance on either side of the card within a narrow display")
+    }
+}
+
+/// Runs the production queue and pass with a reader that notes how it is called.
+enum NotchNotificationScanContract {
+    private static var steps: [String] = []
+    private static var classes: [qos_class_t] = []
+
+    private static func note(_ step: String) {
+        steps.append(step)
+        classes.append(qos_class_self())
+    }
+
+    enum Sources {
+        static func refreshIfStale() { note("sources") }
+    }
+    final class Reader {
+        struct Snapshot { let items: [String] }
+        func read() -> Snapshot? {
+            note("read")
+            return nil
+        }
+    }
+    class Fixture {
+        typealias NotchNotificationSources = Sources
+        var monitoring = true
+        var reading = false
+        var rescan = false
+        var generation = UUID()
+        var reader: Reader? = Reader()
+        func accept(_ items: [String]) {}
+        func placeNative() {}
+        func scheduleScan() {}
+    }
+
+    static func run(_ suite: TestSuite) {
+        let service = Service()
+        service.scan()
+        service.queue.sync {}
+        suite.expect(steps == ["sources", "read"], "the installed apps are known before a message is read")
+        suite.expect(classes == [QOS_CLASS_USER_INITIATED, QOS_CLASS_USER_INITIATED],
+                     "an arriving message is read ahead of background work")
+        steps = []
+        classes = []
     }
 }
