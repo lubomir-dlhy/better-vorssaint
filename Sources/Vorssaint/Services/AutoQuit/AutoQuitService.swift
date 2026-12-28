@@ -59,8 +59,9 @@ final class AutoQuitService: ObservableObject {
     private var closeRequestRunLoopSource: CFRunLoopSource?
     private var recentCloseButtonRequests: [pid_t: Date] = [:]
     private var lastScheduledChecks: [pid_t: Date] = [:]
-    /// Apps whose attach is waiting on a retry, so a second round never starts.
-    private var retryingApps = Set<pid_t>()
+    /// Apps not watched yet because they have not answered. They are asked off
+    /// the main thread, so a slow launch never holds it.
+    private let unanswered = AutoQuitSupport.AnswerWait { AutoQuitService.answers($0) }
     private var minimizedWindows: [pid_t: AutoQuitSupport.MinimizedWindows<AXUIElement>] = [:]
     /// Apps with a refresh already waiting for the next run loop turn.
     private var pendingRefreshes = Set<pid_t>()
@@ -101,7 +102,7 @@ final class AutoQuitService: ObservableObject {
         launchToken = center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification,
                                          object: nil, queue: .main) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            self?.attach(app)
+            self?.attachOnceAnswering(app)
         }
         terminateToken = center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification,
                                             object: nil, queue: .main) { [weak self] note in
@@ -127,7 +128,7 @@ final class AutoQuitService: ObservableObject {
         }
 
         for app in NSWorkspace.shared.runningApplications {
-            attach(app)
+            attachOnceAnswering(app)
         }
         startCloseRequestMonitor()
     }
@@ -156,7 +157,7 @@ final class AutoQuitService: ObservableObject {
         hadWindows.removeAll()
         recentCloseButtonRequests.removeAll()
         lastScheduledChecks.removeAll()
-        retryingApps.removeAll()
+        unanswered.cancelAll()
         minimizedWindows.removeAll()
         pendingRefreshes.removeAll()
         windowWatchRetries.removeAll()
@@ -171,53 +172,37 @@ final class AutoQuitService: ObservableObject {
         if observers[pid] != nil {
             scheduleRefresh(pid: pid)
         } else {
-            retryingApps.remove(pid)
-            attach(app)
+            unanswered.cancel(pid)
+            attachOnceAnswering(app)
         }
     }
 
-    private func attach(_ app: NSRunningApplication) {
-        attach(app, attempt: 0)
-    }
-
-    private func attach(_ app: NSRunningApplication, attempt: Int) {
+    private func attachOnceAnswering(_ app: NSRunningApplication, asked: Bool = false) {
         guard running, app.activationPolicy == .regular else { return }
         let pid = app.processIdentifier
         guard pid != getpid(), observers[pid] == nil else { return }
-        // An app that never answers is retried on a growing delay below. Since
-        // switching to an app also brings us here, a fresh round would start
-        // every time the user came back to it; one round at a time is enough.
-        if attempt == 0, retryingApps.contains(pid) { return }
+        // An app that never answers is asked again on a growing delay. Since
+        // switching to an app also brings us here, a fresh round replaces the
+        // one before it; one round at a time is enough.
+        unanswered.start(pid, asked: asked,
+                         isWanted: { [weak self] in
+                             self?.running == true && self?.observers[pid] == nil && !app.isTerminated
+                         },
+                         answered: { [weak self] in self?.attach(app) })
+    }
 
+    /// Watches the app before returning when it answers, for the clicks and
+    /// keys that need its windows right now.
+    private func attach(_ app: NSRunningApplication) {
+        guard running, app.activationPolicy == .regular else { return }
+        let pid = app.processIdentifier
+        guard pid != getpid(), observers[pid] == nil else { return }
         let appElement = AXUIElementCreateApplication(pid)
-        // A launching app that is busy (say, blocked on a Keychain prompt)
-        // would hold every synchronous AX call below for the default
-        // timeout apiece, freezing the main thread and every event tap with
-        // it: typing dies system wide (issue #189). Give up fast and retry
-        // with growing spacing until the app services its run loop again.
-        AXUIElementSetMessagingTimeout(appElement, 0.35)
-        // The probe asks for windows rather than the application's role. A
-        // Chromium app (Electron, and the browsers) answers a role query on its
-        // application element by switching its renderers into full
-        // accessibility mode, and from then on it rebuilds and ships an
-        // accessibility tree on every DOM change for the life of the process —
-        // a few percent of a core, forever, in an app this feature only ever
-        // needed a window count from (issue #953). Windows are the same
-        // liveness signal, are what the refresh below reads anyway, and leave
-        // that mode alone; WindowEnumerator probes the same way.
-        var windows: CFTypeRef?
-        if AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windows) == .cannotComplete {
-            guard attempt < 6 else { retryingApps.remove(pid); return }
-            retryingApps.insert(pid)
-            let delays = [0.15, 0.4, 1.0, 2.5, 5.0, 10.0]
-            let delay = attempt < delays.count ? delays[attempt] : 5.0 * pow(2.0, Double(attempt))
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self, self.running, !app.isTerminated else { return }
-                self.attach(app, attempt: attempt + 1)
-            }
+        guard Self.answers(pid, appElement) else {
+            attachOnceAnswering(app, asked: true)
             return
         }
-        retryingApps.remove(pid)
+        unanswered.cancel(pid)
 
         var observerRef: AXObserver?
         guard AXObserverCreate(pid, autoQuitAXCallback, &observerRef) == .success,
@@ -234,6 +219,27 @@ final class AutoQuitService: ObservableObject {
         refreshWindows(pid: pid, observer: observer)
     }
 
+    private static func answers(_ pid: pid_t, _ element: AXUIElement? = nil) -> Bool {
+        let appElement = element ?? AXUIElementCreateApplication(pid)
+        // A launching app that is busy (say, blocked on a Keychain prompt)
+        // would hold every synchronous AX call for the default timeout
+        // apiece, freezing the main thread and every event tap with it:
+        // typing dies system wide (issue #189). Give up fast and retry with
+        // growing spacing until the app services its run loop again.
+        AXUIElementSetMessagingTimeout(appElement, 0.35)
+        // The probe asks for windows rather than the application's role. A
+        // Chromium app (Electron, and the browsers) answers a role query on its
+        // application element by switching its renderers into full
+        // accessibility mode, and from then on it rebuilds and ships an
+        // accessibility tree on every DOM change for the life of the process —
+        // a few percent of a core, forever, in an app this feature only ever
+        // needed a window count from (issue #953). Windows are the same
+        // liveness signal, are what the refresh below reads anyway, and leave
+        // that mode alone; WindowEnumerator probes the same way.
+        var windows: CFTypeRef?
+        return !(AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windows) == .cannotComplete)
+    }
+
     private func detach(pid: pid_t) {
         if let observer = observers[pid] {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
@@ -242,7 +248,7 @@ final class AutoQuitService: ObservableObject {
         hadWindows[pid] = nil
         recentCloseButtonRequests[pid] = nil
         lastScheduledChecks[pid] = nil
-        retryingApps.remove(pid)
+        unanswered.cancel(pid)
         minimizedWindows[pid] = nil
         pendingRefreshes.remove(pid)
         windowWatchRetries[pid] = nil
@@ -750,7 +756,7 @@ final class AutoQuitService: ObservableObject {
                     guard let self else { return false }
                     if self.observers[pid] != nil { return true }
                     if let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular {
-                        self.retryingApps.remove(pid)
+                        self.unanswered.cancel(pid)
                         self.attach(app)
                         return self.observers[pid] != nil
                     }
@@ -787,7 +793,7 @@ final class AutoQuitService: ObservableObject {
               app.activationPolicy == .regular else { return }
         let pid = app.processIdentifier
         if observers[pid] == nil {
-            retryingApps.remove(pid)
+            unanswered.cancel(pid)
             attach(app)
         }
         guard let observer = observers[pid] else { return }
