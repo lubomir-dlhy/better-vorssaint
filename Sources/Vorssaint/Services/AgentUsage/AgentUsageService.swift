@@ -45,6 +45,8 @@ final class AgentUsageService: ObservableObject {
     /// How often progress is saved while agents write, besides on quit and
     /// pause; a launch after a crash reads again only what came after.
     private static let saveInterval: TimeInterval = 5 * 60
+    /// How many logs a first read holds parsed at once.
+    private static let firstReadBatch = 32
 
     private let queue = DispatchQueue(label: "com.vorssaint.agent-usage", qos: .utility, autoreleaseFrequency: .workItem)
     private let home = FileManager.default.homeDirectoryForCurrentUser
@@ -311,10 +313,21 @@ final class AgentUsageService: ObservableObject {
                 // What the resume took back leaves the disk at the next save.
                 if resumed.unchanged { savedMark = progressMark }
             }
-            for file in files {
-                // A stop while reading leaves the rest for the next start.
-                guard !cancellation.isCancelled else { return }
-                read(file.path, provider: file.provider, cursorRoot: cursorRoot)
+            // Logs never read before are parsed a few at a time, but applied in order.
+            for start in stride(from: 0, to: files.count, by: Self.firstReadBatch) {
+                let batch = files[start..<min(start + Self.firstReadBatch, files.count)]
+                let fresh = batch.filter { ($0.provider == .claude || $0.provider == .codex) && cursors[$0.path] == nil }
+                let parsed = AgentLogReader.parseTogether(fresh, since: horizon, now: Date(),
+                                                          shouldContinue: { !cancellation.isCancelled })
+                for file in batch {
+                    // A stop while reading leaves the rest for the next start.
+                    guard !cancellation.isCancelled else { return }
+                    if let log = parsed[file.path] {
+                        apply(log.lines, from: log.cursor)
+                    } else {
+                        read(file.path, provider: file.provider, cursorRoot: cursorRoot)
+                    }
+                }
             }
             guard !cancellation.isCancelled else { return }
             let now = Date()
@@ -525,6 +538,20 @@ final class AgentUsageService: ObservableObject {
     /// commands are not counted. Runs on `queue`.
     private var runningCommands: Set<String> {
         Set(cursors.filter { !$0.value.state.runningCommands.isEmpty }.keys)
+    }
+
+    /// Counts a log `parseTogether` read, as if its lines had just been read.
+    private func apply(_ lines: [AgentLogReader.ParsedLine], from cursor: AgentLogCursor) {
+        cursors[cursor.path] = cursor
+        let now = Date()
+        let end = cursor.state
+        for line in lines {
+            cursor.state = line.state
+            store.apply(line.entries, file: cursor.path, provider: cursor.provider, tracksTurns: cursor.tracksTurns,
+                        parent: cursor.parent ?? cursor.codexParent(among: cursors), modified: cursor.modified, now: now)
+                .forEach(report)
+        }
+        cursor.state = end
     }
 
     /// Ends the Claude turns whose process is gone. True when one was showing.
