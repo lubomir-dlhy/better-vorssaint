@@ -92,6 +92,7 @@ enum BrightnessReconnectTests {
         var backlights = BrightnessSupport.BacklightMemory()
         var lastApplied: [UInt32: Double] = [:]
         var drainScheduled = false
+        var sentDuringScan: [UInt32: UInt64]?
         var writeSequence: UInt64 = 0
         var recheckedWriteOnlyPaths = Set<String>()
         var ddcRepliedPaths = Set<String>()
@@ -308,6 +309,44 @@ enum BrightnessReconnectTests {
                      "a new monitor cannot inherit a pending write or its slider level")
         scan(queued, [5: a])
         suite.expect(queued.level(5) == 0.7, "a canceled write was never applied to the original monitor")
+
+        // Monitor 2 is read first. Its answer is older than a move made during the scan.
+        let half = DDCProbe.replied(current: 50, maximum: 100)
+        for (moved, first) in [(UInt32(3), half), (3, .dead), (3, .writeOnly), (2, half)] {
+            let busy = Service()
+            scan(busy, [2: a, 3: b], [2: half, 3: half])
+            var probed = 0, sentWhileProbing: [String] = []
+            busy.duringProbe = {
+                probed += 1
+                if probed == (moved == 2 ? 2 : 1) { busy.setBrightness(0.2, for: moved) }
+                for _ in 0..<3 { busy.sendLevelsDuringScan() }
+                sentWhileProbing = busy.writes
+            }
+            scan(busy, [2: a, 3: b], [2: first, 3: half])
+            busy.duringProbe = nil
+            suite.expect(sentWhileProbing == ["ddc:\(moved):20"],
+                         "a slider move goes out once during a scan (monitor \(moved), \(first))")
+            busy.workQueue.drain()
+            suite.expect(Set(busy.writes) == ["ddc:\(moved):20"] && busy.level(moved) == 0.2 && busy.sentDuringScan == nil
+                         && busy.backlights.level(for: moved, fingerprint: moved == 2 ? a : b) == 0.2,
+                         "the move outlives the older reading and settles as usual (monitor \(moved), \(first))")
+        }
+
+        let dragged = Service()
+        scan(dragged, [2: a])
+        var level = 0.5
+        dragged.beforeWrite = { level += 0.01; dragged.setBrightness(level, for: 2) }
+        dragged.duringProbe = { dragged.setBrightness(level, for: 2); dragged.sendLevelsDuringScan() }
+        scan(dragged, [2: a])
+        suite.expect(dragged.writes.count == 1, "a drag that never rests does not hold up the scan (\(dragged.writes.count))")
+
+        for replaced in [false, true] {
+            let moving = Service()
+            scan(moving, [2: a])
+            moving.duringProbe = { moving.setBrightness(0.7, for: 2); moving.sendLevelsDuringScan() }
+            scan(moving, replaced ? [2: b] : [2: a, 3: b])
+            suite.expect(moving.writes.isEmpty, "nothing is sent early while the monitors themselves change (replaced: \(replaced))")
+        }
 
         let waiting = Service()
         scan(waiting, [2: a])
