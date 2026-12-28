@@ -83,6 +83,8 @@ enum ScratchpadStoreContractTests {
             window.makeFirstResponder(field)
             field.setSelectedRange(NSRange(location: 0, length: prefix.utf16.count))
             field.insertText(decomposed, replacementRange: field.selectedRange())
+            suite.expect(pad.text.utf8.withContiguousStorageIfAvailable { _ in true } == true,
+                         "an edit is published as native text, which SwiftUI compares without walking it")
             let expected = decomposed + tasks
             suite.expect(field.string.utf8.elementsEqual(expected.utf8) && pad.text.utf8.elementsEqual(expected.utf8)
                          && store.save(document), "the editor publishes and saves a normalization-only edit")
@@ -98,6 +100,23 @@ enum ScratchpadStoreContractTests {
             suite.expect(field.string.utf8.elementsEqual((decomposed + "\n\n- [ ] A\n- [x] B").utf8),
                          "clicking the second task changes only that task")
         }
+
+        // Published text keeps every UTF-16 unit, which task offsets count in.
+        let view = NSTextView()
+        let pieces: [[unichar]] = ["a", "é", "e\u{301}", "日本", "👨‍👩‍👧", "\r\n", "\r", "\u{0}", "\u{FEFF}", "\u{FFFD}", "\u{2028}"]
+            .map { Array($0.utf16) } + [[0xD83D], [0xDE00]]
+        var seed: UInt64 = 7
+        let samples = [[]] + pieces + (0..<400).map { _ -> [unichar] in
+            (0..<12).flatMap { _ -> [unichar] in
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                return pieces[Int((seed >> 33) % UInt64(pieces.count - ((seed >> 60) == 0 ? 0 : 2)))]
+            }
+        }
+        suite.expect(samples.allSatisfy { units in
+            view.string = NSString(characters: units, length: units.count) as String
+            let text = NotchCompactTests.PlainTextEditor.Coordinator.nativeText(of: view)
+            return Array(text.utf16) == Array(view.string.utf16) && (text as NSString).isEqual(to: view.string)
+        }, "published text is the editor's text unit for unit, unpaired surrogates included")
 
         for damaged in [Data(), Data("{broken".utf8), Data("{}".utf8)] {
             fixture { directory, defaults, store in
