@@ -696,7 +696,7 @@ final class ScreenshotSelectionController {
     /// A dragged rectangle selects everything visible in that part of the still.
     private func finishFrozenCrop(at viewRect: CGRect, on panel: ScreenshotOverlayPanel) {
         guard let frozen = panel.frozenImage,
-              let cropped = frozen.cropping(to: ScreenshotSupport.imagePixelRect(
+              let cropped = ScreenshotSupport.regionImage(frozen, in: ScreenshotSupport.imagePixelRect(
                   fromView: viewRect,
                   viewSize: panel.screenFrame.size,
                   imageSize: panel.frozenImageSize ?? panel.pixelSize)) else {
@@ -828,7 +828,7 @@ final class ScreenshotSelectionController {
                 let clamped = ScreenshotSupport.clamp(
                     pixelRect,
                     to: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-                guard let cropped = image.cropping(to: clamped) else {
+                guard let cropped = ScreenshotSupport.regionImage(image, in: clamped) else {
                     self.finish(.failed)
                     return
                 }

@@ -2481,6 +2481,15 @@ enum ScreenshotSupport {
         return context.makeImage()
     }
 
+    /// A small region is copied so it does not hold the whole display; deeper than 8-bit is not, as the copy could lose range.
+    static func regionImage(_ frame: CGImage, in rect: CGRect) -> CGImage? {
+        guard let crop = frame.cropping(to: rect) else { return nil }
+        guard crop.width * crop.height <= frame.width * frame.height / 2,
+              crop.bitsPerComponent == 8, crop.bitsPerPixel == 32
+        else { return crop }
+        return independentImage(crop) ?? crop
+    }
+
     /// A stable square of source pixels for the crop loupe. Near an image
     /// edge the sample slides inward instead of shrinking, and the loupe's
     /// reticle still marks the exact adjusted pixel.

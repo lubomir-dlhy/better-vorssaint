@@ -432,8 +432,145 @@ enum ScreenshotCanvasModelTests {
                      "the copy keeps every pixel")
     }
 
+    /// What the region capture needs of its panels and its display capture.
+    @MainActor class RegionFixture {
+        struct Capture {
+            let image: CGImage
+            let scale: CGFloat
+            let anchorRect: CGRect
+        }
+        enum Outcome { case captured(Capture), failed }
+        struct ScreenshotOverlayPanel {
+            let frozenImage: CGImage?
+            var screenFrame = CGRect(x: 0, y: 0, width: 600, height: 400)
+            let pixelScale: CGFloat = 2
+            var pixelSize: CGSize { CGSize(width: 1200, height: 800) }
+            var frozenImageSize: CGSize? { frozenImage.map { CGSize(width: $0.width, height: $0.height) } }
+        }
+        enum ScreenshotCaptureEngine {
+            static var display: CGImage?
+            static func captureDisplay(_ id: CGDirectDisplayID, includePointer: Bool, hideVorssaintWindows: Bool,
+                                       protectedWindowIDs: Set<CGWindowID>) async -> CGImage? { display }
+        }
+        let includePointer = false, hideVorssaintWindows = true
+        let captureExcludedWindowIDs: Set<CGWindowID> = []
+        var outcome: Outcome?
+        func retirePanels() {}
+        func finish(_ outcome: Outcome) { self.outcome = outcome }
+        var captured: CGImage? {
+            if case .captured(let capture)? = outcome { return capture.image }
+            return nil
+        }
+    }
+
+    /// A selected region stays open in the preview, the editor or a pin, so it
+    /// must not keep the whole display it was cut from.
+    @MainActor private static func regionOwnsItsPixels(_ suite: TestSuite) {
+        let first = CGImageAlphaInfo.premultipliedFirst.rawValue, last = CGImageAlphaInfo.premultipliedLast.rawValue
+        let little = CGBitmapInfo.byteOrder32Little.rawValue
+        let float = CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
+        // Screen captures are 8-bit BGRA; the deeper frames are here to stay untouched.
+        let formats: [(bits: Int, info: UInt32, spaces: [CFString])] = [
+            (8, first | little, [CGColorSpace.sRGB, CGColorSpace.displayP3, CGColorSpace.itur_2020]),
+            (8, CGImageAlphaInfo.noneSkipFirst.rawValue | little, [CGColorSpace.sRGB, CGColorSpace.displayP3]),
+            (8, last, [CGColorSpace.sRGB, CGColorSpace.genericRGBLinear]),
+            (16, last, [CGColorSpace.displayP3]),
+            (16, last | float, [CGColorSpace.extendedLinearDisplayP3, CGColorSpace.itur_2100_PQ]),
+        ]
+        let screen = CGSize(width: 600, height: 400)
+        for format in formats {
+            for name in format.spaces {
+                guard let space = CGColorSpace(name: name), let frame = noise(format.bits, format.info, space) else {
+                    suite.expect(false, "a \(format.bits)-bit \(name) frame can be drawn")
+                    continue
+                }
+                for view in [CGRect(x: 50, y: 30, width: 200, height: 150), CGRect(x: 0, y: 0, width: 1, height: 1),
+                             CGRect(x: 580.5, y: 390.5, width: 40, height: 40), CGRect(x: 33.3, y: 0.4, width: 400.2, height: 299.7),
+                             CGRect(x: 0, y: 0, width: 300, height: 400), CGRect(x: 0, y: 0, width: 599, height: 400)] {
+                    let pixels = ScreenshotSupport.imagePixelRect(fromView: view, viewSize: screen,
+                                                                  imageSize: CGSize(width: 1200, height: 800))
+                    guard let expected = frame.cropping(to: pixels) else { continue }
+                    let still = RegionHost(), live = RegionHost()
+                    still.finishFrozenCrop(at: view, on: .init(frozenImage: frame))
+                    RegionHost.ScreenshotCaptureEngine.display = frame
+                    live.captureLive(displayID: 1, pixelRect: pixels, scale: 2, anchorRect: view)
+                    let deadline = Date().addingTimeInterval(5)
+                    while live.outcome == nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+                    let copies = format.bits == 8 && expected.width * expected.height * 2 <= 1200 * 800
+                    let label = "\(format.bits)-bit \(name) \(expected.width)x\(expected.height)"
+                    for image in [still.captured, live.captured] {
+                        guard let image else { suite.expect(false, "a selected region is captured"); continue }
+                        // A window into the frame still steps by the frame's rows.
+                        if copies {
+                            suite.expect(image.bytesPerRow < frame.bytesPerRow, "a region has rows of its own: \(label)")
+                        } else {
+                            suite.expect(image.bytesPerRow == frame.bytesPerRow && image.bitmapInfo == expected.bitmapInfo,
+                                         "most of a display, or a deeper one, is not copied: \(label)")
+                        }
+                        let bounds = CGRect(x: 0, y: 0, width: expected.width, height: expected.height)
+                        suite.expect(image.width == expected.width && image.height == expected.height
+                                     && image.colorSpace == expected.colorSpace && image.alphaInfo == expected.alphaInfo
+                                     && image.bitsPerComponent == expected.bitsPerComponent
+                                     && image.bitsPerPixel == expected.bitsPerPixel
+                                     && ScreenshotImageLayerTests.bytes(image, in: bounds)
+                                        == ScreenshotImageLayerTests.bytes(expected, in: bounds),
+                                     "a region keeps its size, colour space, depth, alpha and every pixel: \(label)")
+                    }
+                }
+            }
+        }
+        RegionHost.ScreenshotCaptureEngine.display = nil
+        final class Frame { var released = false }
+        let memory = Frame(), bytes = 1200 * 800 * 4
+        let region = autoreleasepool { () -> CGImage? in
+            let provider = CGDataProvider(dataInfo: Unmanaged.passUnretained(memory).toOpaque(),
+                                          data: UnsafeRawPointer(calloc(bytes, 1)!), size: bytes) { info, data, _ in
+                free(UnsafeMutableRawPointer(mutating: data))
+                Unmanaged<Frame>.fromOpaque(info!).takeUnretainedValue().released = true
+            }
+            let frame = CGImage(width: 1200, height: 800, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 4800,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: first | little),
+                                provider: provider!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+            let host = RegionHost()
+            host.finishFrozenCrop(at: CGRect(x: 10, y: 10, width: 200, height: 150), on: .init(frozenImage: frame))
+            return host.captured
+        }
+        suite.expect(memory.released && region?.width == 400, "a region that stays open lets the display's pixels go")
+        withExtendedLifetime(region) {}
+    }
+
+    /// A 1200 by 800 frame with a different colour and alpha at every pixel.
+    private static func noise(_ bits: Int, _ info: UInt32, _ space: CGColorSpace) -> CGImage? {
+        guard let context = CGContext(data: nil, width: 1200, height: 800, bitsPerComponent: bits, bytesPerRow: 0,
+                                      space: space, bitmapInfo: info), let data = context.data else { return nil }
+        var state: UInt64 = 7
+        func next() -> UInt64 { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return state }
+        let count = context.bytesPerRow * context.height
+        if info & CGBitmapInfo.floatComponents.rawValue != 0 {
+            // Half floats from 0 to 4: past 1 is the bright part of an HDR frame.
+            let values = data.bindMemory(to: UInt16.self, capacity: count / 2)
+            for i in 0..<count / 2 { values[i] = i % 4 == 3 ? 0x3C00 : UInt16(next() % 0x4400) }
+        } else if bits == 16 {
+            let values = data.bindMemory(to: UInt16.self, capacity: count / 2)
+            for i in 0..<count / 2 { values[i] = i % 4 == 3 ? .max : UInt16(truncatingIfNeeded: next()) }
+        } else {
+            let alphaFirst = info & CGBitmapInfo.alphaInfoMask.rawValue != CGImageAlphaInfo.premultipliedLast.rawValue
+            let alphaAt = alphaFirst && info & CGBitmapInfo.byteOrderMask.rawValue == 0 ? 0 : 3
+            let skips = info & CGBitmapInfo.alphaInfoMask.rawValue == CGImageAlphaInfo.noneSkipFirst.rawValue
+            let values = data.bindMemory(to: UInt8.self, capacity: count)
+            for i in stride(from: 0, to: count, by: 4) {
+                let random = next(), alpha = skips || random & 3 == 0 ? 255 : random >> 32 & 255
+                for channel in 0..<4 {
+                    values[i + channel] = channel == alphaAt ? UInt8(alpha) : UInt8((random >> (8 * channel) & 255) * alpha / 255)
+                }
+            }
+        }
+        return context.makeImage()
+    }
+
     static func run(_ suite: TestSuite) {
         historyStopsByBytes(suite)
+        MainActor.assumeIsolated { regionOwnsItsPixels(suite) }
         closingWithInlineText(suite)
         if ProcessInfo.processInfo.environment["VORSSAINT_SCREENSHOT_MEMORY_SMOKE"] == "1" {
             largeCanvasHistory(suite)
