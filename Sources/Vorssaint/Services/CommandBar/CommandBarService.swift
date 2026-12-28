@@ -3538,7 +3538,7 @@ final class CommandBarService: ObservableObject {
     /// purgeable, which can take a moment on a full disk. It is read away
     /// from the main thread and the row picks it up on the next pass.
     private func refreshStorageAnswer(for id: UUID) {
-        DispatchQueue.global(qos: .utility).async { [weak self] in
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let space = CommandBarCatalog.readBootVolumeSpace()
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -3562,7 +3562,7 @@ final class CommandBarService: ObservableObject {
     /// reason as the storage and Wi-Fi passes: none of it belongs on the
     /// keystroke that opens the bar.
     private func refreshSystemAnswers(for id: UUID) {
-        DispatchQueue.global(qos: .utility).async { [weak self] in
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let battery = SystemInfo.batterySnapshot()
             let memory = AppFeature.monitorMemory.isAvailable ? SystemInfo.memoryUsage() : nil
             DispatchQueue.main.async {
@@ -3591,7 +3591,7 @@ final class CommandBarService: ObservableObject {
     /// gathered in the background instead of paying for it on the keystroke
     /// that opens the bar.
     private func refreshWiFiState(for id: UUID) {
-        DispatchQueue.global(qos: .utility).async { [weak self] in
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let state = CommandBarExtras.readWiFiPowerState()
             DispatchQueue.main.async {
                 guard let self, CommandBarExtras.cachedWiFiPower != state else { return }
@@ -3609,7 +3609,7 @@ final class CommandBarService: ObservableObject {
     /// Trash row reads the cached answer.
     private func refreshAutomationStatus(for id: UUID) {
         guard AppFeature.quickToggles.isAvailable else { return }
-        DispatchQueue.global(qos: .utility).async { [weak self] in
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let denied = Permissions.automationStatus(for: .finder) == .denied
             DispatchQueue.main.async {
                 guard let self, self.finderAutomationDenied != denied else { return }

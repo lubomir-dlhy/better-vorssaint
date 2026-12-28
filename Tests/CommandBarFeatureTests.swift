@@ -3200,6 +3200,11 @@ enum CommandBarFeatureTests {
             suite.expect(stored >= 0 && guarded > stored,
                    "\(pass) stores the whole sample before it decides whether the rows changed")
         }
+        for pass in ["refreshStorageAnswer", "refreshSystemAnswers", "refreshWiFiState", "refreshAutomationStatus"] {
+            let body = commandBarCode.components(separatedBy: "private func \(pass)(").last ?? ""
+            suite.expect(body.components(separatedBy: ".async {").first?.contains("qos: .userInitiated") == true,
+                         "\(pass) fills a row of the open bar ahead of background work")
+        }
 
     }
 }
