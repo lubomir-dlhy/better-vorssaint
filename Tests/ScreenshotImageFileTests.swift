@@ -76,6 +76,11 @@ enum ScreenshotImageFileTests {
                                                preferredFormat: .jpeg), format: .jpeg, suite: suite)
             checkDrag(Service.dragItemProvider(image: opaque, scale: 2, strings: .enUS),
                       format: .png, suite: suite)
+            let ready = ScreenshotImageFile(data: Data("ready".utf8), format: .png)
+            let readyFile = Service.temporaryExportFile(image: opaque, scale: 2, strings: .enUS, encoded: ready)
+            suite.expect(readyFile?.pathExtension == "png" && readyFile.flatMap { try? Data(contentsOf: $0) } == ready.data,
+                         "an encoded picture is written as it is")
+            if let readyFile { try? FileManager.default.removeItem(at: readyFile.deletingLastPathComponent()) }
             context.clear(CGRect(x: 3, y: 4, width: 1, height: 1))
             checkDrag(Service.dragItemProvider(image: context.makeImage()!, scale: 2,
                                                strings: .enUS, preferredFormat: .jpeg),

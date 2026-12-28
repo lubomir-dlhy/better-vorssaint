@@ -69,12 +69,18 @@ enum ScreenshotPreviewEncodeTests {
 
     enum ScreenshotPinController {
         static let shared = Pins()
-        struct Pins { func pin(image: CGImage, scale: CGFloat) {} }
+        final class Pins {
+            func pin(image: CGImage, scale: CGFloat) {}
+            func remove(_ pin: NSWindow) {}
+            func refreshEscapeMonitor() {}
+            func closeAll() {}
+        }
     }
 
     final class ScreenshotQuickPreviewController {
         enum Action { case edit, pin, copy, save, saveAndCopy, discard }
         let action: (Action) -> Set<Action>
+        let shareFile: () -> URL?
 
         init(capture: ScreenshotSelectionController.Capture, strings: ScreenshotFeatureStrings,
              defaultAction: ScreenshotDefaultAction, completedActions: Set<Action>,
@@ -83,6 +89,7 @@ enum ScreenshotPreviewEncodeTests {
                                @escaping @MainActor (ScreenshotShareRecord?) -> Void) -> Void,
              shareFile: @escaping () -> URL?, onClose: @escaping () -> Void) {
             self.action = action
+            self.shareFile = shareFile
         }
 
         func show() {}
@@ -96,8 +103,30 @@ enum ScreenshotPreviewEncodeTests {
         func discardLatestCapture(_ capture: UUID?) {}
         func shareDirect(_ capture: ScreenshotSelectionController.Capture, duration: ScreenshotShareDuration,
                          completion: @escaping @MainActor (ScreenshotShareRecord?) -> Void) {}
-        static func temporaryExportFile(image: CGImage, scale: CGFloat,
-                                        strings: ScreenshotFeatureStrings) -> URL? { nil }
+        static var exported: (image: CGImage, encoded: ScreenshotImageFile?)?
+        static func temporaryExportFile(image: CGImage, scale: CGFloat, strings: ScreenshotFeatureStrings,
+                                        encoded: ScreenshotImageFile? = nil) -> URL? {
+            exported = (image, encoded)
+            return URL(fileURLWithPath: "/shared.png")
+        }
+    }
+
+    enum ScreenshotService {
+        static var dragged: ScreenshotImageFile?
+        static func dragItemProvider(image: CGImage, scale: CGFloat, strings: ScreenshotFeatureStrings,
+                                     encoded: ScreenshotImageFile? = nil) -> NSItemProvider? {
+            dragged = encoded
+            return NSItemProvider()
+        }
+    }
+
+    class DragState {
+        let capture: ScreenshotSelectionController.Capture
+        let strings = ScreenshotFeatureStrings.enUS
+        var pointerInside = false
+        var dismissWork: DispatchWorkItem?
+        init(_ capture: ScreenshotSelectionController.Capture) { self.capture = capture }
+        func scheduleAutoDismiss() {}
     }
 
     static func run(_ suite: TestSuite) {
@@ -162,9 +191,50 @@ enum ScreenshotPreviewEncodeTests {
         }
 
         ScreenshotRenderer.reset()
+        let (sharing, sharedPNG) = present(0.4)
+        waitForEncode()
+        suite.expect(sharing.preview?.shareFile() != nil && State.exported?.encoded?.data == sharedPNG
+            && State.exported?.encoded?.format == .png && ScreenshotRenderer.encodes == (0, 1),
+                     "the share sheet gets the picture Copy and Save use without encoding it again")
+
+        let raw = image(0.45)
+        let rawPNG = ScreenshotPreviewProductionRenderer.pngData(from: raw, scale: 2)!
+        for hovers in [true, false] {
+            for downscale in [false, true] {
+                ScreenshotRenderer.reset()
+                ScreenshotService.dragged = nil
+                defaults.set(downscale, forKey: DefaultsKey.screenshotDownscale)
+                let drag = Drag(.init(image: raw, scale: 2, anchorRect: .zero))
+                if hovers {
+                    drag.hoverChanged(true)
+                    waitForEncode()
+                }
+                suite.expect(drag.dragItem() != nil && ScreenshotService.dragged?.data == rawPNG
+                    && ScreenshotRenderer.encodes == (hovers ? (0, 1) : (1, 0)),
+                             "a drag carries the capture at full size, encoded once when the pointer arrives")
+            }
+        }
+        defaults.set(false, forKey: DefaultsKey.screenshotDownscale)
+
+        ScreenshotRenderer.reset()
+        let pin = ScreenshotPinWindow(image: raw, scale: 2, controller: ScreenshotPinController.shared)
+        usleep(20_000)
+        suite.expect(ScreenshotRenderer.encodes == (0, 0), "a pin nobody touches is not encoded")
+        let click = NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                       windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        suite.expect(pin.contentView?.menu(for: click)?.items.isEmpty == false, "a pin still offers its menu")
+        waitForEncode()
+        for _ in 0..<2 { pin.copyImage() }
+        suite.expect(pasteboard.data(forType: .png) == rawPNG && ScreenshotRenderer.encodes == (0, 1),
+                     "opening a pin's menu encodes it once for every copy that follows")
+
+        ScreenshotRenderer.reset()
         let (resized, large) = present(0.5)
         waitForEncode()
         defaults.set(true, forKey: DefaultsKey.screenshotDownscale)
+        suite.expect(resized.preview?.shareFile() != nil && State.exported?.encoded == nil
+            && State.exported?.image.width == 32,
+                     "sharing after a downscale choice sends the smaller picture")
         suite.expect(resized.preview?.action(.copy) == [.copy]
             && pasteboard.data(forType: .png).flatMap(NSBitmapImageRep.init(data:))?.pixelsWide == 32
             && pasteboard.data(forType: .png) != large,

@@ -16,7 +16,10 @@ enum ScreenshotPreviewHoverTests {
         var deletingShare = false
     }
 
+    struct DragPNG { func start() {} }
+
     class State {
+        let dragPNG = DragPNG()
         var pointerInside = false
         var systemSharing = false
         var dismissWork: DispatchWorkItem?
