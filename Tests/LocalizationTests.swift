@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Combine
 import Foundation
 
 enum LocalizationTests {
@@ -349,8 +350,65 @@ enum LocalizationTests {
         }
     }
 
+    private static func stackAddress(_ text: String) -> Int {
+        var marker: UInt8 = 0
+        return withUnsafeMutablePointer(to: &marker) { Int(bitPattern: $0) }
+    }
+
+    private static func stackAddressWhileReading(_ l10n: L10n) -> Int {
+        _ = stackAddress(l10n.s.menuEdit)
+        _ = stackAddress(l10n.s.menuCopy)
+        return stackAddress(l10n.s.menuQuit)
+    }
+
+    static func currentCatalogChecks(_ suite: TestSuite) {
+        let l10n = L10n.shared
+        let original = l10n.language
+        defer { l10n.language = original }
+
+        for (language, strings) in languages + languages.reversed() {
+            l10n.language = language
+            suite.expect(fields(l10n.s) == fields(strings), "the current catalog is the \(language.rawValue) one")
+        }
+
+        // A copied catalog has to land in the reader's stack frame.
+        let stack = stackAddress("") - stackAddressWhileReading(l10n)
+        suite.expect(stack < MemoryLayout<Strings>.size,
+                     "reading strings does not copy the whole catalog (\(stack) bytes of stack)")
+        // With copies, the background read below overflows its 512 KB stack.
+        guard stack < MemoryLayout<Strings>.size else { return }
+
+        l10n.language = .enUS
+        var announced: [String] = []
+        let publisher = l10n.$language.dropFirst().sink { _ in announced.append(l10n.s.menuQuit) }
+        let saved = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: UserDefaults.standard, queue: nil) { _ in
+                announced.append(l10n.s.menuQuit)
+            }
+        l10n.language = .sk
+        publisher.cancel()
+        NotificationCenter.default.removeObserver(saved)
+        suite.expect(announced.first == Strings.enUS.menuQuit && announced.last == Strings.sk.menuQuit,
+                     "publishers still see the old catalog and saved-setting observers the new one")
+
+        let expected = Set(languages.map { $0.1.menuQuit })
+        let finished = DispatchSemaphore(value: 0)
+        let start = DispatchSemaphore(value: 0)
+        var strays = 0
+        DispatchQueue.global().async {
+            start.signal()
+            for _ in 0..<20_000 where !expected.contains(l10n.s.menuQuit) { strays += 1 }
+            finished.signal()
+        }
+        start.wait()
+        for (language, _) in languages { l10n.language = language }
+        finished.wait()
+        suite.expect(strays == 0, "a background reader always gets a whole string while the language changes")
+    }
+
     static func run(_ suite: TestSuite) {
         recorderQualityChecks(suite)
+        currentCatalogChecks(suite)
         formattingChecks(suite)
         systemLanguageChecks(suite)
         catalanChecks(suite)

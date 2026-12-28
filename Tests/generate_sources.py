@@ -2047,9 +2047,8 @@ def main():
           + "final class UpdateService: ObservableObject {\nstatic let shared = UpdateService()\n"
           + declaration(update, "    enum State:")
           + "@Published var state: State = .idle\n}\n"
-          + "final class L10n: ObservableObject {\nstatic let shared = L10n()\n@Published var language = AppLanguage.enUS\n"
-          + declaration("Sources/Vorssaint/Core/Localization.swift", "    var s: Strings")
-          + "}\nfinal class Service: State {\n"
+          + declaration("Sources/Vorssaint/Core/Localization.swift", "final class L10n:")
+          + "final class Service: State {\n"
           + declaration(notch, "    func showUpdate()")
           + "}\n"
           + declaration(update_view, "struct NotchUpdateControl:")
