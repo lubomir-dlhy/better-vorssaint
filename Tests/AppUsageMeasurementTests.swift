@@ -9,6 +9,9 @@ import Foundation
 /// stopped part way never reports, or leaves behind, the size it had counted.
 enum AppUsageMeasurementTests {
     static func run(_ suite: TestSuite) {
+        let waited = (try? String(contentsOfFile: "Sources/Vorssaint/UI/Uninstall/AppPickerView.swift", encoding: .utf8)) ?? ""
+        suite.expect(waited.components(separatedBy: #"DispatchQueue.global(qos: .userInitiated).async"#).count == 3,
+                     "the open picker's sizes do not wait behind other apps' work")
         let fm = FileManager.default
         let root = fm.temporaryDirectory
             .appendingPathComponent("vorssaint-usage-\(UUID().uuidString)", isDirectory: true)
