@@ -2729,6 +2729,21 @@ struct UpdateBanner: View {
 
 // MARK: - Keep awake
 
+/// Redraws the time left every second while it can be seen. The closed popover
+/// and Settings window keep their views, which would count down unseen.
+struct KeepAwakeCountdown<Content: View>: View {
+    let isShown: Bool
+    @ViewBuilder let content: () -> Content
+
+    static func schedule(isShown: Bool, from start: Date = .now) -> PeriodicTimelineSchedule {
+        .periodic(from: start, by: isShown ? 1 : 86_400)
+    }
+
+    var body: some View {
+        TimelineView(Self.schedule(isShown: isShown)) { _ in content() }
+    }
+}
+
 struct KeepAwakeCard: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var awake = KeepAwakeManager.shared
@@ -2751,6 +2766,10 @@ struct KeepAwakeCard: View {
     /// An edit not started yet; only starting saves it, so the switch keeps
     /// restarting the session that actually ran.
     @State private var untilDraft: Date?
+    @ObservedObject private var panelFocus = MenuPanelFocus.shared
+    @Environment(\.notchPresentation) private var inNotch
+
+    private var isShown: Bool { inNotch || panelFocus.popoverIsVisible }
 
     /// Only the hour and minute matter; `resolvedUntilDate` picks the next one.
     private var untilTime: Binding<Date> {
@@ -3042,7 +3061,7 @@ struct KeepAwakeCard: View {
                     Text(automationStrings.activeStatus(for: awake.activeAutomationConditions,
                                                         waitingForPower: awake.waitingForPower))
                 } else if let end = awake.endDate {
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    KeepAwakeCountdown(isShown: isShown) {
                         Text("\(l10n.s.keepAwakeEndsIn) \(Self.remainingText(until: end))")
                     }
                 } else {
@@ -3076,7 +3095,7 @@ struct KeepAwakeCard: View {
                 .opacity(selected && awake.endDate != nil ? 0 : 1)
                 .overlay {
                     if selected, let end = awake.endDate {
-                        TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        KeepAwakeCountdown(isShown: isShown) {
                             Text(Self.countdownText(until: end))
                                 .fixedSize()
                         }

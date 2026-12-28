@@ -12,6 +12,7 @@ struct EnergySettings: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var features = FeatureRuntime.shared
     @ObservedObject private var awake = KeepAwakeManager.shared
+    @ObservedObject private var settingsWindow = SettingsWindowVisibility.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var extraBrightness = ExtraBrightnessService.shared
     @ObservedObject private var brightness = BrightnessService.shared
@@ -128,7 +129,7 @@ struct EnergySettings: View {
             // A running countdown only while there is one to run down; an
             // automatic session names its condition instead, as in the panel.
             if awake.isActive, awake.sessionTrigger != .automation, let end = awake.endDate {
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                KeepAwakeCountdown(isShown: settingsWindow.isVisible) {
                     sessionRow(status: "\(l10n.s.keepAwakeEndsIn) \(KeepAwakeCard.remainingText(until: end))")
                 }
             } else {
