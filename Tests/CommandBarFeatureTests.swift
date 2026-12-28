@@ -1130,6 +1130,12 @@ enum CommandBarFeatureTests {
             patterns: ["node_modules"],
             isPackage: { _ in false }) == ["/x/a.md", "/x/c.md"],
                "one path is one row, and what is filtered stays filtered")
+        let buildsRows = ((try? String(
+            contentsOfFile: "Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift", encoding: .utf8)) ?? "")
+            .components(separatedBy: "static func fileEntries(").dropFirst().first?
+            .components(separatedBy: "run: {").first ?? ""
+        suite.expect(buildsRows.contains("lastPathComponent") && !buildsRows.contains("URL(fileURLWithPath"),
+               "naming up to 200 found files asks nothing of the disk they are on")
         suite.expect(CommandBarFileSearchSupport.shouldPublishResult(for: "new", currentQuery: "new")
                 && !CommandBarFileSearchSupport.shouldPublishResult(
                     for: "old", currentQuery: "new")
