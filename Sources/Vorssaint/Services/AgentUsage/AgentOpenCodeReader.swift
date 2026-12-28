@@ -202,7 +202,10 @@ enum AgentOpenCodeReader {
                 cursor.openCode.tail.append((rowid, id))
                 if cursor.openCode.tail.count > tailLength { cursor.openCode.tail.removeFirst() }
             }
-            handOver(stmt, cursor: cursor, now: now, version2: version2, line: line)
+            // A first read can cover months of messages in one block of the queue.
+            autoreleasepool {
+                handOver(stmt, cursor: cursor, now: now, version2: version2, line: line)
+            }
         }
     }
 
