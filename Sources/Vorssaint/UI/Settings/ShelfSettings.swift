@@ -168,12 +168,13 @@ struct ShelfSettings: View {
                 }
 
                 Section(l10n.s.shelfExclusionsTitle) {
-                    if sortedExclusions.isEmpty {
+                    let exclusions = sortedExclusions
+                    if exclusions.isEmpty {
                         Text(l10n.s.shelfExclusionsEmpty)
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(sortedExclusions, id: \.self) { bundleID in
+                        ForEach(exclusions, id: \.self) { bundleID in
                             HStack(spacing: 9) {
                                 Image(nsImage: InstalledApps.icon(for: bundleID))
                                     .resizable()
@@ -217,10 +218,7 @@ struct ShelfSettings: View {
     }
 
     private var sortedExclusions: [String] {
-        shelf.automaticExclusions.sorted {
-            InstalledApps.name(for: $0)
-                .localizedCaseInsensitiveCompare(InstalledApps.name(for: $1)) == .orderedAscending
-        }
+        InstalledApps.sortedByName(shelf.automaticExclusions)
     }
 
     private var appPickerSheet: some View {

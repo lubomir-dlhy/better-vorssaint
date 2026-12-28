@@ -696,6 +696,7 @@ enum AppManagementFeatureTests {
                "an app is named from the file manager's name without its .app")
         suite.expect(InstalledApps.name(for: "com.example.not-installed.app") == "com.example.not-installed.app",
                "an identifier that names no installed app is shown as it is, even when it ends in .app")
+        checkAppNameSorting(suite)
         for path in ["Sources/Vorssaint/UI/Uninstall/UninstallerView.swift",
                      "Sources/Vorssaint/UI/MenuPanel/PanelUninstallerView.swift"] {
             let pickerSource = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
@@ -2283,6 +2284,28 @@ enum AppManagementFeatureTests {
                "panel item order keeps saved valid items first and appends defaults")
 
         runNonModalAlertChecks(suite)
+    }
+
+    private static func checkAppNameSorting(_ suite: TestSuite) {
+        let names = ["java", "Java", "éclair", "Eclair", "zoom", "Zoom", "", "App 10", "App 2", "Ångström", "日本", "ß", "SS"]
+        let identities = (0..<120).map { "id.\(($0 * 37) % 120)" }
+        func nameOf(_ identity: String) -> String { names[(Int(identity.dropFirst(3)) ?? 0) % names.count] }
+        var lookups = 0
+        let sorted = InstalledApps.sortedByName(identities) { lookups += 1; return nameOf($0) }
+        suite.expect(lookups == identities.count, "sorting a list of apps by name reads each name once")
+        suite.expect(sorted == identities.sorted {
+            nameOf($0).localizedCaseInsensitiveCompare(nameOf($1)) == .orderedAscending
+        }, "apps sort by name as before, equal names in the order they came in")
+        suite.expect(InstalledApps.sortedByName(identities.sorted(), name: nameOf) == identities.sorted {
+            let byName = nameOf($0).localizedCaseInsensitiveCompare(nameOf($1))
+            return byName == .orderedSame ? $0 < $1 : byName == .orderedAscending
+        }, "apps handed over in identity order keep it where their names are equal")
+        for file in ["AppBundleList", "AutoQuitSettings", "QuitAllExceptionsList", "ShelfSettings"] {
+            let source = (try? String(contentsOfFile: "Sources/Vorssaint/UI/Settings/\(file).swift", encoding: .utf8)) ?? ""
+            suite.expect(source.contains("InstalledApps.sortedByName(")
+                    && !source.contains("localizedCaseInsensitiveCompare(InstalledApps.name"),
+                   "\(file) does not look app names up while comparing them")
+        }
     }
 
     private static func checkCoreServicesDiscovery(_ suite: TestSuite) {

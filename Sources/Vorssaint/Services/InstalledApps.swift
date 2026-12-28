@@ -144,6 +144,15 @@ enum InstalledApps {
         return displayName(fromFinderName: finderName(url.path))
     }
 
+    /// Reads each name once: a lookup asks LaunchServices and Finder, too slow
+    /// to repeat inside the comparison. Equal names keep the order they came in.
+    static func sortedByName(_ identities: [String],
+                             name: (String) -> String = { InstalledApps.name(for: $0) }) -> [String] {
+        identities.map { (identity: $0, name: name($0)) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .map(\.identity)
+    }
+
     static func icon(for bundleID: String) -> NSImage {
         if let url = fileURL(forIdentity: bundleID) {
             return NSWorkspace.shared.icon(forFile: url.path)

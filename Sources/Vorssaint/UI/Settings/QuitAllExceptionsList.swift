@@ -25,8 +25,9 @@ struct QuitAllExceptionsList: View {
     }
 
     var body: some View {
+        let exceptions = sortedExceptions
         DisclosureGroup(isExpanded: $isExpanded) {
-            ForEach(sortedExceptions, id: \.self) { bundleID in
+            ForEach(exceptions, id: \.self) { bundleID in
                 HStack(spacing: 9) {
                     Image(nsImage: InstalledApps.icon(for: bundleID))
                         .resizable()
@@ -67,8 +68,8 @@ struct QuitAllExceptionsList: View {
             HStack {
                 Text(strings.exceptionsTitle)
                 Spacer()
-                if !sortedExceptions.isEmpty {
-                    Text("\(sortedExceptions.count)")
+                if !exceptions.isEmpty {
+                    Text("\(exceptions.count)")
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
@@ -80,13 +81,9 @@ struct QuitAllExceptionsList: View {
     }
 
     private var sortedExceptions: [String] {
-        AutoQuitSupport.visibleExceptions(service.quitAllExceptions) {
+        InstalledApps.sortedByName(AutoQuitSupport.visibleExceptions(service.quitAllExceptions) {
             InstalledApps.url(for: $0) != nil
-        }
-        .sorted {
-            InstalledApps.name(for: $0).localizedCaseInsensitiveCompare(InstalledApps.name(for: $1))
-                == .orderedAscending
-        }
+        })
     }
 
     private var appPickerSheet: some View {

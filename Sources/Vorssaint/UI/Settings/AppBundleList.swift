@@ -129,13 +129,9 @@ struct AppBundleList<Accessory: View>: View {
     }
 
     private var sortedBundleIDs: [String] {
-        bundleIDs.sorted {
-            let byName = InstalledApps.name(for: $0)
-                .localizedCaseInsensitiveCompare(InstalledApps.name(for: $1))
-            // Equal display names — three runtimes all named "java" — fall
-            // back to the identity so the rows hold one order between renders.
-            return byName == .orderedSame ? $0 < $1 : byName == .orderedAscending
-        }
+        // Equal display names — three runtimes all named "java" — fall
+        // back to the identity so the rows hold one order between renders.
+        InstalledApps.sortedByName(bundleIDs.sorted())
     }
 
     private var appPickerSheet: some View {
