@@ -175,7 +175,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         waveformTask?.cancel()
         let duration = duration
         let asset = sourceAsset
-        waveformTask = Task.detached(priority: .utility) { [weak self] in
+        waveformTask = Task.detached(priority: .userInitiated) { [weak self] in
             var waveforms: [RecorderAudioSource: [Float]] = [:]
             for source in RecorderAudioSource.allCases {
                 guard let track = tracks[source], !Task.isCancelled else { continue }
