@@ -163,7 +163,12 @@ def main():
           + resolver_constants
           + "".join(declaration(resolver, prefix).replace("private static", "static", 1)
                     for prefix in ["    static func elementsOnHiddenSpace(",
+                                   "    final class HiddenSpaceMemory {",
+                                   "    static func rememberedElementsOnHiddenSpace(",
                                    "    static func prepareForRequest("])
+              .replace("memory: HiddenSpaceMemory = hiddenSpaceMemory", "memory: HiddenSpaceMemory")
+          + "}\nextension SwitcherFullscreenScopeTests.Resolver {\n"
+          + declaration(resolver, "    final class HiddenSpaceMemory {")
           + "}\n")
     recorder = "Sources/Vorssaint/Services/Recorder/ScreenRecorderService.swift"
     write("RecorderPreparation.swift", "import AppKit\nimport CoreFoundation\nextension RecorderPreparationTests {\n"

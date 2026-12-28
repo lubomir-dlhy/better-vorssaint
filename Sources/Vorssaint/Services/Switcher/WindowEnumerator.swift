@@ -892,9 +892,10 @@ enum WindowEnumerator {
                     return CGWindowID(id)
                 })
                 let elements = AXWindowResolver
-                    .elementsOnHiddenSpace(windowIDs: parked, pid: ownerPID,
-                                           budget: hiddenSpaceTitleDeadline - ProcessInfo.processInfo.systemUptime,
-                                           isCancelled: isCancelled)
+                    .rememberedElementsOnHiddenSpace(
+                        windowIDs: parked, pid: ownerPID,
+                        budget: hiddenSpaceTitleDeadline - ProcessInfo.processInfo.systemUptime,
+                        isCancelled: isCancelled)
                 hiddenSpaceElements[ownerPID] = elements
                 var titles: [CGWindowID: String] = [:]
                 for (id, element) in elements {
@@ -974,6 +975,7 @@ enum WindowEnumerator {
         // busy Macs (issue #172). Everything is collected, ordered by the
         // activation MRU, and only then trimmed, so the cap always cuts the
         // least recently used tail.
+        var untitledElements: [CGWindowID: AXUIElement] = [:]
         for info in raw {
             guard let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue, layer == 0,
                   let windowID = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
@@ -1050,6 +1052,7 @@ enum WindowEnumerator {
             }
 
             let title = info[kCGWindowName as String] as? String ?? ""
+            if title.isEmpty, let element = axWindow?.element { untitledElements[windowID] = element }
 
             let appName: String
             let displayTitle: String
@@ -1103,6 +1106,8 @@ enum WindowEnumerator {
                                    isFullscreen: isFullscreen,
                                    frame: frame))
         }
+        // Their titles stay readable through these after a move to another desktop.
+        AXWindowResolver.hiddenSpaceMemory.remember(untitledElements, existing: windowServerSnapshot.windowIDs)
         appendAccessibilityOnlyWindows(to: &windows,
                                        snapshots: accessibilityWindows,
                                        regularApps: regularApps,

@@ -158,6 +158,70 @@ enum AXWindowResolver {
         return element
     }
 
+    /// The app's main thread answers every request of a scan, so found elements
+    /// are kept, and a window a scan missed waits before the next one.
+    final class HiddenSpaceMemory {
+        static let retryDelay: TimeInterval = 60
+        private let lock = NSLock()
+        private var elements: [CGWindowID: AXUIElement] = [:]
+        private var retries: [CGWindowID: TimeInterval] = [:]
+
+        func remember(_ found: [CGWindowID: AXUIElement], existing: Set<CGWindowID>? = nil) {
+            lock.withLock {
+                elements.merge(found) { _, new in new }
+                for id in found.keys { retries[id] = nil }
+                guard let existing else { return }
+                elements = elements.filter { existing.contains($0.key) }
+                retries = retries.filter { existing.contains($0.key) }
+            }
+        }
+
+        func missed(_ ids: Set<CGWindowID>, at now: TimeInterval) {
+            lock.withLock { for id in ids { retries[id] = now + Self.retryDelay } }
+        }
+
+        func forget(_ id: CGWindowID) { lock.withLock { elements[id] = nil } }
+
+        func known(_ ids: Set<CGWindowID>) -> [CGWindowID: AXUIElement] {
+            lock.withLock { elements.filter { ids.contains($0.key) } }
+        }
+
+        func due(_ ids: Set<CGWindowID>, at now: TimeInterval) -> Set<CGWindowID> {
+            lock.withLock { ids.filter { (retries[$0] ?? now) <= now } }
+        }
+    }
+
+    static let hiddenSpaceMemory = HiddenSpaceMemory()
+
+    /// `elementsOnHiddenSpace`, scanning only for windows not found before.
+    static func rememberedElementsOnHiddenSpace(windowIDs: Set<CGWindowID>, pid: pid_t,
+                                                budget: TimeInterval,
+                                                memory: HiddenSpaceMemory = hiddenSpaceMemory,
+                                                isCancelled: () -> Bool = { false }) -> [CGWindowID: AXUIElement] {
+        let deadline = ProcessInfo.processInfo.systemUptime + budget
+        var found: [CGWindowID: AXUIElement] = [:]
+        for (id, element) in memory.known(windowIDs) {
+            guard !isCancelled(), prepareForRequest(element, deadline: deadline) else { continue }
+            var windowID: CGWindowID = 0
+            let result = _AXUIElementGetWindow(element, &windowID)
+            if result == .cannotComplete { return [:] }
+            if result == .success, windowID == id { found[id] = element } else { memory.forget(id) }
+        }
+        let start = ProcessInfo.processInfo.systemUptime
+        let missing = memory.due(windowIDs.subtracting(found.keys), at: start)
+        guard !missing.isEmpty, !isCancelled() else { return found }
+        var answered = true
+        let scanned = elementsOnHiddenSpace(windowIDs: missing, pid: pid, budget: deadline - start,
+                                            onStall: { answered = false }, isCancelled: isCancelled)
+        guard answered else { return [:] }
+        memory.remember(scanned)
+        // A scan cut short by other apps' work proves nothing about its windows.
+        if !isCancelled(), deadline - start >= remoteLookupBudget / 2 {
+            memory.missed(missing.subtracting(scanned.keys), at: ProcessInfo.processInfo.systemUptime)
+        }
+        return found.merging(scanned) { old, _ in old }
+    }
+
     /// Finds exact AXWindow roots in one bounded scan per app. The undocumented
     /// token contains pid, a zero word, the Cocoa marker, then the element id.
     /// Each IPC uses the remaining deadline; an unresponsive app discards the
@@ -167,6 +231,7 @@ enum AXWindowResolver {
     static func elementsOnHiddenSpace(windowIDs: Set<CGWindowID>, pid: pid_t,
                                       budget: TimeInterval = remoteLookupBudget,
                                       limit: UInt64 = remoteElementIDLimit,
+                                      onStall: () -> Void = {},
                                       isCancelled: () -> Bool = { false }) -> [CGWindowID: AXUIElement] {
         let requestedIDs = windowIDs.subtracting([0])
         guard let createWithRemoteToken, !requestedIDs.isEmpty, budget.isFinite, budget > 0,
@@ -186,12 +251,12 @@ enum AXWindowResolver {
                   !isCancelled(), prepareForRequest(element, deadline: deadline) else { continue }
             var windowID: CGWindowID = 0
             let result = _AXUIElementGetWindow(element, &windowID)
-            if result == .cannotComplete { return [:] }
+            if result == .cannotComplete { onStall(); return [:] }
             guard result == .success, requestedIDs.contains(windowID), found[windowID] == nil,
                   !isCancelled(), prepareForRequest(element, deadline: deadline) else { continue }
             var role: CFTypeRef?
             let roleResult = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
-            if roleResult == .cannotComplete { return [:] }
+            if roleResult == .cannotComplete { onStall(); return [:] }
             guard roleResult == .success, role as? String == kAXWindowRole as String else { continue }
             found[windowID] = element
             if found.count == requestedIDs.count { break }
