@@ -92,6 +92,8 @@ enum AppUpdatesContract {
         let reply = Reply()
         service.workQueue.async {
             service.onlineCatalogFindings(for: apps, operatingSystemVersion: "15.7", forceRefresh: refresh) {
+                suite.expect(!refresh || qos_class_self() == QOS_CLASS_USER_INITIATED,
+                             "a check a person asked for reads the catalog ahead of background work")
                 reply.value = $0
                 reply.semaphore.signal()
             }

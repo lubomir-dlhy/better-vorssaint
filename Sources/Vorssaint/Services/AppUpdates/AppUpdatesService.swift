@@ -172,7 +172,8 @@ final class AppUpdatesService: ObservableObject {
         // Let outstanding requests finish, but never start another with stale rules.
         let mayQuery = preferences.requestGuard(in: UserDefaults.standard) { AppFeature.appUpdates.isAvailable }
 
-        workQueue.async { [weak self] in
+        workQueue.async(qos: automatic ? .utility : .userInitiated,
+                        flags: automatic ? [] : .enforceQoS) { [weak self] in
             guard let self else { return }
             let apps = Self.scanInstalledApps(includePublisherFeeds: includeOnlineCatalog,
                                               excludedBundleIDs: excludedBundleIDs)
@@ -570,7 +571,9 @@ final class AppUpdatesService: ObservableObject {
         catalogSession.dataTask(with: request) { [weak self] data, response, _ in
             guard let self else { return }
             let statusCode = (response as? HTTPURLResponse)?.statusCode
-            self.workQueue.async {
+            // Only the scheduled check has nobody waiting.
+            self.workQueue.async(qos: forceRefresh ? .userInitiated : .utility,
+                                 flags: forceRefresh ? .enforceQoS : []) {
                 guard mayQuery(), let entries = AppUpdatesSupport.parseOnlineCatalogResponse(
                     data, statusCode: statusCode) else {
                     completion(SourceResult(items: [], available: false, uncheckedApps: candidates))
