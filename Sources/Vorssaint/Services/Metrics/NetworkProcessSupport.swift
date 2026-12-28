@@ -12,14 +12,16 @@ struct NetworkProcessSample: Equatable {
 }
 
 enum NetworkProcessSupport {
+    /// `-n`: without it nettop asks DNS for the name of every address it met, which it
+    /// never prints here, and waits 5 s when one lookup stays unanswered.
     static let nettopArguments = [
-        "-P", "-d", "-x",
+        "-P", "-d", "-x", "-n",
         "-J", "bytes_in,bytes_out",
         "-L", "1",
         "-s", "1",
     ]
     static let externalNettopArguments = [
-        "-P", "-d", "-x",
+        "-P", "-d", "-x", "-n",
         "-t", "external",
         "-J", "bytes_in,bytes_out",
         "-L", "1",
