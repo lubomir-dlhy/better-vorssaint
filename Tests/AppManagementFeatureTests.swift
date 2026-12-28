@@ -1217,6 +1217,10 @@ enum AppManagementFeatureTests {
                && CleanerPolicy.isExcludedCacheEntry("COM.SPOTIFY.CLIENT")
                && CleanerPolicy.isExcludedCacheEntry("com.spotify.client.helper"),
                "caches holding installed customizations are excluded even when all caches are selected")
+        for own in ["com.vorssaint.utils", "sk.dlhy.vorst", "SK.DLHY.Vorst", "sk.dlhy.vorst.fan-control"] {
+            suite.expect(CleanerPolicy.isExcludedCacheEntry(own) && !CleanerPolicy.precheckCacheEntry(own),
+                         "the app's own cache is never offered: \(own)")
+        }
         suite.expect(!CleanerPolicy.isExcludedCacheEntry("com.vendor.editor")
                && !CleanerPolicy.isExcludedCacheEntry("ms-playwright"),
                "ordinary and downloadable sensitive caches remain available for review")
