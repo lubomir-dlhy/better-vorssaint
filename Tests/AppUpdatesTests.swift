@@ -87,35 +87,23 @@ enum AppUpdatesContract {
         return reply.value ?? .init(items: [], available: false, uncheckedApps: apps)
     }
 
-    /// The kernel's view, which includes a boost from work queued behind. User-initiated work runs at 37, utility at 20.
-    static func threadPriority() -> Int32 {
-        var info = thread_extended_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<thread_extended_info_data_t>.size / MemoryLayout<integer_t>.size)
-        let thread = mach_thread_self()
-        defer { mach_port_deallocate(mach_task_self_, thread) }
-        _ = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                thread_info(thread, thread_flavor_t(THREAD_EXTENDED_INFO), $0, &count)
-            }
-        }
-        return info.pth_priority
-    }
-
     static func catalog(_ apps: [AppUpdatesSupport.InstalledApp], service: Service, refresh: Bool,
                         suite: TestSuite) -> Service.SourceResult {
         let reply = Reply()
+        let before = service.workQueue.sync { service.hurriedReads }
         service.workQueue.async {
             service.onlineCatalogFindings(for: apps, operatingSystemVersion: "15.7", forceRefresh: refresh) {
-                let deadline = Date().addingTimeInterval(refresh ? 5 : 0.05)
-                while threadPriority() < 37, Date() < deadline { usleep(1_000) }
-                suite.expect((threadPriority() >= 37) == refresh,
-                             "only a check a person asked for reads the catalog ahead of background work")
                 reply.value = $0
                 reply.semaphore.signal()
             }
         }
         let finished = reply.semaphore.wait(timeout: .now() + 5) == .success
         suite.expect(finished, "catalog requests finish without a live network")
+        // The empty item is queued from the network callback, so it may land just after the reply.
+        let deadline = Date().addingTimeInterval(refresh ? 5 : 0.05)
+        while service.workQueue.sync(execute: { service.hurriedReads }) == before, Date() < deadline { usleep(1_000) }
+        suite.expect(service.workQueue.sync { service.hurriedReads } == before + (refresh ? 1 : 0),
+                     "only a check a person asked for reads the catalog ahead of background work")
         return reply.value ?? .init(items: [], available: false, uncheckedApps: apps)
     }
 
