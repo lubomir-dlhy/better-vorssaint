@@ -138,6 +138,7 @@ enum DisplaySpeakerVolumeTests {
         var scannedAudio = false
         var audioScanQueued: Bool?
         var speakerLevelRevisions: [String: UInt64] = [:]
+        var newestSpeakerLevels: [String: Double] = [:]
         var speakerSliderIntents: [String: SpeakerSliderFeedback.Request] = [:]
         var pendingAudio: [PendingAudio] = []
         var audioWriteInFlight = false
@@ -335,6 +336,60 @@ enum DisplaySpeakerVolumeTests {
                          && writer.lastPacket == [0x84, 0x03, 0x62, 0, 3, 0xd9],
                          "the single physical write uses the final ceiling and its checksum after the write pause")
         }
+    }
+
+    /// The slider moves again at every transaction, faster than a monitor can answer.
+    private static func checkDragFollowsSlider(_ suite: TestSuite) {
+        let mixer = MixerOutputAdjustmentContract.Mixer()
+        let target = BrightnessSupport.SpeakerTarget(displayID: 7, path: "port-a")
+        let volume = BrightnessSupport.audioVolumeCode, mute = BrightnessSupport.audioMuteCode
+        func drag(_ service: Service, _ levels: [Double], moves: @escaping () -> Bool = { true }) {
+            var left = levels[...]
+            func move() {
+                guard moves(), let level = left.popFirst() else { return }
+                service.requestSpeakers(.set(volume: level, muted: nil), target: target)
+            }
+            service.onRead = { _ in move() }
+            service.onSend = move
+            move()
+            service.finish()
+            while !left.isEmpty { move(); service.finish() }
+        }
+        for muted: Bool? in [false, nil] {
+            let service = connect(mixer, muted: muted)
+            drag(service, (41...70).map { Double($0) / 100 })
+            let heard = service.writes.map(\.value)
+            suite.expect(service.writes.allSatisfy { $0.code == volume } && heard.count >= 20 && heard == heard.sorted()
+                         && service.raw == 70 && service.displays[0].audio?.volume == 0.7,
+                         "the monitor follows a drag that never rests (mute control: \(muted != nil), sent \(heard))")
+        }
+        for (raw, muted): (UInt16, Bool) in [(0, false), (0, true), (40, true)] {
+            let service = connect(mixer, raw: raw, muted: muted)
+            drag(service, (41...70).map { Double($0) / 100 })
+            suite.expect(service.raw == 70 && service.nativeMuted == false
+                         && service.writes.suffix(2) == [Write(volume, 70), Write(mute, BrightnessSupport.audioUnmutedValue)],
+                         "a drag that leaves silence still ends with an unmute (from \(raw), muted \(muted))")
+        }
+
+        var seed: UInt64 = 7
+        func random(_ below: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int((seed >> 33) % UInt64(below))
+        }
+        var wrong: [String] = []
+        for run in 0..<2_000 {
+            let start = UInt16(random(4) == 0 ? 0 : random(100) + 1)
+            let muted: Bool? = [true, false, nil][random(3)]
+            let service = connect(mixer, raw: start, muted: muted)
+            let levels = (0...random(12)).map { _ in random(4) == 0 ? 0 : Double(random(100) + 1) / 100 }
+            drag(service, levels) { random(3) > 0 }
+            let last = UInt16((levels.last! * 100).rounded())
+            if service.raw != last || service.displays[0].audio?.volume != levels.last!
+                || (muted != nil && service.nativeMuted != (last == 0)) {
+                wrong.append("\(run): from \(start) muted \(String(describing: muted)) to \(levels), ended \(service.raw) muted \(String(describing: service.nativeMuted)), sent \(service.writes)")
+            }
+        }
+        suite.expect(wrong.isEmpty, "any drag ends on its last level, muted only at zero: \(wrong.prefix(3))")
     }
 
     private static func checkSliderFeedback(_ suite: TestSuite) {
@@ -1249,6 +1304,7 @@ enum DisplaySpeakerVolumeTests {
         checkSpeakerRefresh(suite)
         checkMuteDiscovery(suite)
         checkInterruptedDDCWrites(suite)
+        checkDragFollowsSlider(suite)
         checkSliderFeedback(suite)
         checkSliderFeedbackOutput(suite)
         checkSliderOutputBeforeObserverUpdate(suite)
