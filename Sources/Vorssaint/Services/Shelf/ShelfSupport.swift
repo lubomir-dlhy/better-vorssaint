@@ -1073,6 +1073,23 @@ enum ShelfPasteboardSupport {
         "org.webmproject.webp": ["webp"], "com.compuserve.gif": ["gif"]
     ]
 
+    /// The dropped picture's own PNG, when encoding it again would only give the
+    /// same picture. Anything unusual (a turned or animated image, a location,
+    /// a damaged file, another format offered first) is left to AppKit.
+    static func storablePNG(from pasteboard: NSPasteboard) -> Data? {
+        guard (pasteboard.types ?? []).first(where: { UTType($0.rawValue)?.conforms(to: .image) == true }) == .png,
+              let data = pasteboard.data(forType: .png),
+              data.suffix(12) == Data([0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetType(source) as String? == UTType.png.identifier,
+              CGImageSourceGetCount(source) == 1,
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              (properties[kCGImagePropertyOrientation] as? Int ?? 1) == 1,
+              properties[kCGImagePropertyGPSDictionary] == nil else { return nil }
+        return data
+    }
+
     /// ImageIO can identify and even render a truncated image. Check the
     /// container boundaries as well as the actual format and a decoded frame.
     static func matchesInlineImage(_ data: Data, type: String) -> Bool {
