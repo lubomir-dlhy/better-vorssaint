@@ -130,5 +130,34 @@ enum SystemMonitorPlanTests {
         suite.expect(monitor.currentPlan(defaults: defaults).needPeripheralBattery,
                      "the island's Battery detail still lists peripherals with the Power row hidden")
         monitor.notchDetailNeeds = .none
+        diskFreeSpace(suite, monitor: monitor, defaults: defaults)
+    }
+
+    private static func diskFreeSpace(_ suite: TestSuite, monitor: Monitor, defaults: UserDefaults) {
+        defaults.set(true, forKey: AppFeature.monitorDisk.availabilityKey)
+        defaults.set(true, forKey: DefaultsKey.menuBarDiskActivity)
+        defaults.set(true, forKey: DefaultsKey.menuBarDiskUsage)
+        for style in DiskMenuBarStyle.allCases {
+            defaults.set(style.rawValue, forKey: DefaultsKey.menuBarDiskStyle)
+            let plan = monitor.currentPlan(defaults: defaults)
+            suite.expect(plan.needDisk && plan.needDiskFreeSpace == (style == .free),
+                         "only the available space style reads free space for the menu bar (\(style.rawValue))")
+        }
+        defaults.set(DiskMenuBarStyle.percent.rawValue, forKey: DefaultsKey.menuBarDiskStyle)
+        defaults.set(true, forKey: DefaultsKey.monitorAlertDisk)
+        suite.expect(monitor.currentPlan(defaults: defaults).needDiskFreeSpace,
+                     "the low space alert always reads free space")
+        defaults.set(false, forKey: DefaultsKey.monitorAlertDisk)
+        monitor.menuPanelNeeds = SystemMonitorPanelNeeds(disk: true)
+        suite.expect(monitor.currentPlan(defaults: defaults).needDiskFreeSpace, "the Disks card reads free space")
+        monitor.menuPanelNeeds = .none
+        monitor.notchDetailNeeds = SystemMonitorPanelNeeds(disk: true)
+        suite.expect(monitor.currentPlan(defaults: defaults).needDiskFreeSpace, "the island's disk page reads free space")
+        monitor.notchDetailNeeds = .none
+        monitor.fullMonitorVisible = true
+        suite.expect(monitor.currentPlan(defaults: defaults).needDiskFreeSpace, "Settings reads free space")
+        defaults.set(false, forKey: AppFeature.monitorDisk.availabilityKey)
+        suite.expect(!monitor.currentPlan(defaults: defaults).needDiskFreeSpace, "an uninstalled Disk monitor reads nothing")
+        monitor.fullMonitorVisible = false
     }
 }

@@ -47,19 +47,32 @@ enum DiskCapacityTests {
         static var metadataReads = 0
         static let metadataRefreshInterval: TimeInterval = 30
         static let backgroundMetadataRefreshInterval: TimeInterval = 3600
+        static let importantFreeReuseInterval: TimeInterval = 300
+        static var ioCounterIDs: [String] = []
+        static var blockCounters: [String: DiskIOCounters] = [:]
+        static var mediaCounters: [String: DiskIOCounters] = [:]
+        static var mediaReads = 0
+        var importantFreeCache: [String: (bytes: UInt64?, readAt: TimeInterval)] = [:]
+        var needsMediaCounters = true
         var metadataCache: [String: (metadata: Sampler.DiskMetadata, updatedAt: TimeInterval, isFull: Bool)] = [:]
 
         static func diskutilInfo(for path: String) -> Sampler.DiskMetadata {
             metadataReads += 1
-            return Sampler.DiskMetadata()
+            var metadata = Sampler.DiskMetadata()
+            metadata.ioCounterIDs = ioCounterIDs
+            return metadata
         }
         static func statfsIdentity(for path: String) -> (bsdName: String?, fileSystemType: String?) {
             ("disk4s1", path == "/" ? "apfs" : "exfat")
         }
-        static func readCounters() -> [String: DiskIOCounters] { [:] }
+        static func readBlockStorageCounters() -> [String: DiskIOCounters] { blockCounters }
+        static func addMediaCounters(to counters: inout [String: DiskIOCounters]) {
+            mediaReads += 1
+            counters.merge(mediaCounters) { block, _ in block }
+        }
         func ratesAndTotals(for diskID: String, counters: DiskIOCounters, now: TimeInterval)
             -> (readBytesPerSec: Double?, writeBytesPerSec: Double?, totalRead: UInt64?, totalWritten: UInt64?) {
-            (nil, nil, nil, nil)
+            (nil, nil, counters.read, counters.written)
         }
     }
 
@@ -79,6 +92,9 @@ enum DiskCapacityTests {
             Fixture.volumes = []
             Fixture.importantReads = []
             Fixture.metadataReads = 0
+            Fixture.ioCounterIDs = []
+            Fixture.blockCounters = [:]
+            Fixture.mediaCounters = [:]
         }
         let sampler = Sampler()
         var external = URL()
@@ -180,9 +196,73 @@ enum DiskCapacityTests {
         external.values.volumeTotalCapacity = 0
         suite.expect(sample([external]).isEmpty, "a zero total is not a measurable volume")
 
+        freeSpaceReads(suite)
+        counterReads(suite)
         alertTiming(suite, sample: sample)
         alertVolumes(suite, sample: sample)
         alertDelivery(suite, sample: sample)
+    }
+
+    private static func freeSpaceReads(_ suite: TestSuite) {
+        let sampler = Sampler()
+        var disk = URL()
+        disk.values.volumeAvailableCapacity = 100_000_000_000
+        disk.values.volumeAvailableCapacityForImportantUsage = 300_000_000_000
+        func sample(_ now: TimeInterval, refresh: Bool = false) -> DiskDeviceReading? {
+            Fixture.volumes = [disk]
+            Fixture.importantReads = []
+            return sampler.sample(now: now, refreshMetadata: false, refreshFreeSpace: refresh).devices.first
+        }
+        suite.expect(sample(1)?.freeBytes == 300_000_000_000 && Fixture.importantReads.count == 1,
+                     "the first sample reads the reclaimable space even when nothing shows it")
+        disk.values.volumeAvailableCapacity = 90_000_000_000
+        disk.values.volumeAvailableCapacityForImportantUsage = 200_000_000_000
+        let reused = sample(11)
+        suite.expect(Fixture.importantReads.isEmpty && reused?.freeBytes == 300_000_000_000
+                     && reused?.usedBytes == 910_000_000_000,
+                     "disk activity alone reuses the reclaimable space but never the used figure")
+        suite.expect(sample(21, refresh: true)?.freeBytes == 200_000_000_000 && Fixture.importantReads.count == 1,
+                     "a surface that shows or checks free space always gets a current reading")
+        _ = sample(320)
+        suite.expect(Fixture.importantReads.isEmpty, "the reclaimable space is reused for five minutes")
+        _ = sample(321)
+        suite.expect(Fixture.importantReads.count == 1, "the reclaimable space is read again after five minutes")
+        disk.values.volumeUUIDString = "replacement-volume"
+        _ = sample(322)
+        suite.expect(Fixture.importantReads.count == 1, "another volume at the same path never inherits a reading")
+        disk.values.volumeIsReadOnly = true
+        suite.expect(sample(323)?.freeBytes == 90_000_000_000 && Fixture.importantReads.isEmpty,
+                     "a volume remounted read-only drops the reused reading")
+    }
+
+    private static func counterReads(_ suite: TestSuite) {
+        let sampler = Sampler()
+        let internalDisk = URL(path: "/")
+        let external = URL()
+        var now: TimeInterval = 0
+        func sample(_ volumes: [URL]) -> [String: UInt64?] {
+            Fixture.volumes = volumes
+            Fixture.mediaReads = 0
+            now += 10
+            return Dictionary(uniqueKeysWithValues: sampler.sample(now: now, refreshMetadata: false)
+                .devices.map { ($0.mountPath, $0.totalReadBytes) })
+        }
+        Fixture.blockCounters = ["disk0": DiskIOCounters(read: 1, written: 1), "disk4": DiskIOCounters(read: 4, written: 4)]
+        Fixture.mediaCounters = ["disk0": DiskIOCounters(read: 9, written: 9), "disk4s1": DiskIOCounters(read: 5, written: 5)]
+        Fixture.ioCounterIDs = ["disk0", "disk3"]
+        _ = sample([internalDisk])
+        suite.expect(sample([internalDisk])["/"] == 1 && Fixture.mediaReads == 0,
+                     "a volume counted by its storage driver does not read every partition")
+        Fixture.ioCounterIDs = ["disk4s1", "disk4"]
+        let plugged = sample([internalDisk, external])
+        suite.expect(plugged[external.path] == 5 && plugged["/"] == 1 && Fixture.mediaReads == 1,
+                     "a disk plugged in later still prefers its own partition's counters")
+        let steady = sample([internalDisk, external])
+        suite.expect(steady[external.path] == 5 && Fixture.mediaReads == 1,
+                     "the partition counters are read once per sample while a volume needs them")
+        _ = sample([internalDisk])
+        _ = sample([internalDisk])
+        suite.expect(Fixture.mediaReads == 0, "unplugging that disk stops the partition reads")
     }
 
     private static func alertTiming(_ suite: TestSuite, sample: ([URL]) -> DiskReading) {
