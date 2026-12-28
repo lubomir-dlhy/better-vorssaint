@@ -2875,6 +2875,10 @@ def main():
           + declaration(menu_panel, "    private var animates: Bool", scope="private struct FanCoolingSymbol:").replace("private var", "var", 1)
           + "}\n")
 
+    write("NotchSystemValue.swift", "import SwiftUI\nextension NotchSystemValueTests {\n"
+          + next(line for line in (ROOT / "Sources/Vorssaint/UI/Notch/NotchSystemView.swift").read_text().splitlines(keepends=True)
+                 if line.startswith("    private static let valueTransition =")).replace("private ", "", 1)
+          + "}\n")
     # The Developer probe's modes and argument check, outside its development-only file.
     probe = "Sources/Vorssaint/Support/NotchPresentationProbe.swift"
     write("NotchPresentationProbeArguments.swift", "import Foundation\n\nextension NotchPresentationProbeArgumentTests {\n"
