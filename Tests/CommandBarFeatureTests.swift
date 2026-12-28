@@ -205,6 +205,7 @@ enum CommandBarFeatureTests {
     }
 
     static func run(_ suite: TestSuite) {
+        CommandBarWindowsContract.run(suite)
         checkPowerActions(suite)
         checkConfirmationKeys(suite)
         CommandBarMicMuteTests.run(suite)
@@ -3851,6 +3852,74 @@ enum CommandBarKillProcessOrderContract {
             suite.expect(service.killProcessEntries == expected,
                          "the Command Bar lists processes in the Kill Process page's \(sort) order, found \(service.killProcessEntries)")
         }
+    }
+}
+
+/// Runs the production load of the open windows, recording which thread reads
+/// the running apps.
+enum CommandBarWindowsContract {
+    enum AppFeature {
+        case switcher, windowLayout
+        var isAvailable: Bool { true }
+    }
+    struct Permissions {
+        static let shared = Permissions()
+        let accessibility = true
+    }
+    struct L10n {
+        static let shared = L10n()
+        let language = AppLanguage.enUS
+    }
+    enum WindowEnumerator {
+        struct Snapshot { var runningApps: [pid_t] = [] }
+        static var appReads: [Bool] = []
+        static var listed: [(apps: [pid_t], onMain: Bool)] = []
+
+        static func runningApplications() -> [pid_t] {
+            appReads.append(Thread.isMainThread)
+            return [7, 8]
+        }
+        static func snapshot(includingRunningApps: Bool = true) -> Snapshot {
+            Snapshot(runningApps: includingRunningApps ? runningApplications() : [])
+        }
+        static func listWindowsForCommandBar(snapshot: Snapshot) -> [SwitcherItem] {
+            listed.append((snapshot.runningApps, Thread.isMainThread))
+            return []
+        }
+    }
+    enum CommandBarCatalog {
+        static func windowEntries(_ windows: [SwitcherItem], bar: CommandBarFeatureStrings) -> [CommandBarEntry] { [] }
+    }
+    class Fixture {
+        struct Lifecycle {
+            func acceptsHomeUpdates(_ id: UUID, isVisible: Bool) -> Bool { isVisible }
+        }
+        let presentationLifecycle = Lifecycle()
+        let presentationID = UUID()
+        let isVisible = true
+        var windowEntries: [CommandBarEntry] = []
+        var windowsLoadedAt: Date?
+        var windowsLoading = false
+        var refreshes = 0
+        func indexEntries() {}
+        func refreshResults() { refreshes += 1 }
+    }
+
+    static func run(_ suite: TestSuite) {
+        let service = Service()
+        service.loadWindowsIfNeeded(for: service.presentationID)
+        service.loadWindowsIfNeeded(for: service.presentationID)
+        let deadline = Date().addingTimeInterval(5)
+        while service.refreshes == 0, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
+        service.loadWindowsIfNeeded(for: service.presentationID)
+        let listed = WindowEnumerator.listed
+        suite.expect(service.refreshes == 1 && listed.count == 1 && listed.first?.apps == [7, 8]
+                     && listed.first?.onMain == false,
+                     "opening the bar lists the windows once, with the running apps at hand: \(listed)")
+        suite.expect(WindowEnumerator.appReads == [false],
+                     "opening the bar never reads the running apps for its windows on the main thread")
     }
 }
 
