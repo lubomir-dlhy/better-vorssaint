@@ -2746,6 +2746,7 @@ def main():
           + "var visibleItems: [QuickLauncherItem] { candidates.filter { $0.feature.isAvailable(in: ReviewDefaults.current) } }\n"
           + 'func hide() { events.append("hide") }\n'
           + availability_declaration(service, "    func run(_ item: QuickLauncherItem)")
+              .replace("QuickToolsSupport.panelHandoffDelay(", "handoffDelay(")
           + declaration(service, "    func prepareForPresentation()")
           + availability_declaration(service, "    func refreshAvailability()")
           + declaration(service, "    private func clampSelection()")

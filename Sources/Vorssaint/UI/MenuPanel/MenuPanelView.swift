@@ -894,10 +894,7 @@ struct UtilitiesSection: View {
                                 permissionAction: permissions.screenRecording ? nil : grantScreenRecordingPermission,
                                 shortcutHint: shortcutHint(.screenOCR),
                                 action: {
-                                    appDelegate()?.closePopover()
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                                        ScreenTextService.shared.capture()
-                                    }
+                                    leavePanel(waiting: 0.2, capture: .text) { ScreenTextService.shared.capture() }
                                 })
         case .screenshot:
             UtilityActionButton(title: FeatureStrings.screenshot(l10n.language).pageTitle,
@@ -914,10 +911,7 @@ struct UtilitiesSection: View {
                                 accessorySystemImage: "clock.arrow.circlepath",
                                 accessoryAction: showRecentCaptures,
                                 action: {
-                                    appDelegate()?.closePopover()
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                                        ScreenshotService.shared.capture()
-                                    }
+                                    leavePanel(waiting: 0.2, capture: .screenshot) { ScreenshotService.shared.capture() }
                                 })
         case .screenRecorder:
             UtilityActionButton(title: screenRecorderTitle,
@@ -937,10 +931,7 @@ struct UtilitiesSection: View {
                                 accessorySystemImage: "clock.arrow.circlepath",
                                 accessoryAction: recorder.isRecording ? nil : showRecentCaptures,
                                 action: {
-                                    appDelegate()?.closePopover()
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                                        ScreenRecorderService.shared.toggle()
-                                    }
+                                    leavePanel(waiting: 0.2, capture: .recording) { ScreenRecorderService.shared.toggle() }
                                 })
         case .colorPicker:
             UtilityActionButton(title: l10n.s.colorPickerName,
@@ -951,10 +942,7 @@ struct UtilitiesSection: View {
                                 visibility: $showColorPicker,
                                 shortcutHint: shortcutHint(.colorPicker),
                                 action: {
-                                    appDelegate()?.closePopover()
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                        ColorSamplerService.shared.pick()
-                                    }
+                                    leavePanel(waiting: 0.15, capture: .color) { ColorSamplerService.shared.pick() }
                                 })
         case .cameraPreview:
             UtilityActionButton(title: FeatureStrings.cameraPreview(l10n.language).pageTitle,
@@ -970,10 +958,7 @@ struct UtilitiesSection: View {
                                     : nil,
                                 shortcutHint: shortcutHint(.cameraPreview),
                                 action: {
-                                    appDelegate()?.closePopover()
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                        CameraPreviewService.shared.show()
-                                    }
+                                    leavePanel(waiting: 0.15) { CameraPreviewService.shared.show() }
                                 })
         case .scratchpad:
             UtilityActionButton(title: FeatureStrings.scratchpad(l10n.language).pageTitle,
@@ -984,10 +969,7 @@ struct UtilitiesSection: View {
                                 visibility: $showScratchpad,
                                 shortcutHint: shortcutHint(.scratchpad),
                                 action: {
-                                    appDelegate()?.closePopover()
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                        ScratchpadService.shared.show()
-                                    }
+                                    leavePanel(waiting: 0.15) { ScratchpadService.shared.show() }
                                 })
         case .quickLauncher:
             UtilityActionButton(title: l10n.s.launcherName,
@@ -998,10 +980,7 @@ struct UtilitiesSection: View {
                                 visibility: $showQuickLauncher,
                                 shortcutHint: shortcutHint(.quickLauncher),
                                 action: {
-                                    appDelegate()?.closePopover()
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                        QuickLauncherService.shared.show()
-                                    }
+                                    leavePanel(waiting: 0.15) { QuickLauncherService.shared.show() }
                                 })
         case .commandBar:
             UtilityActionButton(title: FeatureStrings.commandBar(l10n.language).pageTitle,
@@ -1012,10 +991,7 @@ struct UtilitiesSection: View {
                                 visibility: $showCommandBar,
                                 shortcutHint: shortcutHint(.commandBar),
                                 action: {
-                                    appDelegate()?.closePopover()
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                        CommandBarService.shared.show()
-                                    }
+                                    leavePanel(waiting: 0.15) { CommandBarService.shared.show() }
                                 })
         case .portManager:
             UtilityActionButton(title: FeatureStrings.portManager(l10n.language).title,
@@ -1080,6 +1056,14 @@ struct UtilitiesSection: View {
 
     private func showRecentCaptures() {
         showRecentCapturesPanel = true
+    }
+
+    private func leavePanel(waiting usual: TimeInterval, capture tool: ScreenCaptureTool? = nil,
+                            then open: @escaping () -> Void) {
+        let delay = QuickToolsSupport.panelHandoffDelay(usual, capture: tool)
+        // Without a wait there is no time to fade: the panel would close under the tool it opened.
+        appDelegate()?.closePopover(animated: delay > 0)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: open)
     }
 
     private func resetPanelDefaults() {

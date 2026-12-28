@@ -277,12 +277,12 @@ final class QuickLauncherService: ObservableObject {
             MicMuteService.shared.toggle()
         case .screenOCR:
             hide()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + QuickToolsSupport.panelHandoffDelay(0.15, capture: .text)) {
                 ScreenTextService.shared.capture()
             }
         case .screenshot:
             hide()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + QuickToolsSupport.panelHandoffDelay(0.15, capture: .screenshot)) {
                 ScreenshotService.shared.capture()
             }
         case .screenRecorder:
@@ -292,25 +292,25 @@ final class QuickLauncherService: ObservableObject {
             }
         case .colorPicker:
             hide()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + QuickToolsSupport.panelHandoffDelay(0.15, capture: .color)) {
                 ColorSamplerService.shared.pick()
             }
         case .cameraPreview:
             let embedded = CameraPreviewService.shared.showInNotchIfEnabled()
             hide()
             if !embedded {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + QuickToolsSupport.panelHandoffDelay(0.15)) {
                     CameraPreviewService.shared.show()
                 }
             }
         case .scratchpad:
             hide()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + QuickToolsSupport.panelHandoffDelay(0.15)) {
                 ScratchpadService.shared.show()
             }
         case .clipboard:
             hide()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + QuickToolsSupport.panelHandoffDelay(0.1)) {
                 ClipboardHistoryService.shared.showHistoryWindow()
             }
         case .cleaning:
