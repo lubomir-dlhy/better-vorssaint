@@ -25,6 +25,12 @@ enum ClipboardFeatureTests {
         final class Panel: ClipboardShelfPanel {
             var shown = false
             var keyRequests = 0
+            /// AppKit's own animated resize, which returns only once it is over.
+            var waits = 0
+            override func setFrame(_ frame: NSRect, display: Bool, animate: Bool) {
+                if animate { waits += 1 }
+                super.setFrame(frame, display: display, animate: animate)
+            }
             override func orderFrontRegardless() { shown = true }
             override func makeKey() { keyRequests += 1 }
             override func orderOut(_ sender: Any?) { shown = false }
@@ -42,6 +48,8 @@ enum ClipboardFeatureTests {
         var quickLayout = ClipboardHistoryLayout.cards
         var quickPreviewPresented = false
         var adjustingPanelFrame = false
+        var panelDestination: NSRect?
+        var panel: NSPanel? { openingPanel }
         var panelResizeObserver: NSObjectProtocol?
         var panelMoveObserver: NSObjectProtocol?
 
@@ -468,6 +476,7 @@ enum ClipboardFeatureTests {
     static func run(_ suite: TestSuite) {
         ClipboardSensitiveTextPreferenceTests.run(suite)
         cardClicks(suite)
+        PanelResizeTests.run(suite)
         ClipboardPlainPasteTests.run(suite)
         ClipboardPreviewContract.run(suite)
         ClipboardCaptureRestoreTests.run(suite)

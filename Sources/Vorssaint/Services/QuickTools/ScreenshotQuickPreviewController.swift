@@ -468,9 +468,7 @@ final class ScreenshotQuickPreviewController {
             NotchService.shared.updateCaptureHeight(id: presentationID, height: Self.size(showingLink: showingLink).height)
             return
         }
-        panel?.setFrame(previewFrame(for: Self.size(showingLink: showingLink)),
-                        display: true,
-                        animate: true)
+        panel?.glide(to: previewFrame(for: Self.size(showingLink: showingLink)), animated: true)
     }
 
     private func scheduleAutoDismiss() {

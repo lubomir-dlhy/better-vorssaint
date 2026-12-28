@@ -11,3 +11,18 @@ import AppKit
 class OverlayPanel: NSPanel {
     override func accessibilitySubrole() -> NSAccessibility.Subrole? { .unknown }
 }
+
+extension NSWindow {
+    /// Resizes while the app keeps working. `setFrame(_:display:animate:)` returns
+    /// only when its animation is over; this takes the same time in the background,
+    /// and a later call takes over from one still running.
+    func glide(to frame: NSRect, animated: Bool, completion: (() -> Void)? = nil) {
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = animated ? animationResizeTime(frame) : 0
+            animator().setFrame(frame, display: true)
+        }, completionHandler: { [weak self] in
+            self?.invalidateShadow()
+            completion?()
+        })
+    }
+}

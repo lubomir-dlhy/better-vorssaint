@@ -463,7 +463,7 @@ struct NotchScratchpadView: View {
     }
 
     private func presentRename(_ entry: ScratchpadPad) {
-        DispatchQueue.main.async {
+        RunLoop.main.perform {
             let field = NSTextField(string: entry.name)
             field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
             let alert = NSAlert()
@@ -481,7 +481,7 @@ struct NotchScratchpadView: View {
     private func requestClose(_ entry: ScratchpadPad) {
         guard pad.canClosePad else { return }
         guard ScratchpadSupport.requiresCloseConfirmation(entry) else { _ = pad.closePad(entry.id); return }
-        DispatchQueue.main.async {
+        RunLoop.main.perform {
             let alert = NSAlert()
             alert.messageText = text.closePad
             alert.informativeText = String(format: text.deletePadMessageFormat, entry.name)

@@ -219,6 +219,9 @@ final class QuickLauncherService: ObservableObject {
         activeUtility == nil && !isEditing
     }
 
+    /// Where the panel is on its way to, while it is still resizing.
+    private var panelDestination: NSRect?
+
     /// Re-fits the panel to its content when the grid gives way to a hosted
     /// utility (and back), keeping the top edge and horizontal center still.
     func refreshPanelLayout() {
@@ -228,13 +231,16 @@ final class QuickLauncherService: ObservableObject {
             panel.contentViewController?.view.layoutSubtreeIfNeeded()
             let size = panel.contentViewController?.view.fittingSize ?? panel.frame.size
             let screen = NSScreen.pointerVisibleFrame
-            var frame = panel.frame
+            var frame = self.panelDestination ?? panel.frame
             frame.origin.x = frame.midX - size.width / 2
             frame.origin.y = frame.maxY - size.height
             frame.size = size
             frame.origin.x = max(screen.minX + 16, min(frame.origin.x, screen.maxX - size.width - 16))
             frame.origin.y = max(screen.minY + 16, frame.origin.y)
-            panel.setFrame(frame, display: true, animate: true)
+            self.panelDestination = frame
+            panel.glide(to: frame, animated: true) { [weak self] in
+                if self?.panelDestination == frame { self?.panelDestination = nil }
+            }
         }
     }
 
@@ -372,12 +378,13 @@ final class QuickLauncherService: ObservableObject {
         let screen = NSScreen.pointerVisibleFrame
         let x = screen.midX - size.width / 2
         let y = screen.minY + (screen.height - size.height) * 0.62
-        panel.setFrame(NSRect(x: max(screen.minX + 16, min(x, screen.maxX - size.width - 16)),
-                              y: max(screen.minY + 16, y),
-                              width: size.width,
-                              height: size.height),
-                       display: true,
-                       animate: false)
+        // A plain setFrame would lose to a resize still running from before the panel closed.
+        panelDestination = nil
+        panel.glide(to: NSRect(x: max(screen.minX + 16, min(x, screen.maxX - size.width - 16)),
+                               y: max(screen.minY + 16, y),
+                               width: size.width,
+                               height: size.height),
+                    animated: false)
     }
 
     // MARK: - Monitors
