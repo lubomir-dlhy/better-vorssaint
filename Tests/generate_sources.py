@@ -1790,7 +1790,7 @@ def main():
     # The loader, batch loop, catalog matching and fallback resolution stay verbatim.
     write("AppUpdates.swift", "import Foundation\nimport Darwin\nextension AppUpdatesContract {\n"
           + declaration(loader, "final class AppUpdateFeedLoader:")
-          + "final class Service {\nlet workQueue = DispatchQueue(label: \"app-updates.contract\")\n"
+          + "final class Service {\nlet workQueue = DispatchQueue(label: \"app-updates.contract\", qos: .utility)\n"
           + "let clock = Clock()\nstatic let ownPackageTokens: Set<String> = [\"vorssaint\", \"vorssaint@beta\", \"vorssaint-beta\"]\n"
           + "static let onlineCatalogCacheLifetime: TimeInterval = 60 * 60\n"
           + "var onlineCatalogCache: (loadedAt: Foundation.Date, entries: [AppUpdatesSupport.CatalogEntry])?\n"

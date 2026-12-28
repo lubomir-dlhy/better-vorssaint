@@ -571,9 +571,7 @@ final class AppUpdatesService: ObservableObject {
         catalogSession.dataTask(with: request) { [weak self] data, response, _ in
             guard let self else { return }
             let statusCode = (response as? HTTPURLResponse)?.statusCode
-            // Only the scheduled check has nobody waiting.
-            self.workQueue.async(qos: forceRefresh ? .userInitiated : .utility,
-                                 flags: forceRefresh ? .enforceQoS : []) {
+            self.workQueue.async {
                 guard mayQuery(), let entries = AppUpdatesSupport.parseOnlineCatalogResponse(
                     data, statusCode: statusCode) else {
                     completion(SourceResult(items: [], available: false, uncheckedApps: candidates))
@@ -584,6 +582,8 @@ final class AppUpdatesService: ObservableObject {
                                              catalog: entries,
                                              operatingSystemVersion: operatingSystemVersion))
             }
+            // Speeds up the read just queued when a person asked for the check.
+            if forceRefresh { self.workQueue.async(qos: .userInitiated, flags: .enforceQoS) {} }
         }.resume()
     }
 
