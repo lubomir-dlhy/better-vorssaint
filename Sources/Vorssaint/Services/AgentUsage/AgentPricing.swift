@@ -228,6 +228,10 @@ struct AgentPriceList: Equatable {
 enum AgentPricing {
     private static let lock = NSLock()
     private static var installed = AgentPriceList.empty
+    /// Prices `installed` gives, by recorded name; nil for a model it does not know.
+    private(set) static var known: [String: AgentPrice?] = [:]
+    static let maximumKnown = 512
+    private(set) static var tableSearches = 0
 
     /// The list prices come from, safe to read from any thread.
     static var list: AgentPriceList { lock.withLock { installed } }
@@ -238,6 +242,7 @@ enum AgentPricing {
         lock.withLock {
             guard installed != list else { return false }
             installed = list
+            known.removeAll()
             return true
         }
     }
@@ -276,6 +281,19 @@ enum AgentPricing {
         return match.price
     }
 
+    /// The price and the list it came from, read under one lock so an install
+    /// can never leave an old price behind.
+    private static func listed(_ model: String) -> (price: AgentPrice?, list: AgentPriceList) {
+        lock.withLock {
+            if let price = known[model] { return (price, installed) }
+            tableSearches += 1
+            let price = price(for: model, in: installed)
+            if known.count >= maximumKnown { known.removeAll() }
+            known[model] = .some(price)
+            return (price, installed)
+        }
+    }
+
     /// A family matches at a word boundary: "gpt-5" is not "gpt-5.1", and a
     /// number after it names another version, so "claude-opus-5" is not a
     /// later "claude-opus-5-6". A snapshot date after it is the same model.
@@ -291,8 +309,8 @@ enum AgentPricing {
     static func cost(_ billable: AgentBillable, model: String, at date: Date? = nil) -> (cost: Double?, savings: Double) {
         // Activity-only records establish a date, not unpriced token usage.
         if billable.isAggregate && billable.tokens.total == 0 { return (0, 0) }
-        let list = self.list
-        guard let price = price(for: model, in: list) else { return (nil, 0) }
+        let (listedPrice, list) = listed(model)
+        guard let price = listedPrice else { return (nil, 0) }
         let tokens = billable.tokens
         let long = min(max(0, billable.longCacheWrite), tokens.cacheWrite)
         var multiplier: Double
