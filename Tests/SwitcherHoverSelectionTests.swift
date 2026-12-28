@@ -686,13 +686,45 @@ enum SwitcherHoverSelectionTests {
         retrying.closeWindow(retryTarget)
         Activator.closed[0].completion(true)
         Queue.advance(to: 0.2)
-        suite.expect(retrying.closingItemIDs == [retryTarget.id] && Enumerator.reads == 1,
+        suite.expect(retrying.closingItemIDs == [retryTarget.id] && Enumerator.reads == 2,
                      "a window still listed after close keeps its pending state for the retry")
         Enumerator.listed.removeAll { $0.id == retryTarget.id }
         Queue.advance(to: 0.6)
         suite.expect(retrying.sessionActive && retrying.windows.count == 5
-                     && retrying.selectedIndex == 1 && retrying.closingItemIDs.isEmpty && Enumerator.reads == 2,
+                     && retrying.selectedIndex == 1 && retrying.closingItemIDs.isEmpty && Enumerator.reads == 3,
                      "a normal retry updates selection and close state within the same session")
+
+        let leaving = fresh()
+        let leavingTarget = leaving.windows[leaving.selectedIndex]
+        let leavingNext = leaving.windows[leaving.selectedIndex + 1].id
+        leaving.closeSelectedWindow()
+        leaving.commitSession()
+        Enumerator.listed.removeAll { $0.id == leavingTarget.id }
+        Activator.closed[0].completion(true)
+        suite.expect(Activator.activated.isEmpty, "a pending release waits for the list to confirm the close")
+        Queue.advance(to: 0.05)
+        suite.expect(Activator.activated == [leavingNext] && !leaving.sessionActive,
+                     "a pending release goes on as soon as the app no longer lists the closed window")
+        Queue.advance(to: 2)
+        suite.expect(Activator.activated == [leavingNext] && Enumerator.reads == 1,
+                     "the later check finds nothing left to do")
+
+        let stillListed = fresh()
+        let keptTarget = stillListed.windows[2]
+        stillListed.closeWindow(keptTarget)
+        Activator.closed[0].completion(true)
+        Queue.advance(to: 0.05)
+        suite.expect(stillListed.closingItemIDs == [keptTarget.id] && Enumerator.reads == 1,
+                     "an early read that still lists the window decides nothing")
+        Queue.advance(to: 0.87)
+        suite.expect(stillListed.closingItemIDs == [keptTarget.id] && Enumerator.reads == 3,
+                     "an early read keeps every later check at its time")
+        Queue.advance(to: 0.89)
+        suite.expect(stillListed.closingItemIDs.isEmpty && stillListed.windows.count == 6 && Enumerator.reads == 4,
+                     "a window its app kept becomes an ordinary entry again at the same limit")
+        suite.expect(SwitcherSupport.readsCloseEarly(requestedAt: 5, now: 5.05)
+                     && !SwitcherSupport.readsCloseEarly(requestedAt: 5, now: 5.2),
+                     "an app slow to take the close request is not asked an extra time")
 
         let replacedProcess = fresh()
         SwitcherWindowCloseTests.instance += 1

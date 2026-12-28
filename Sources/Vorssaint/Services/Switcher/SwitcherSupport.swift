@@ -831,6 +831,16 @@ enum SwitcherSupport {
             && !displaysAsleep
     }
 
+    /// An app that closes a window drops it from its Accessibility list in the
+    /// same turn, long before the window has faded from the screen.
+    static let earlyCloseReadDelay: TimeInterval = 0.02
+
+    /// An app slow to take the request would also hold up an extra read.
+    static func readsCloseEarly(requestedAt: TimeInterval,
+                                now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        now - requestedAt < 0.1
+    }
+
     /// How long the shortcut must be held before the panel appears. A quick
     /// press can still switch directly without flashing the panel, while zero
     /// gives users who prefer immediate visual feedback an instant surface.

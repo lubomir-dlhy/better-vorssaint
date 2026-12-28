@@ -832,6 +832,19 @@ enum DockPreviewPositionTests {
         suite.expect(oldOwner() == nil && service.isVisible && service.selectedWindowID == 21 && service.pinnedPanels.isEmpty
                      && service.previews.isEmpty,
                      "old close, pin and thumbnail callbacks cannot affect a reopened session with the same window ID")
+        service.beginSession(source)
+        if let shown = service.windows.first {
+            service.closeWindow(shown)
+            service.closeCompletion?(true)
+            var goneBeforeLimit: Bool?
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                goneBeforeLimit = !service.windows.contains(shown)
+            }
+            settle { goneBeforeLimit != nil }
+            suite.expect(goneBeforeLimit == true,
+                         "a closed window's card goes as soon as the app no longer lists the window")
+        }
+        service.beginSession(source)
         let menu = NSMenu()
         service.begin(menu, from: service.panel)
         let menuOwner = service.sessionOwner()
