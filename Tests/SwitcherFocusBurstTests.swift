@@ -11,6 +11,7 @@ enum SwitcherFocusBurstTests {
     static func run(_ suite: TestSuite) {
         model(suite)
         inventory(suite)
+        SwitcherLaunchSeedTests.run(suite)
     }
 
     private static func model(_ suite: TestSuite) {

@@ -50,7 +50,7 @@ final class WindowUseTracker {
     private var shouldStopWatcher = false
     private var pendingStartAfterStop = false
     /// Applications running when the feature came on, handed to the watcher.
-    private var seedRunningPIDs: Set<pid_t> = []
+    private var seedRunningApps: [NSRunningApplication] = []
 
     // Watcher-thread state; never touched from anywhere else.
     private var observer: AXObserver?
@@ -185,10 +185,9 @@ final class WindowUseTracker {
         started = true
         stateLock.withLock { recording = true }
         // Read on the main thread and handed over, so the watcher never has to
-        // ask AppKit for the application list from its own thread.
-        lifecycleLock.withLock {
-            seedRunningPIDs = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
-        }
+        // ask AppKit for the application list from its own thread. It reads the
+        // process numbers: each one is a request to the system.
+        lifecycleLock.withLock { seedRunningApps = NSWorkspace.shared.runningApplications }
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(appActivated(_:)),
                            name: NSWorkspace.didActivateApplicationNotification, object: nil)
@@ -337,10 +336,11 @@ final class WindowUseTracker {
     /// First history of the session: the window server's front-to-back order is
     /// the only account of what was used before the app was even running.
     private func seedFromWindowServer() {
+        let running = Set(lifecycleLock.withLock { seedRunningApps }.map(\.processIdentifier))
         let revision = historyRevision
         reconcile(existingWindows: Set(Self.allWindows()),
                   frontToBack: Self.frontToBack(),
-                  running: lifecycleLock.withLock { seedRunningPIDs }, revision: revision)
+                  running: running, revision: revision)
     }
 
     // MARK: - Accessibility observation (watcher thread only)

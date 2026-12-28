@@ -231,6 +231,12 @@ def main():
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func readFocusedWindow(")
               .replace("private func", "func", 1).replace("WindowActivator.focusedWindowID(for: ", "readAXFocus(")
           + "}\n")
+    write("SwitcherLaunchSeed.swift", "import Foundation\nimport CoreGraphics\n"
+          + "extension SwitcherLaunchSeedTests.Tracker {\n"
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func start()")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift",
+                        "    private func seedFromWindowServer()").replace("private func", "func", 1)
+          + "}\n")
     (OUTPUT / "SwitcherWindowTitles.swift").unlink(missing_ok=True)
     write("SwitcherWindowTitlesContract.swift", "import AppKit\nimport ApplicationServices\n"
           + "extension SwitcherWindowTitleTests {\n"
