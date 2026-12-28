@@ -261,6 +261,7 @@ enum SwitcherRememberedSelectionTests {
     static func run(_ suite: TestSuite) {
         ownWindowScreenChanges(suite)
         backgroundTitles(suite)
+        backgroundMoves(suite)
         openingDuringDiscovery(suite)
         frontmostHelperRules(suite)
         let lifetime = SwitcherNotificationLifetime()
@@ -514,6 +515,117 @@ enum SwitcherRememberedSelectionTests {
         step()
         step(3)
         suite.expect(Windows.reads == [30, 30], "destroying a window cancels only its deferred change")
+    }
+
+    private static func backgroundMoves(_ suite: TestSuite) {
+        typealias Opening = SessionOpening
+        typealias Windows = Opening.WindowEnumerator
+        typealias Work = Opening.DispatchQueue
+        typealias Clock = Opening.Clock
+        let inventory = Opening.SwitcherWindowInventory()
+        let previousTime = Clock.time, previousJobs = Clock.jobs
+        Clock.time = 0
+        Clock.jobs = []
+        Work.useClock = true
+        defer {
+            inventory.stop()
+            Work.useClock = false
+            Clock.time = previousTime
+            Clock.jobs = previousJobs
+            Windows.items = []
+            Windows.reads = []
+            Work.scans.reset()
+            Work.main.deliveries.reset()
+        }
+        func step(_ seconds: TimeInterval) {
+            Clock.advance(to: Clock.time + seconds)
+            Work.scans.drain()
+            Work.main.deliveries.drain()
+        }
+        var published: [String: CGRect] = [:]
+        inventory.onReady = { items in
+            for item in items { published[item.id] = item.frame }
+        }
+        func item(_ x: CGFloat) -> SwitcherItem {
+            .window(id: 1, title: "Dragged", appName: "Editor", pid: 10, isOnScreen: true,
+                    frame: CGRect(x: x, y: 0, width: 400, height: 300))
+        }
+        let other = window(2, pid: 20)
+        func move(_ x: CGFloat) {
+            Windows.items[0] = item(x)
+            Opening.Events.shared.deliver?(.moved(1))
+        }
+        func drag(seconds: Double) {
+            Windows.reads = []
+            for index in 0..<Int(seconds * 60) {
+                move(CGFloat(index))
+                step(1.0 / 60)
+            }
+        }
+        Windows.items = [item(0), other]
+        inventory.start()
+        step(0)
+
+        drag(seconds: 1)
+        step(0.16)
+        print("Window scans for a one second drag: \(Windows.reads.count)")
+        suite.expect(Windows.reads == [10, 10] && published[item(0).id]?.minX == 59,
+                     "a drag reads its first step and the place it settles, at the ordinary delay")
+        step(3)
+        suite.expect(Windows.reads.count == 2, "a settled drag leaves nothing scheduled")
+
+        drag(seconds: 10)
+        step(0.16)
+        suite.expect((3...7).contains(Windows.reads.count) && published[item(0).id]?.minX == 599,
+                     "a window that never rests still gets bounded reads and its final place")
+        step(3)
+
+        Windows.reads = []
+        move(5)
+        step(0.16)
+        suite.expect(Windows.reads == [10] && published[item(0).id]?.minX == 5, "a single move reads at the ordinary delay")
+        move(6)
+        Opening.Events.shared.deliver?(.changed(1))
+        step(0.16)
+        suite.expect(Windows.reads.count == 2 && published[item(0).id]?.minX == 6,
+                     "a window that is reordered during a drag is not held back")
+        step(3)
+
+        Windows.reads = []
+        move(10)
+        step(0.16)
+        move(11)
+        inventory.setSessionActive(true)
+        step(0.16)
+        move(12)
+        step(0.16)
+        move(13)
+        step(0.16)
+        suite.expect(Windows.reads.count == 4 && published[item(0).id]?.minX == 13,
+                     "an open switcher follows every move at the ordinary cadence")
+        inventory.setSessionActive(false)
+        step(3)
+
+        Windows.reads = []
+        move(20)
+        Clock.advance(to: Clock.time + 0.16)
+        Work.scans.drain()
+        move(21)
+        Work.main.deliveries.drain()
+        suite.expect(published[item(0).id]?.minX == 20, "the worker already sampled the earlier place")
+        step(0.4)
+        step(0.4)
+        suite.expect(Windows.reads == [10, 10] && published[item(0).id]?.minX == 21,
+                     "a move during the same app's scan gets a trailing read")
+        step(3)
+
+        Windows.reads = []
+        move(30)
+        step(0.16)
+        move(31)
+        inventory.stop()
+        step(3)
+        suite.expect(Windows.reads == [10], "stop discards the trailing read")
     }
 
     private static func openingDuringDiscovery(_ suite: TestSuite) {
