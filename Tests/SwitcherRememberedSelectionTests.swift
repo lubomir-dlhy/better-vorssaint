@@ -72,7 +72,7 @@ enum SwitcherRememberedSelectionTests {
             static let discoveries = DeferredQueue()
             static let scans = DeferredQueue()
             let worker: DeferredQueue
-            init(label: String, qos: DispatchQoS) { worker = qos == .utility ? Self.discoveries : Self.scans }
+            init(label: String, qos: DispatchQoS) { worker = label.hasSuffix(".discovery") ? Self.discoveries : Self.scans }
             func async(execute work: @escaping () -> Void) { worker.async(execute: work) }
         }
         final class Events {
