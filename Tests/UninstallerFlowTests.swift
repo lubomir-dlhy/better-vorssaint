@@ -56,7 +56,12 @@ enum UninstallerFlowTests {
         static let shared = Brew()
         var checkedURL: URL?
         var callback: ((Result<Package?, HomebrewOwnershipError>) -> Void)?
-        @Published var operationStatus: Status?
+        final class Progress { @Published var status: Status? }
+        let progress = Progress()
+        var operationStatus: Status? {
+            get { progress.status }
+            set { progress.status = newValue }
+        }
         var operation: Status?
         var uninstalled: [String] = []
         var canStart = true

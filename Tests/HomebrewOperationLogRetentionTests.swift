@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
-import Foundation
+import AppKit
+import SwiftUI
 
 enum HomebrewOperationLogRetentionTests {
     // The test build reads the output view getter from AppUpdatesListView.
@@ -38,6 +39,7 @@ enum HomebrewOperationLogRetentionTests {
             let script = #"""
             case "$*" in
               "upgrade --cask --greedy success") printf 'downloaded\ninstalled\n' ;;
+              "upgrade --cask --greedy lines") i=0; while [ $i -lt 30 ]; do echo "==> Pouring part $i"; i=$((i+1)); /bin/sleep 0.02; done ;;
               "upgrade --cask --greedy cancel") printf 'working\n'; exec /bin/sleep 5 ;;
               "upgrade --cask --greedy failure") printf 'error: fixture failed\n' >&2; exit 1 ;;
               "upgrade --cask --greedy terminal") printf 'sudo: a terminal is required\n' >&2; exit 1 ;;
@@ -59,8 +61,68 @@ enum HomebrewOperationLogRetentionTests {
         return condition()
     }
 
+    private final class Counter { var bodies = 0 }
+
+    /// A page that lists packages above the operation's card, like Settings.
+    private struct Page: View {
+        @ObservedObject var homebrew: HomebrewManager
+        let counter: Counter
+
+        var body: some View {
+            let _ = counter.bodies += 1
+            VStack {
+                Text("\(homebrew.installed.count)")
+                if let output = homebrew.operationOutput {
+                    HomebrewOperationOutputView(homebrew: homebrew, output: output, compact: false)
+                }
+            }
+            .background(Color.black)
+        }
+    }
+
+    private static func image(_ view: NSView) -> Data? {
+        view.layoutSubtreeIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep.tiffRepresentation
+    }
+
+    @MainActor private static func liveOutput(_ suite: TestSuite) {
+        let fixture = Fixture()
+        let manager = fixture.manager
+        let counter = Counter()
+        let host = NSHostingView(rootView: Page(homebrew: manager, counter: counter))
+        host.sizingOptions = []
+        host.appearance = NSAppearance(named: .darkAqua)
+        host.frame = CGRect(x: 0, y: 0, width: 420, height: 200)
+        let empty = image(host)
+
+        fixture.upgrade("lines")
+        guard wait(for: { manager.log.contains("part 2") }) else {
+            suite.expect(false, "the streaming fixture starts")
+            return
+        }
+        let early = image(host), before = counter.bodies
+        suite.expect(early != empty, "a running command shows its card")
+        suite.expect(wait(for: { manager.log.contains("part 25") }) && manager.operation != nil
+                     && manager.operationStatus?.lastActivity?.contains("Pouring part") == true,
+                     "each line reaches the log and the status while the command runs")
+        suite.expect(counter.bodies == before, "a line of output leaves the page around the card as it is")
+        suite.expect(image(host) != early, "a line of output shows on the card")
+
+        suite.expect(wait(for: { manager.operation == nil }) && manager.operationStatus?.result == .succeeded,
+                     "the streaming fixture finishes")
+        suite.expect(wait(for: { counter.bodies > before }), "the end of a command redraws the page")
+        let finished = image(host)
+        manager.clearLog()
+        suite.expect(wait(for: { image(host) == empty }) && finished != empty, "Clear takes the card off the page")
+    }
+
     static func run(_ suite: TestSuite) {
-        MainActor.assumeIsolated { check(suite) }
+        MainActor.assumeIsolated {
+            check(suite)
+            liveOutput(suite)
+        }
     }
 
     @MainActor private static func check(_ suite: TestSuite) {

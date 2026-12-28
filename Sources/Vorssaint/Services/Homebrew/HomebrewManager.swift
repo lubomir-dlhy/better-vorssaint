@@ -6,6 +6,13 @@ import Combine
 import Darwin
 import Foundation
 
+/// A running command's output, kept apart from the manager so that a line
+/// redraws the status card and not every package.
+final class HomebrewOperationProgress: ObservableObject {
+    @Published fileprivate(set) var status: HomebrewOperationStatus?
+    @Published fileprivate(set) var log = ""
+}
+
 final class HomebrewManager: ObservableObject {
     static let shared = HomebrewManager()
 
@@ -18,8 +25,21 @@ final class HomebrewManager: ObservableObject {
     @Published private(set) var isSearching = false
     @Published private(set) var isLoadingDetails = false
     @Published private(set) var operation: HomebrewOperation?
-    @Published private(set) var operationStatus: HomebrewOperationStatus?
-    @Published private(set) var log = ""
+    let progress = HomebrewOperationProgress()
+    private(set) var operationStatus: HomebrewOperationStatus? {
+        get { progress.status }
+        set {
+            objectWillChange.send()
+            progress.status = newValue
+        }
+    }
+    private(set) var log: String {
+        get { progress.log }
+        set {
+            objectWillChange.send()
+            progress.log = newValue
+        }
+    }
     @Published private(set) var errorMessage: String?
     @Published private(set) var terminalFallbackCommand: String?
     /// A third-party tap Homebrew refused to load until the user trusts it,
@@ -495,7 +515,7 @@ final class HomebrewManager: ObservableObject {
         if let activity = HomebrewProgressParser.activity(in: chunk) {
             status.lastActivity = HomebrewOperationOutput.retainedText(activity)
         }
-        operationStatus = status
+        progress.status = status
     }
 
     private func initialPhase(for action: HomebrewOperation.Action) -> HomebrewOperationPhase {
@@ -784,9 +804,9 @@ final class HomebrewManager: ObservableObject {
 
     private func appendLog(_ text: String) {
         if log.utf8.count + text.utf8.count <= HomebrewOperationOutput.byteLimit {
-            log.append(text)
+            progress.log.append(text)
         } else {
-            log = HomebrewOperationOutput.retainedText(log + text)
+            progress.log = HomebrewOperationOutput.retainedText(log + text)
         }
     }
 }
