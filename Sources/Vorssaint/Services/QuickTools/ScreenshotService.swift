@@ -1015,9 +1015,10 @@ final class ScreenshotService: ObservableObject {
     static func dragItemProvider(image: CGImage,
                                  scale: CGFloat,
                                  strings: ScreenshotFeatureStrings,
-                                 preferredFormat: MediaImageFormat = .png) -> NSItemProvider? {
+                                 preferredFormat: MediaImageFormat = .png,
+                                 encoded: ScreenshotImageFile? = nil) -> NSItemProvider? {
         guard let url = temporaryExportFile(image: image, scale: scale, strings: strings,
-                                           preferredFormat: preferredFormat) else {
+                                           preferredFormat: preferredFormat, encoded: encoded) else {
             return nil
         }
         guard let provider = NSItemProvider(contentsOf: url) else {
@@ -1033,9 +1034,10 @@ final class ScreenshotService: ObservableObject {
     static func temporaryExportFile(image: CGImage,
                                     scale: CGFloat,
                                     strings: ScreenshotFeatureStrings,
-                                    preferredFormat: MediaImageFormat = .png) -> URL? {
-        guard let file = ScreenshotImageFile.encode(.init(image: image, scale: scale),
-                                                    preferredFormat: preferredFormat) else {
+                                    preferredFormat: MediaImageFormat = .png,
+                                    encoded: ScreenshotImageFile? = nil) -> URL? {
+        guard let file = encoded ?? ScreenshotImageFile.encode(.init(image: image, scale: scale),
+                                                               preferredFormat: preferredFormat) else {
             return nil
         }
         let name = ScreenshotSupport.fileName(prefix: strings.fileNamePrefix, date: Date(),
