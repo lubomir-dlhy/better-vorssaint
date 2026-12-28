@@ -602,6 +602,46 @@ enum ClipboardFeatureTests {
                                                     matching: "missing") == [],
                "clipboard search returns no results for unmatched terms")
 
+        // Awkward neighbors around ASCII letters must match as the Character search does.
+        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
+        func random(_ bound: Int) -> Int {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
+            return Int(seed % UInt64(bound))
+        }
+        let pieces = ["a", "b", "e", "k", "ab", "ke", " ", " ", "\t", "\r", "\u{0}", ";", "`", "=", "1",
+                      "\u{301}", "\u{338}", "\u{200D}", "\u{FE0F}", "\u{20E3}", "\u{AD}", "\u{600}", "é", "ß", "ﬁ", "İ", "Ａ", "ď", "漢", "한", "ก็", "नि", "👨‍👩‍👧", "🇸🇰"]
+        let ordinary = ["a", "b", "e", "k", "ab", "ke", " ", " ", ";", "1", "é", "ß", "ď", "漢", "한"]
+        func text(_ pieces: [String], _ length: Int) -> String {
+            (0..<length).map { _ in pieces[random(pieces.count)] }.joined()
+        }
+        let awkwardTexts = (0..<300).map { _ in text(pieces, random(24)) }
+        let ordinaryTexts = (0..<300).map { _ in text(ordinary, random(24)) }
+        let candidates = ordinaryTexts.enumerated().map {
+            ClipboardHistorySearchCandidate(index: $0.offset, text: $0.element, isPinned: $0.offset % 9 == 0)
+        }
+        var mismatches: [String] = []
+        for _ in 0..<200 {
+            let needle = text(pieces, 1 + random(4))
+            for text in awkwardTexts where ClipboardHistorySearch.foldedContains(text, needle) != text.contains(needle) {
+                mismatches.append("\(needle.debugDescription) in \(text.debugDescription)")
+            }
+            let query = text(ordinary, 1 + random(4))
+            let ranked = ClipboardHistorySearch.rankedIndexes(candidates: candidates, matching: query)
+            let expected = ordinaryTexts.indices.filter { ClipboardHistorySearch.matches(ordinaryTexts[$0], query: query) }
+            if ranked.sorted() != expected { mismatches.append(query.debugDescription) }
+        }
+        suite.expect(mismatches.isEmpty, "byte search agrees with Character search: \(mismatches.prefix(3))")
+        let plainFolds = (0..<50).map { "entry \($0) " + String(repeating: "plain words ", count: 100) }
+        let slowSearches = plainFolds.reduce(0) { count, text in
+            count + ["e", "words", "entry 7", "missing"].filter {
+                ClipboardHistorySearch.byteMatch(text, $0) == nil
+            }.count
+        }
+        suite.expect(slowSearches == 0, "ASCII entries never need the Character search, got \(slowSearches)")
+        suite.expect(ClipboardHistorySearch.byteMatch("漢字 text", "missing") == false
+                     && ClipboardHistorySearch.byteMatch("cafe\u{301}", "cafe") == nil,
+                     "a miss skips the Character search and a hit beside a combining mark asks for it")
+
         // MARK: Clipboard JSON preview
 
         let copiedJSON = #"{"b":1.50,"a":[1e3,{},[ ]],"s":"x, {y}: \"z\"","n":null}"#
