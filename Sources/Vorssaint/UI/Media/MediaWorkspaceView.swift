@@ -126,6 +126,7 @@ struct MediaWorkspaceView: View {
     /// logo from disk on every redraw, so dragging the opacity slider was
     /// re-reading a file for each frame.
     @State private var watermarkLogo: NSImage?
+    @State private var inputPreview: (source: InputPreviewSource, image: NSImage?)?
 
     var compact: Bool
     var onClose: (() -> Void)?
@@ -755,12 +756,24 @@ struct MediaWorkspaceView: View {
         .controlSize(.small)
     }
 
+    /// What a decoded preview depends on, so a photo edited in place reloads.
+    private struct InputPreviewSource: Equatable {
+        let url: URL
+        let modified: Date?
+        let scale = ImageThumbnailer.backingScale
+
+        init(url: URL) {
+            self.url = url
+            modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        }
+    }
+
     private var imagePreviewSection: some View {
         HStack(spacing: 10) {
             ZStack {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(previewBackgroundColor)
-                if let thumbnail = inputURL.flatMap({ ImageThumbnailer.thumbnail(for: $0, pointSize: compact ? 96 : 128) }) {
+                if let inputPreview, inputPreview.source.url == inputURL, let thumbnail = inputPreview.image {
                     previewImage(thumbnail)
                         .frame(width: previewFrameSize.width,
                                height: previewFrameSize.height,
@@ -771,6 +784,16 @@ struct MediaWorkspaceView: View {
                         .font(.system(size: compact ? 26 : 32))
                         .foregroundStyle(.secondary)
                 }
+            }
+            .task(id: inputURL.map(InputPreviewSource.init)) {
+                guard let source = inputURL.map(InputPreviewSource.init) else {
+                    inputPreview = nil
+                    return
+                }
+                // macOS 15 can restart this task for the same photo.
+                guard inputPreview?.source != source else { return }
+                let image = await ImageThumbnailer.thumbnail(for: source.url, pointSize: compact ? 96 : 128)
+                if !Task.isCancelled { inputPreview = (source, image) }
             }
             .task(id: currentWatermark.usesLogo ? imageWatermarkLogoPath : "") {
                 watermarkLogo = currentWatermark.usesLogo
