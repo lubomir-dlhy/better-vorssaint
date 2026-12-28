@@ -2734,6 +2734,12 @@ def main():
           + declaration(switcher, "    private var searchChipLabel:").replace("private ", "", 1)
           + declaration(switcher, "    private var searchChipPlacement:").replace("private ", "", 1)
           + "}\n")
+    write("SwitcherPanelResize.swift", "import AppKit\n"
+          + declaration("Sources/Vorssaint/UI/OverlayPanel.swift", "extension NSWindow {")
+          + "extension SwitcherPanelResizeTests.Host {\n"
+          + "".join(declaration(switcher_service, prefix).replace("private ", "", 1)
+                    for prefix in ["    private func showPanel()", "    private func resizePanel("])
+          + "}\n")
     service = "Sources/Vorssaint/Services/QuickTools/QuickLauncherService.swift"
     view = "Sources/Vorssaint/UI/QuickLauncher/QuickLauncherView.swift"
     panel_layout = (ROOT / "Sources/Vorssaint/UI/MenuPanel/PanelLayout.swift").read_text()

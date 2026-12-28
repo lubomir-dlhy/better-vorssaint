@@ -180,6 +180,8 @@ final class AppSwitcher: ObservableObject {
     private var userNavigated = false
     /// Mouse position when the panel appeared; hover is inert until it moves.
     private var hoverAnchor: NSPoint?
+    /// Where the panel is on its way to, while it is still resizing.
+    private var panelDestination: NSRect?
     /// The placement screen's visible frame from the last layout pass, so
     /// browsing never asks the window server for the pointer's screen again.
     private var sessionPlacementVisibleFrame: CGRect?
@@ -2391,7 +2393,9 @@ final class AppSwitcher: ObservableObject {
         let panel = ensurePanel()
         panel.hasShadow = !usesIconRowLayout
         hoverAnchor = NSEvent.mouseLocation
-        panel.setFrame(centeredFrame(for: currentPanelSize), display: true)
+        // A plain setFrame would lose to a resize still running from the last session.
+        panel.glide(to: centeredFrame(for: currentPanelSize), animated: false)
+        panelDestination = nil
         panel.invalidateShadow()
         let animationBehavior = panel.animationBehavior
         panel.animationBehavior = .none
@@ -2424,9 +2428,13 @@ final class AppSwitcher: ObservableObject {
         guard let panel else { return }
         let frame = centeredFrame(for: currentPanelSize)
         panel.hasShadow = !usesIconRowLayout
-        guard panel.frame != frame else { return }
-        panel.setFrame(frame, display: true, animate: panel.isVisible && animated)
-        panel.invalidateShadow()
+        guard (panelDestination ?? panel.frame) != frame else { return }
+        // The grid's rows pass under a stationary pointer on the way.
+        if !usesIconRowLayout { hoverAnchor = NSEvent.mouseLocation }
+        panelDestination = frame
+        panel.glide(to: frame, animated: panel.isVisible && animated) { [weak self] in
+            if self?.panelDestination == frame { self?.panelDestination = nil }
+        }
     }
 
     private var currentPanelSize: CGSize {

@@ -63,6 +63,7 @@ enum DockPreviewPositionTests {
             self.frame = frame
             placements += 1
         }
+        func glide(to frame: CGRect, animated: Bool) { setFrame(frame, display: true, animate: animated) }
         func orderFrontRegardless() { isVisible = true }
         func orderOut(_ sender: Any?) { isVisible = false }
     }
