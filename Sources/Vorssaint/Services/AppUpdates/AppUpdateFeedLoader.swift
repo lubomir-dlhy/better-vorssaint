@@ -10,16 +10,21 @@ final class AppUpdateFeedLoader: NSObject, URLSessionDataDelegate {
     private var accepted = false
     private var redirects = 0
     private var result: AppUpdateFeedSupport.LoadResult = .failed
+    private let answered: () -> Void
     private let completion: (AppUpdateFeedSupport.LoadResult) -> Void
 
-    private init(completion: @escaping (AppUpdateFeedSupport.LoadResult) -> Void) { self.completion = completion }
+    private init(answered: @escaping () -> Void, completion: @escaping (AppUpdateFeedSupport.LoadResult) -> Void) {
+        self.answered = answered
+        self.completion = completion
+    }
 
-    static func load(_ url: URL, completion: @escaping (AppUpdateFeedSupport.LoadResult) -> Void) {
+    static func load(_ url: URL, answered: @escaping () -> Void = {},
+                     completion: @escaping (AppUpdateFeedSupport.LoadResult) -> Void) {
         guard AppUpdateFeedSupport.publicURL(url.absoluteString) != nil else {
             completion(.failed)
             return
         }
-        let delegate = AppUpdateFeedLoader(completion: completion)
+        let delegate = AppUpdateFeedLoader(answered: answered, completion: completion)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 10
         configuration.timeoutIntervalForResource = 20
@@ -35,6 +40,7 @@ final class AppUpdateFeedLoader: NSObject, URLSessionDataDelegate {
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
                     didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        answered()
         let statusCode = (response as? HTTPURLResponse)?.statusCode
         if AppUpdateFeedSupport.feedIsAbsent(statusCode: statusCode) {
             accepted = false
