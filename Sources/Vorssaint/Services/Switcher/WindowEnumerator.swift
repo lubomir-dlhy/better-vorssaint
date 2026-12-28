@@ -150,7 +150,7 @@ enum WindowEnumerator {
         return queue
     }()
     /// Ceiling on the whole batch. The Switcher waits on its serial session
-    /// queue, which must stay bounded for later shortcuts. The five synchronous
+    /// queue, which must stay bounded for later shortcuts. The four synchronous
     /// `listWindows(for:)` Dock and switcher callers still run on main, so this
     /// bound also prevents their walks from stalling main and the event taps
     /// (issues #971 and #189).
@@ -623,10 +623,12 @@ enum WindowEnumerator {
 
     /// Dock Preview has its own scope; Dock click actions keep the default
     /// all-desktop list and never inherit either preview or switcher settings.
-    static func listWindowsForDockPreview(for pid: pid_t, maximumCount: Int = 12) -> [SwitcherItem] {
+    static func listWindowsForDockPreview(for pid: pid_t, maximumCount: Int = 12,
+                                          snapshot: Snapshot? = nil) -> [SwitcherItem] {
         listWindows(for: pid, maximumCount: maximumCount,
                     currentSpaceOnly: UserDefaults.standard.bool(forKey: DefaultsKey.dockPreviewCurrentSpaceOnly),
-                    marksHiddenSpaces: true)
+                    marksHiddenSpaces: true,
+                    snapshot: snapshot ?? Self.snapshot())
     }
 
     /// A desktop can change after enumeration, including between pinned refreshes.
@@ -1561,7 +1563,7 @@ enum WindowEnumerator {
         let app = AXUIElementCreateApplication(pid)
         // An app that is not servicing its run loop would hold every AX call
         // for the default timeout. The Switcher's serial session queue
-        // must stay available for later shortcuts. The five synchronous
+        // must stay available for later shortcuts. The four synchronous
         // listWindows(for:) Dock and switcher callers run on main, where a long
         // wait also stalls the event taps (issue #189).
         AXUIElementSetMessagingTimeout(app, messagingTimeout)

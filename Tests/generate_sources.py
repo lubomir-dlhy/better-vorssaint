@@ -1274,6 +1274,8 @@ def main():
               .replace("UserDefaults.standard.bool(forKey: DefaultsKey.dockPreviewQuitAppOnClose)",
                        "DockPreviewPositionTests.quitAppOnClose")
               .replace("private var refreshTimer:", "var refreshTimer:")
+              .replace("private var isRefreshing", "var isRefreshing")
+              .replace("@Published private(set) var windows:", "@Published var windows:")
               .replace("private func refreshWindows()", "func refreshWindows()")
           + "}\n"
           + "extension DockPreviewPositionTests.Service {\n"

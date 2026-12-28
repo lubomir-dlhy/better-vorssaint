@@ -1709,6 +1709,7 @@ private extension CGRect {
 final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
     private static let refreshInterval: TimeInterval = 0.75
     private static let maximumWindowCount = 12
+    private static let refreshQueue = DispatchQueue(label: "com.vorssaint.dock-preview.pinned", qos: .userInitiated)
 
     let id = UUID()
     @Published private(set) var windows: [SwitcherItem]
@@ -1725,6 +1726,7 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
     private let previewProvider = WindowPreviewProvider()
     private var previewCaptureTask: Task<Void, Never>?
     private var refreshTimer: Timer?
+    private var isRefreshing = false
     private var pendingMinimizeConfirmations: [CGWindowID: UUID] = [:]
 
     fileprivate init(target: DockPreviewTarget,
@@ -1919,16 +1921,35 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
         refreshTimer = timer
     }
 
+    /// Reads the app's windows off main, where a busy app would hold every
+    /// click and key for as long as it takes to answer.
     private func refreshWindows() {
+        guard canUseTarget(), !isRefreshing else { return }
+        isRefreshing = true
+        let (pid, before) = (target.pid, windows)
+        let appKitSnapshot = WindowEnumerator.snapshot(includingRunningApps: false)
+        Self.refreshQueue.async { [weak self] in
+            var snapshot = appKitSnapshot
+            snapshot.runningApps = WindowEnumerator.runningApplications()
+            let listed = WindowEnumerator.listWindowsForDockPreview(
+                for: pid, maximumCount: Self.maximumWindowCount, snapshot: snapshot)
+            DispatchQueue.main.async {
+                self?.isRefreshing = false
+                // A window closed or minimized during the read is newer than the list.
+                guard let self, self.windows == before else { return }
+                self.showWindows(listed)
+            }
+        }
+    }
+
+    private func showWindows(_ listed: [SwitcherItem]) {
         guard canUseTarget() else { return }
         let previousIDs = windows.compactMap(\.windowID)
         let refreshed = DockPreviewSupport.orderedWindows(
-            WindowEnumerator.listWindowsForDockPreview(for: target.pid, maximumCount: Self.maximumWindowCount)
-                .filter { $0.windowID != nil },
+            listed.filter { $0.windowID != nil },
             order: DockPreviewWindowOrder.fromDefaults(
                 orderByCreation: UserDefaults.standard.bool(
                     forKey: DefaultsKey.dockPreviewOrderByCreation)))
-        guard canUseTarget() else { return }
         guard !refreshed.isEmpty else {
             closePreviewPanel()
             return

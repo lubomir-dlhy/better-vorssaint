@@ -95,11 +95,23 @@ enum DockPreviewPositionTests {
         static func windowIsMinimized(windowID: CGWindowID, pid: pid_t) -> Bool { false }
     }
     enum WindowEnumerator {
+        static var listedWithoutApps = false
         static var reads: [pid_t] = []
         static var helperPID: pid_t?
         static var onRead: (() -> Void)?
         static func dockPreviewMayActivate(_ item: SwitcherItem) -> Bool { true }
-        static func listWindowsForDockPreview(for pid: pid_t, maximumCount: Int) -> [SwitcherItem] {
+        struct Snapshot { var runningApps: [pid_t] = [] }
+        static var appReadsOnMain = 0
+        static func snapshot(includingRunningApps: Bool = true) -> Snapshot {
+            Snapshot(runningApps: includingRunningApps ? runningApplications() : [])
+        }
+        static func runningApplications() -> [pid_t] {
+            if Thread.isMainThread { appReadsOnMain += 1 }
+            return [1]
+        }
+        static func listWindowsForDockPreview(for pid: pid_t, maximumCount: Int,
+                                              snapshot: Snapshot? = nil) -> [SwitcherItem] {
+            listedWithoutApps = snapshot?.runningApps.isEmpty == true
             reads.append(pid)
             onRead?()
             return [window(pid, id: CGWindowID(pid + 1))]
@@ -851,6 +863,7 @@ enum DockPreviewPositionTests {
         }
         App.lookupCount = 0
         timer.fire()
+        settle { !pinned.isRefreshing }
         let task = WindowPreviewProvider.lastTask
         let completion = WindowPreviewProvider.completion
         suite.expect(timer.isValid && task?.isCancelled == false && WindowEnumerator.reads.last == 30
@@ -875,9 +888,10 @@ enum DockPreviewPositionTests {
         service.beginSession(source)
         service.togglePinned()
         let before = WindowPreviewProvider.keys.count
-        WindowEnumerator.onRead = { exclude([first]) }
-        service.pinnedPanels.values.first?.refreshTimer?.fire()
-        WindowEnumerator.onRead = nil
+        let excluded = service.pinnedPanels.values.first
+        excluded?.refreshTimer?.fire()
+        exclude([first])
+        settle { excluded?.isRefreshing == false }
         suite.expect(service.pinnedPanels.isEmpty && WindowPreviewProvider.keys.count == before,
                      "a rule changed in the pinned window read prevents a new capture")
         exclude([])
@@ -911,7 +925,51 @@ enum DockPreviewPositionTests {
                      "app rules cannot bypass the existing thumbnail permission requirement")
     }
 
+    /// The pinned panel keeps itself current every 0.75 seconds, also while
+    /// the app it shows is too busy to answer.
+    private static func pinnedRefreshChecks(_ suite: TestSuite) {
+        let service = Service()
+        service.beginSession(hit(40))
+        service.togglePinned()
+        guard let pinned = service.pinnedPanels.values.first else {
+            suite.expect(false, "pinning a session keeps its panel")
+            return
+        }
+        let answer = DispatchSemaphore(value: 0)
+        var readsOnMain = 0
+        WindowEnumerator.onRead = {
+            if Thread.isMainThread { readsOnMain += 1 } else { answer.wait() }
+        }
+        defer { WindowEnumerator.onRead = nil }
+        let reads = WindowEnumerator.reads.count
+        pinned.refreshWindows()
+        pinned.refreshWindows()
+        settle { WindowEnumerator.reads.count > reads }
+        suite.expect(readsOnMain == 0 && WindowEnumerator.reads.count == reads + 1,
+                     "a busy app is asked once at a time and never on the main thread")
+        suite.expect(WindowEnumerator.appReadsOnMain == 0 && !WindowEnumerator.listedWithoutApps,
+                     "the running apps are read off the main thread too")
+        guard readsOnMain == 0 else { return }
+
+        let changed = [window(40, id: 41), window(40, id: 42)]
+        pinned.windows = changed
+        answer.signal()
+        settle { !pinned.isRefreshing }
+        suite.expect(pinned.windows == changed, "a list older than the last change is dropped")
+        pinned.refreshWindows()
+        answer.signal()
+        settle { !pinned.isRefreshing }
+        suite.expect(pinned.windows == [window(40, id: 41)], "the next read brings the panel up to date")
+
+        pinned.refreshWindows()
+        service.stop()
+        answer.signal()
+        settle { !pinned.isRefreshing }
+        suite.expect(service.pinnedPanels.isEmpty && !pinned.isRefreshing, "a read that outlives its panel is harmless")
+    }
+
     static func run(_ suite: TestSuite) {
+        pinnedRefreshChecks(suite)
         appFilterChecks(suite)
         checkContextMenu(suite)
         checkObservers(suite)
