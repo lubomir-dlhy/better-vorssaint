@@ -162,6 +162,7 @@ enum AXWindowResolver {
     /// are kept, and a window a scan missed waits before the next one.
     final class HiddenSpaceMemory {
         static let retryDelay: TimeInterval = 60
+        static let openingRetryDelay: TimeInterval = 10
         private let lock = NSLock()
         private var elements: [CGWindowID: AXUIElement] = [:]
         private var retries: [CGWindowID: TimeInterval] = [:]
@@ -178,6 +179,10 @@ enum AXWindowResolver {
 
         func missed(_ ids: Set<CGWindowID>, at now: TimeInterval) {
             lock.withLock { for id in ids { retries[id] = now + Self.retryDelay } }
+        }
+
+        func retryForOpening(at now: TimeInterval) {
+            lock.withLock { retries = retries.filter { $0.value - now > Self.retryDelay - Self.openingRetryDelay } }
         }
 
         func forget(_ id: CGWindowID) { lock.withLock { elements[id] = nil } }

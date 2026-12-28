@@ -254,6 +254,15 @@ enum AXHiddenSpaceLookupTests {
         Resolver.elements[2_600] = opened
         Resolver.ProcessInfo.processInfo.systemUptime += Resolver.HiddenSpaceMemory.retryDelay
         suite.expect(lookup([10, 20, 30])[30] === opened, "a missed window is found once its retry is due")
+        _ = lookup([40])
+        let shown = Element(2_700, windowID: 40)
+        Resolver.elements[2_700] = shown
+        let missedAt = Resolver.ProcessInfo.processInfo.systemUptime
+        memory.retryForOpening(at: missedAt + 5)
+        suite.expect(lookup([40]).isEmpty && Resolver.probes.isEmpty,
+                     "opening the switcher right after a scan does not repeat it")
+        memory.retryForOpening(at: missedAt + 10)
+        suite.expect(lookup([40])[40] === shown, "opening the switcher retries a missed window sooner")
 
         let replaced = Element(5, windowID: 10)
         Resolver.elements[4] = Element(4, windowID: 0)

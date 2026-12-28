@@ -6,6 +6,14 @@ import ApplicationServices
 
 /// Drives the production observer with simulated AX replies and manually delivered queue work.
 enum SwitcherWindowTitleTests {
+    enum AXWindowResolver {
+        final class Memory {
+            var openings = 0
+            func retryForOpening(at now: TimeInterval) { openings += 1 }
+        }
+        static let hiddenSpaceMemory = Memory()
+    }
+
     final class AXUIElement: NSObject {
         let item: SwitcherItem
         var attempts = 0
@@ -113,6 +121,7 @@ enum SwitcherWindowTitleTests {
         suite.expect(reads.isEmpty && service.windows.isEmpty && createAttempts == 0,
                      "no permission, a local window, and a windowless app require no title reads")
         watcher.refreshUnobserved(in: [document], accessibilityGranted: true)
+        suite.expect(AXWindowResolver.hiddenSpaceMemory.openings > 0, "opening the switcher retries hidden windows sooner")
         suite.expect(reads == [11] && service.windows.isEmpty, "a CG-only title requests its owner without waiting")
         deliver()
         suite.expect(service.searchQuery == "Budget" && service.windows == [renamed],

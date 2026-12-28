@@ -94,6 +94,7 @@ final class SwitcherWindowTitles {
                   pending[owner] != nil || observed[owner]?.contains(id) != true else { return nil }
             return owner
         })
+        AXWindowResolver.hiddenSpaceMemory.retryForOpening(at: ProcessInfo.processInfo.systemUptime)
         for pid in owners { onChange?(pid, nil) }
     }
 
