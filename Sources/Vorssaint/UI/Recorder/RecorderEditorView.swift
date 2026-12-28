@@ -403,10 +403,7 @@ struct RecorderEditorView: View {
             .controlSize(.regular)
             .screenshotSafeHelp("Space")
 
-            Text(timeLabel)
-                .font(.system(size: 12, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(Color(white: 0.78))
+            PlayheadTimeLabel(model: model, playhead: model.playhead)
 
             Button {
                 model.addText(at: model.sourceTime)
@@ -468,12 +465,6 @@ struct RecorderEditorView: View {
             }
             RecorderExportSizeControl(model: model)
         }
-    }
-
-    private var timeLabel: String {
-        RecorderSupport.elapsedLabel(seconds: Int(model.currentTime))
-            + " / "
-            + RecorderSupport.elapsedLabel(seconds: Int(model.outputDuration.rounded()))
     }
 
     // MARK: - Surfaces
@@ -783,6 +774,31 @@ private struct PlayerSurface: NSViewRepresentable {
     }
 }
 
+// MARK: - Playhead
+
+private struct PlayheadTimeLabel: View {
+    @ObservedObject var model: RecorderEditorModel
+    @ObservedObject var playhead: RecorderPlayhead
+
+    var body: some View {
+        Text(RecorderSupport.elapsedLabel(seconds: Int(playhead.time))
+             + " / "
+             + RecorderSupport.elapsedLabel(seconds: Int(model.outputDuration.rounded())))
+            .font(.system(size: 12, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(Color(white: 0.78))
+    }
+}
+
+/// Draws its content at the playhead's place in the recording.
+private struct PlayheadLine<Content: View>: View {
+    @ObservedObject var model: RecorderEditorModel
+    @ObservedObject var playhead: RecorderPlayhead
+    @ViewBuilder let content: (Double) -> Content
+
+    var body: some View { content(model.sourceTime) }
+}
+
 // MARK: - Filmstrip
 
 /// The recording as a strip of frames, with the kept part bright and a handle
@@ -891,7 +907,9 @@ private struct Filmstrip: View {
                     .position(x: endX - handleWidth / 2, y: height / 2)
                     .gesture(drag(.end, width: width))
 
-                playhead(at: position(model.sourceTime, width: width), height: height)
+                PlayheadLine(model: model, playhead: model.playhead) { time in
+                    playhead(at: position(time, width: width), height: height)
+                }
             }
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .coordinateSpace(.named(coordinateSpace))
@@ -994,10 +1012,12 @@ private struct ClickRuler: View {
                         .offset(x: CGFloat(min(1, max(0, click.time / duration))) * width,
                                 y: proxy.size.height - 8)
                 }
-                Rectangle()
-                    .fill(Color.white)
-                    .frame(width: 2, height: proxy.size.height)
-                    .offset(x: CGFloat(min(1, max(0, model.sourceTime / duration))) * width - 1)
+                PlayheadLine(model: model, playhead: model.playhead) { time in
+                    Rectangle()
+                        .fill(Color.white)
+                        .frame(width: 2, height: proxy.size.height)
+                        .offset(x: CGFloat(min(1, max(0, time / duration))) * width - 1)
+                }
             }
         }
     }
