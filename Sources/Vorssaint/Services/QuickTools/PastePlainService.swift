@@ -109,6 +109,10 @@ final class PastePlainService: ObservableObject {
     /// the synthesized fallback covers it if they do.
     private var noMatchStyleItem: [pid_t: Bool] = [:]
 
+    /// The menu the item was last found in, searched first the next time. By
+    /// position, since an app can swap its menus.
+    private var matchStyleMenu: (pid: pid_t, index: Int)?
+
     private func pressNativeMatchStyleItem() -> Bool {
         guard let app = NSWorkspace.shared.frontmostApplication else { return false }
         let pid = app.processIdentifier
@@ -120,13 +124,18 @@ final class PastePlainService: ObservableObject {
         guard let menuBar: AXUIElement = Self.attribute(kAXMenuBarAttribute, from: application) else {
             return false
         }
-        var visited = 0
-        guard let item = Self.findMatchStyleItem(in: menuBar, depth: 0, visited: &visited) else {
-            noMatchStyleItem[pid] = true
-            if noMatchStyleItem.count > 64 { noMatchStyleItem.removeAll() }
-            return false
+        AXUIElementSetMessagingTimeout(menuBar, 0.35)
+        let menus: [AXUIElement] = Self.attribute(kAXChildrenAttribute, from: menuBar) ?? []
+        let last = matchStyleMenu?.pid == pid ? matchStyleMenu?.index : nil
+        var visited = 1
+        for index in menus.indices.filter({ $0 == last }) + menus.indices.filter({ $0 != last }) {
+            guard let item = Self.findMatchStyleItem(in: menus[index], depth: 1, visited: &visited) else { continue }
+            matchStyleMenu = (pid, index)
+            return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
         }
-        return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
+        noMatchStyleItem[pid] = true
+        if noMatchStyleItem.count > 64 { noMatchStyleItem.removeAll() }
+        return false
     }
 
     /// Depth 3 is a direct item of a top level menu (bar, bar item, menu,
@@ -140,9 +149,12 @@ final class PastePlainService: ObservableObject {
         visited += 1
         AXUIElementSetMessagingTimeout(element, 0.35)
 
-        let command: String? = attribute(kAXMenuItemCmdCharAttribute, from: element)
-        let modifiers: NSNumber? = attribute(kAXMenuItemCmdModifiersAttribute, from: element)
-        let enabled: NSNumber? = attribute(kAXEnabledAttribute, from: element)
+        let names = [kAXMenuItemCmdCharAttribute, kAXMenuItemCmdModifiersAttribute, kAXEnabledAttribute]
+            + (depth < 3 ? [kAXChildrenAttribute] : [])
+        let values = attributes(names, from: element)
+        let command = values[0] as? String
+        let modifiers = values[1] as? NSNumber
+        let enabled = values[2] as? NSNumber
         if QuickToolsSupport.isMatchStyleEquivalent(commandCharacter: command,
                                                     modifierMask: modifiers?.uint32Value,
                                                     isEnabled: enabled?.boolValue != false) {
@@ -150,13 +162,23 @@ final class PastePlainService: ObservableObject {
         }
 
         guard depth < 3 else { return nil }
-        let children: [AXUIElement] = attribute(kAXChildrenAttribute, from: element) ?? []
-        for child in children {
+        for child in values[3] as? [AXUIElement] ?? [] {
             if let match = findMatchStyleItem(in: child, depth: depth + 1, visited: &visited) {
                 return match
             }
         }
         return nil
+    }
+
+    /// One request for all of them, since the app answers each on its main
+    /// thread. A missing value comes back as an error object no caller's cast
+    /// accepts.
+    private static func attributes(_ names: [String], from element: AXUIElement) -> [CFTypeRef?] {
+        var answers: CFArray?
+        let error = AXUIElementCopyMultipleAttributeValues(element, names as CFArray, [], &answers)
+        if error == .success, let values = answers as? [CFTypeRef], values.count == names.count { return values }
+        guard error != .cannotComplete else { return names.map { _ in nil } }
+        return names.map { attribute($0, from: element) }
     }
 
     private static func attribute<T>(_ name: String, from element: AXUIElement) -> T? {

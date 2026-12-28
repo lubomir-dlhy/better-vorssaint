@@ -1076,6 +1076,14 @@ def main():
           + "}\n}\nextension PastePlainTests.OriginalPasteHost {\n"
           + declaration("Sources/Vorssaint/Services/TransientPaste.swift", "    func pasteCurrentContents(")
           + "}\n")
+    menu_state = [line for line in (ROOT / paste_plain).read_text().splitlines(keepends=True)
+                  if line.startswith(("    private var noMatchStyleItem:", "    private var matchStyleMenu:"))]
+    write("PastePlainMenuSearch.swift", "import AppKit\nimport ApplicationServices\n"
+          + "extension PastePlainMenuSearchContract {\nfinal class Service {\n" + "".join(menu_state)
+          + "".join(declaration(paste_plain, "    private " + prefix).replace("    private ", "    ", 1) for prefix in [
+              "func pressNativeMatchStyleItem()", "static func findMatchStyleItem(",
+              "static func attributes(", "static func attribute<T>("])
+          + "}\n}\n")
     write("URLCleanerSiteSwitch.swift", "import Foundation\n"
           + "extension RepositoryFeatureTests.URLCleanerSiteSwitchHost {\n"
           + "".join(declaration("Sources/Vorssaint/UI/Settings/URLCleanerSettings.swift",
