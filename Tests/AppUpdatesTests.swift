@@ -31,14 +31,16 @@ enum AppUpdatesContract {
             var error: URLError?
             var delay: TimeInterval = 0
             var declaredLength: Int?
+            var headers: [String: String] = [:]
         }
         static let lock = NSLock()
         static var responses: [String: Response] = [:]
         static var requests: [String] = []
+        static var bodyBytes = 0
         private var delivery: DispatchWorkItem?
 
         static func reset(_ values: [String: Response]) {
-            lock.withLock { responses = values; requests = [] }
+            lock.withLock { responses = values; requests = []; bodyBytes = 0 }
         }
         static var requestCount: Int { lock.withLock { requests.count } }
         override class func canInit(with request: URLRequest) -> Bool { true }
@@ -55,11 +57,18 @@ enum AppUpdatesContract {
                     client?.urlProtocol(self, didFailWithError: error)
                     return
                 }
-                let headers = ["Content-Length": "\(response.declaredLength ?? response.body.count)"]
-                let http = HTTPURLResponse(url: request.url!, statusCode: response.status,
+                // An unchanged file is a 304 without a body, as a real server answers.
+                let unchanged = [("If-None-Match", "ETag"), ("If-Modified-Since", "Last-Modified")].first {
+                    self.request.value(forHTTPHeaderField: $0.0) != nil
+                }.map { self.request.value(forHTTPHeaderField: $0.0) == response.headers[$0.1] } == true
+                let body = unchanged ? Data() : response.body
+                Self.lock.withLock { Self.bodyBytes += body.count }
+                var headers = response.headers
+                headers["Content-Length"] = "\(response.declaredLength ?? body.count)"
+                let http = HTTPURLResponse(url: request.url!, statusCode: unchanged ? 304 : response.status,
                                            httpVersion: "HTTP/1.1", headerFields: headers)!
                 client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
-                client?.urlProtocol(self, didLoad: response.body)
+                client?.urlProtocol(self, didLoad: body)
                 client?.urlProtocolDidFinishLoading(self)
             }
             self.delivery = delivery
@@ -266,5 +275,36 @@ enum AppUpdatesContract {
         let malformed = catalog([shared], service: service, refresh: true, suite: suite)
         suite.expect(!malformed.available && malformed.uncheckedApps == [shared],
                      "an unreadable catalog cannot establish fallback coverage")
+
+        let update = Data(String(decoding: body, as: UTF8.self).replacingOccurrences(of: "1.0", with: "9.0").utf8)
+        for headers in [["ETag": "W/\"a\""], ["Last-Modified": "Fri, 25 Dec 2026 10:00:00 GMT"],
+                        ["ETag": "W/\"a\"", "Last-Modified": "Fri, 25 Dec 2026 10:00:00 GMT"]] {
+            let service = Service()
+            ResponseProtocol.reset([catalogURL: .init(body: body, headers: headers)])
+            let checks = (0..<5).map { _ in catalog([shared], service: service, refresh: true, suite: suite) }
+            suite.expect(checks.allSatisfy { $0.available && $0.items.isEmpty && $0.checkedPaths == [shared.path] },
+                         "an unchanged catalog gives every check the same findings")
+            suite.expect(ResponseProtocol.requestCount == 5 && ResponseProtocol.bodyBytes == body.count,
+                         "every manual check asks the server, but an unchanged catalog is downloaded once")
+            service.clock.value = service.clock.value.addingTimeInterval(3601)
+            _ = catalog([shared], service: service, refresh: false, suite: suite)
+            _ = catalog([shared], service: service, refresh: false, suite: suite)
+            suite.expect(ResponseProtocol.requestCount == 6 && ResponseProtocol.bodyBytes == body.count,
+                         "an unchanged answer renews an expired cache")
+            ResponseProtocol.reset([catalogURL: .init(error: URLError(.notConnectedToInternet))])
+            let offline = catalog([shared], service: service, refresh: true, suite: suite)
+            suite.expect(!offline.available && offline.uncheckedApps == [shared],
+                         "an offline check still reports the catalog as unavailable")
+            ResponseProtocol.reset([catalogURL: .init(body: update, headers: headers.mapValues { $0 + "2" })])
+            let changed = catalog([shared], service: service, refresh: true, suite: suite)
+            suite.expect(changed.items.map(\.latestVersion) == ["9.0"] && ResponseProtocol.bodyBytes == update.count,
+                         "a changed catalog is downloaded and replaces the old one")
+            _ = catalog([shared], service: service, refresh: true, suite: suite)
+            suite.expect(ResponseProtocol.bodyBytes == update.count, "the next check asks about the new catalog")
+        }
+        let unmatched = Service()
+        ResponseProtocol.reset([catalogURL: .init(status: 304)])
+        suite.expect(!catalog([shared], service: unmatched, refresh: true, suite: suite).available,
+                     "a 304 without a catalog in memory cannot establish coverage")
     }
 }
