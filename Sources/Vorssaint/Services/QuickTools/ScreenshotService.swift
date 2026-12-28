@@ -703,7 +703,24 @@ final class ScreenshotService: ObservableObject {
                 QuickToolHUD.show(icon: "photo", message: self.strings.imageImportFailed)
                 return
             }
-            if input.requiresSizeChoice {
+            let decode = {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let decoded = autoreleasepool { input.decode() }
+                    DispatchQueue.main.async {
+                        self.imageImportsInProgress.remove(source)
+                        guard AppFeature.screenshot.isAvailable else { return }
+                        guard let decoded else {
+                            QuickToolHUD.show(icon: "photo", message: self.strings.imageImportFailed)
+                            return
+                        }
+                        completion(.init(image: decoded.image, scale: decoded.scale, anchorRect: .zero,
+                                         sourceFormat: input.sourceFormat))
+                    }
+                }
+            }
+            guard input.requiresSizeChoice else { return decode() }
+            // Inside a main-queue block the dialog would hold that queue until it closes.
+            RunLoop.main.perform {
                 let strings = self.strings
                 let alert = NSAlert()
                 alert.alertStyle = .warning
@@ -719,19 +736,7 @@ final class ScreenshotService: ObservableObject {
                     self.imageImportsInProgress.remove(source)
                     return
                 }
-            }
-            DispatchQueue.global(qos: .userInitiated).async {
-                let decoded = autoreleasepool { input.decode() }
-                DispatchQueue.main.async {
-                    self.imageImportsInProgress.remove(source)
-                    guard AppFeature.screenshot.isAvailable else { return }
-                    guard let decoded else {
-                        QuickToolHUD.show(icon: "photo", message: self.strings.imageImportFailed)
-                        return
-                    }
-                    completion(.init(image: decoded.image, scale: decoded.scale, anchorRect: .zero,
-                                     sourceFormat: input.sourceFormat))
-                }
+                decode()
             }
         }
         if source == .clipboard {

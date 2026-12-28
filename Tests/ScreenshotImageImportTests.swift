@@ -113,6 +113,7 @@ enum ScreenshotImageImportTests {
         }
         nativeClipboardImages(suite, heic: primaryHEIC(suite))
         choices(suite)
+        DialogQueueTests.run(suite)
     }
 
     private static func primaryHEIC(_ suite: TestSuite) -> Data? {
@@ -247,6 +248,8 @@ enum ScreenshotImageImportTests {
         final class NSAlert {
             static var response: NSApplication.ModalResponse = .alertSecondButtonReturn
             static var shown = 0
+            /// Whether main-queue work, such as the switcher's keys, still runs under the dialog.
+            static var queueServed = true
             static var buttons: [String] = []
             init() { Self.buttons = [] }
             var alertStyle: AppKit.NSAlert.Style = .warning
@@ -257,6 +260,7 @@ enum ScreenshotImageImportTests {
             }
             func runModal() -> NSApplication.ModalResponse {
                 Self.shown += 1
+                Self.queueServed = Self.queueServed && DialogQueueTests.mainQueueIsServed()
                 return Self.response
             }
         }
@@ -315,6 +319,15 @@ enum ScreenshotImageImportTests {
 
             }
         }
+        let asking = Flow.Host()
+        let questions = Flow.NSAlert.shown
+        asking.importImage({ Flow.ScreenshotImageImport() }, from: .file) { _ in }
+        let answered = Date(timeIntervalSinceNow: 5)
+        while !asking.imageImportsInProgress.isEmpty, Date() < answered {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.005))
+        }
+        suite.expect(Flow.NSAlert.shown == questions + 1 && Flow.NSAlert.queueServed,
+                     "the large-image question leaves the main queue running")
         let host = Flow.Host()
         let input = Flow.ScreenshotImageImport()
         input.requiresSizeChoice = false

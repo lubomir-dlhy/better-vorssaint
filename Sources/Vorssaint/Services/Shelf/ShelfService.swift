@@ -1883,7 +1883,8 @@ final class ShelfService: ObservableObject {
         } else if let window = NotchService.shared.presentationWindow, window.isVisible {
             alert.beginSheetModal(for: window)
         } else {
-            alert.runModal()
+            // Inside a main-queue block the dialog would hold that queue until it closes.
+            RunLoop.main.perform { alert.runModal() }
         }
     }
 

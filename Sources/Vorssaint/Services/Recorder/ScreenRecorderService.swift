@@ -1093,8 +1093,11 @@ final class ScreenRecorderService: ObservableObject {
         alert.messageText = strings.noSpaceTitle
         alert.informativeText = strings.noSpaceMessage
         alert.alertStyle = .warning
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
+        // Inside a main-queue block the dialog would hold that queue until it closes.
+        RunLoop.main.perform {
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        }
     }
 
     // MARK: - Retention
