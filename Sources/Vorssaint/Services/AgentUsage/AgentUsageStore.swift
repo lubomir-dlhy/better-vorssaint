@@ -1242,6 +1242,36 @@ enum AgentLogReader {
         }
     }
 
+    /// One line's entries, with where the log's context stood after it.
+    typealias ParsedLine = (state: AgentLogState, entries: [AgentLogEntry])
+
+    /// Reads whole logs side by side without touching the store, so a first
+    /// read can apply them one after another in their own order.
+    static func parseTogether(_ files: [(path: String, provider: AgentProvider)], since horizon: Date, now: Date,
+                              width: Int = max(2, ProcessInfo.processInfo.activeProcessorCount / 2),
+                              shouldContinue: () -> Bool = { true }) -> [String: (cursor: AgentLogCursor, lines: [ParsedLine])] {
+        let lock = NSLock()
+        var parsed: [String: (cursor: AgentLogCursor, lines: [ParsedLine])] = [:]
+        var next = 0
+        DispatchQueue.concurrentPerform(iterations: min(width, files.count)) { _ in
+            while let file = lock.withLock({ () -> (path: String, provider: AgentProvider)? in
+                guard next < files.count else { return nil }
+                defer { next += 1 }
+                return files[next]
+            }) {
+                let cursor = AgentLogCursor(path: file.path, provider: file.provider)
+                let reader = file.provider.reader
+                var lines: [ParsedLine] = []
+                readAppended(cursor, since: horizon, shouldContinue: shouldContinue) { line in
+                    let entries = reader.parse(line, state: &cursor.state, now: now)
+                    if !entries.isEmpty { lines.append((cursor.state, entries)) }
+                }
+                lock.withLock { parsed[file.path] = (cursor, lines) }
+            }
+        }
+        return parsed
+    }
+
     /// Skip unrelated payloads before copying a line. Only top-level event
     /// types count, including in whitespace-formatted logs or nested results.
     static func copilotHistoryLine(_ buffer: Data, range: Range<Int>) -> Bool {

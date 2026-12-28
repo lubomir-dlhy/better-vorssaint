@@ -11,6 +11,15 @@ typealias AgentUsageReadProductionArchive = AgentUsageArchive
 enum AgentUsageReadTests {
     enum AgentLogReader {
         static var beforeLine: (() -> Void)?
+        typealias ParsedLine = AgentUsageProductionLogReader.ParsedLine
+        static var together: [String] = []
+        static func parseTogether(_ files: [(path: String, provider: AgentProvider)], since horizon: Date, now: Date,
+                                  shouldContinue: () -> Bool) -> [String: (cursor: AgentLogCursor, lines: [ParsedLine])] {
+            if !files.isEmpty { beforeLine?() }
+            together += files.map(\.path)
+            return AgentUsageProductionLogReader.parseTogether(files, since: horizon, now: now, width: 4,
+                                                               shouldContinue: shouldContinue)
+        }
         static func isLog(_ path: String) -> Bool { AgentUsageProductionLogReader.isLog(path) }
         static func discover(_ roots: [AgentLogRoot], since horizon: Date) -> [(path: String, provider: AgentProvider)] {
             AgentUsageProductionLogReader.discover(roots, since: horizon)
@@ -67,6 +76,7 @@ enum AgentUsageReadTests {
 
     class Fixture {
         static let horizon = TimeInterval(AgentUsageSnapshot.dayCount) * 86_400
+        static let firstReadBatch = 7
         let queue = Queue()
         var home = FileManager.default.temporaryDirectory
         var readerSession = 1
@@ -208,6 +218,8 @@ enum AgentUsageReadTests {
             suite.expect(!host.read(file.path, provider: provider), "a cancelled reading consumes no more entries")
         }
         startup(suite, folder: folder.appending(path: "home"), cases: cases)
+        firstRead(suite, folder: folder.appending(path: "first-read"))
+        byteSearch(suite)
         codexThreads(suite, folder: folder)
         cursorPolling(suite, folder: folder, now: now)
 
@@ -469,6 +481,94 @@ enum AgentUsageReadTests {
                      "Codex threads with no source or a custom client own their turns whatever the file name")
     }
 
+    /// A first read parses logs side by side; reading them one by one is the reference.
+    private static func firstRead(_ suite: TestSuite, folder: URL) {
+        var random = SystemRandomNumberGenerator()
+        func pick<T>(_ values: [T]) -> T { values.randomElement(using: &random)! }
+        let ids = (0..<60).map { "m\($0)" }, sessions = (0..<12).map { "s\($0)" }
+        let start = Date().addingTimeInterval(-3 * 86_400).timeIntervalSince1970
+        func claude(_ session: String, _ time: Double) -> String {
+            let side = pick(["", #""isSidechain":true,"#])
+            switch Int.random(in: 0..<9) {
+            case 0: return #"{\#(side)"type":"user","timestamp":\#(time),"sessionId":"\#(session)","cwd":"/tmp/\#(pick(["a", "b"]))","message":{"content":"work"}}"#
+            case 1: return #"{\#(side)"type":"user","timestamp":\#(time),"sessionId":"\#(session)","message":{"content":[{"type":"tool_result","tool_use_id":"\#(pick(ids))","content":"\"type\":\"assistant\" <command-name> [x:y] é"}]}}"#
+            case 2: return #"{"type":"user","timestamp":\#(time),"sessionId":"\#(session)","message":{"content":"[Request interrupted by user]"}}"#
+            case 3: return #"{"type":"assistant","timestamp":\#(time),"message":"#
+            default: return #"{\#(side)"type":"assistant","timestamp":\#(time),"sessionId":"\#(session)","requestId":"r","message":{"id":"\#(pick(ids))","model":"\#(pick(["claude-opus-5-5", "claude-haiku-4-5"]))","stop_reason":"\#(pick(["end_turn", "tool_use"]))","content":[{"type":"tool_use","name":"Bash","id":"\#(pick(ids))"}],"usage":{"input_tokens":\#(Int.random(in: 1...900)),"output_tokens":\#(Int.random(in: 1...900))}}}"#
+            }
+        }
+        func codex(_ time: Double, _ total: Int) -> String {
+            switch Int.random(in: 0..<6) {
+            case 0: return #"{"type":"event_msg","timestamp":\#(time),"payload":{"type":"task_started"}}"#
+            case 1: return #"{"type":"event_msg","timestamp":\#(time),"payload":{"type":"task_complete","duration_ms":2000}}"#
+            case 2: return #"{"type":"turn_context","timestamp":\#(time),"payload":{"model":"gpt-5.2-codex","cwd":"/tmp/c"}}"#
+            case 3: return #"{"type":"response_item","timestamp":\#(time),"payload":{"type":"function_call_output","output":"token_count"}}"#
+            default: return #"{"type":"event_msg","timestamp":\#(time),"payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":\#(total),"output_tokens":\#(total / 9)}},"rate_limits":{"plan_type":"pro","primary":{"used_percent":\#(total % 100),"window_minutes":300}}}}"#
+            }
+        }
+        for round in 0..<6 {
+            let home = folder.appending(path: "\(round)")
+            do {
+                for index in 0..<30 {
+                    let session = pick(sessions), isClaude = index % 3 != 0
+                    let path = isClaude
+                        ? ".claude/projects/p/" + (index % 5 == 1 ? "\(session)/subagents/agent-\(index).jsonl" : "\(session)-\(index).jsonl")
+                        : ".codex/sessions/2026/12/01/rollout-\(index).jsonl"
+                    var lines = isClaude ? [] : [#"{"type":"session_meta","timestamp":\#(start),"payload":{"id":"c\#(index)","cwd":"/tmp/x","source":\#(index % 2 == 0 ? #""cli""# : #"{"subagent":{"other":"x"}}"#),"session_id":"c\#(index / 6 * 6)"}}"#]
+                    for step in 0..<Int.random(in: 0...80) {
+                        let time = start + Double(index * 100 + step)
+                        lines.append(isClaude ? claude(session, time) : codex(time, step * 1_000))
+                    }
+                    let file = home.appending(path: path)
+                    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try Data((lines.joined(separator: "\n") + pick(["", "\n"])).utf8).write(to: file)
+                    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: start + Double(index * 100))],
+                                                          ofItemAtPath: file.path)
+                }
+            } catch { suite.expect(false, "the first-read fixture writes its logs: \(error)"); return }
+            let host = Host(), reference = Host()
+            host.home = home
+            AgentLogReader.together = []
+            host.start(session: 1, providers: [.claude, .codex], cancellation: Cancellation())
+            let files = AgentUsageProductionLogReader.discover(AgentLogRoot.all(home: home, providers: [.claude, .codex]),
+                                                               since: .distantPast)
+            suite.expect(files.count == 30 && AgentLogReader.together == files.map(\.path),
+                         "a first read parses every log side by side")
+            for file in files { reference.read(file.path, provider: file.provider) }
+            reference.store.closeIdleTurns(now: Date(), after: NotchAgentSupport.idleTurn)
+            suite.expect(!host.store.records.isEmpty && host.store.records == reference.store.records
+                         && host.store.turns == reference.store.turns && host.store.waiting == reference.store.waiting
+                         && host.store.limits == reference.store.limits && host.store.codexPlan == reference.store.codexPlan
+                         && host.events.isEmpty,
+                         "logs parsed side by side give the same usage, turns and limits as one by one")
+            suite.expect(host.cursors.mapValues(\.saved) == reference.cursors.mapValues(\.saved),
+                         "every log goes on from the same place and context")
+            AgentLogReader.together = []
+            host.start(session: 2, providers: [.claude, .codex], cancellation: {
+                let cancellation = Cancellation()
+                cancellation.isCancelled = true
+                return cancellation
+            }())
+            suite.expect(host.publications.count == 1 && host.store.records.isEmpty,
+                         "a cancelled first read applies nothing")
+        }
+    }
+
+    private static func byteSearch(_ suite: TestSuite) {
+        let needles: [StaticString] = [#""type":"assistant""#, "[Request interrupted by user", "<local-command-std",
+                                       #""toolEndsTurn":true"#, "<command-name>", "plain", "a", ":"]
+        let pieces = [#""type":""#, "assistant", "\"", ":", "[", "<", "<command-", "name>", "[Request", " interrupted by user", "plai", "n", "é", ""]
+        var same = true
+        for _ in 0..<4_000 {
+            var bytes = Data((0..<Int.random(in: 0...9)).map { _ in pieces.randomElement()! }.joined().utf8)
+            if Bool.random(), !bytes.isEmpty { bytes = bytes.dropFirst(Int.random(in: 0..<bytes.count)) }
+            for needle in needles {
+                same = same && AgentLogParser.contains(bytes, needle) == (bytes.range(of: Data("\(needle)".utf8)) != nil)
+            }
+        }
+        suite.expect(same, "the byte search finds exactly what a plain search does")
+    }
+
     private static func startup(_ suite: TestSuite, folder: URL, cases: [(AgentProvider, [String])]) {
         defer { AgentLogReader.beforeLine = nil }
         for (provider, lines) in cases {
@@ -497,7 +597,8 @@ enum AgentUsageReadTests {
             host.start(session: index + 1, providers: [provider], cancellation: Cancellation())
             suite.expect(!readings.isEmpty && readings.allSatisfy { !$0.loaded && $0.publications == 0 },
                          "\(provider) startup stays in Reading usage until the entire history pass finishes")
-            suite.expect(readings.contains { $0.records > 0 },
+            // Claude's and Codex's logs are parsed side by side first.
+            suite.expect(provider != .copilot || readings.contains { $0.records > 0 },
                          "\(provider) startup still streams records into the store while the page is loading")
             suite.expect(host.publications.count == 1 && host.snapshot.loaded
                             && host.snapshot.seen == [provider] && !host.store.records.isEmpty,
