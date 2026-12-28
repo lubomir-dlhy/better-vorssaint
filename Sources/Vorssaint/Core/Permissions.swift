@@ -33,10 +33,13 @@ final class Permissions: ObservableObject {
     /// Refreshed inside refresh() only (launch and activation); notifications
     /// have no cheap poll and the portal calls refresh() when it appears.
     @Published private(set) var notifications: NotificationPermissionState = .unknown
-    /// Camera access for the preview mirror. The status read is free, so it
-    /// rides the same refresh() moments as the rest.
+    /// Camera access for the preview mirror, read at the same refresh()
+    /// moments as the rest.
     @Published private(set) var camera: CameraPermissionState = .unknown
     private let calendarReader = CalendarPermissionReader()
+    private let screenRecordingReader = PermissionReader(qos: .userInitiated) { CGPreflightScreenCaptureAccess() }
+    private let cameraReader = PermissionReader(qos: .userInitiated) { AVCaptureDevice.authorizationStatus(for: .video) }
+    private let microphoneReader = PermissionReader(qos: .userInitiated) { AVCaptureDevice.authorizationStatus(for: .audio) }
     @Published private(set) var calendarAccess: EKAuthorizationStatus?
     @Published private(set) var requestingCalendar = false
     @Published private(set) var calendarRequestFailed = false
@@ -187,28 +190,28 @@ final class Permissions: ObservableObject {
     }
 
     private func refreshCameraPermission() {
-        let state: CameraPermissionState
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized: state = .granted
-        case .denied, .restricted: state = .denied
-        case .notDetermined: state = .undetermined
-        @unknown default: state = .unknown
-        }
-        DispatchQueue.main.async {
-            if self.camera != state { self.camera = state }
+        cameraReader.refresh { [weak self] status in
+            let state: CameraPermissionState
+            switch status {
+            case .authorized: state = .granted
+            case .denied, .restricted: state = .denied
+            case .notDetermined: state = .undetermined
+            @unknown default: state = .unknown
+            }
+            if let self, self.camera != state { self.camera = state }
         }
     }
 
     private func refreshMicrophonePermission() {
-        let state: MicrophonePermissionState
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized: state = .granted
-        case .denied, .restricted: state = .denied
-        case .notDetermined: state = .undetermined
-        @unknown default: state = .unknown
-        }
-        DispatchQueue.main.async {
-            if self.microphone != state { self.microphone = state }
+        microphoneReader.refresh { [weak self] status in
+            let state: MicrophonePermissionState
+            switch status {
+            case .authorized: state = .granted
+            case .denied, .restricted: state = .denied
+            case .notDetermined: state = .undetermined
+            @unknown default: state = .unknown
+            }
+            if let self, self.microphone != state { self.microphone = state }
         }
     }
 
@@ -236,16 +239,20 @@ final class Permissions: ObservableObject {
         }
     }
 
-    /// Accessibility and Screen Recording only — free, side-effect-free checks
-    /// suitable for frequent polling.
+    /// Accessibility and Screen Recording only — side-effect-free checks
+    /// suitable for frequent polling. The system caches the Accessibility
+    /// answer in this process; Screen Recording asks tccd every time.
     private func refreshActivePermissions() {
         let ax = AccessibilityScope.current()
-        let sr = CGPreflightScreenCaptureAccess()
         DispatchQueue.main.async {
             if self.accessibilityScope != ax { self.accessibilityScope = ax }
-            if self.screenRecording != sr { self.screenRecording = sr }
             // A flip can change which cadence applies (e.g. the last grant
             // landed while the app was in the background).
+            self.scheduleActivePermissionPolling()
+        }
+        screenRecordingReader.refresh { [weak self] sr in
+            guard let self else { return }
+            if self.screenRecording != sr { self.screenRecording = sr }
             self.scheduleActivePermissionPolling()
         }
     }
@@ -371,6 +378,8 @@ final class Permissions: ObservableObject {
         AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
             DispatchQueue.main.async {
                 self?.microphone = granted ? .granted : .denied
+                // Replaces a check still under way from before the answer.
+                self?.refreshMicrophonePermission()
                 completion?(granted)
             }
         }
