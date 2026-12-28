@@ -1017,7 +1017,7 @@ final class ClipboardHistoryService: ObservableObject {
             return .files(paths)
         }
         let cells = ClipboardHistoryPasteboardText.cellText(from: pasteboard, types: types)
-        if let cells, cells.count <= ClipboardHistoryEditing.maxCharacters {
+        if let cells, ClipboardHistoryEditing.fits(cells) {
             return .text(cells)
         }
         if includeImagesFiles, let image = copiedPNGImage(from: pasteboard) {
@@ -1147,7 +1147,7 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     private func promote(_ text: String, source: String?, keepsSource: Bool) {
-        guard text.count <= ClipboardHistoryEditing.maxCharacters else { return }
+        guard ClipboardHistoryEditing.fits(text) else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         if UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryFilterSensitiveText),

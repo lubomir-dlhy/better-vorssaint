@@ -478,6 +478,14 @@ enum ClipboardHistoryEditing {
         let data: Data
     }
 
+    /// `text.count <= limit`, without counting all of a huge text.
+    static func fits(_ text: String, limit: Int = maxCharacters) -> Bool {
+        // Counting is quicker per character, so only a far larger text stops early.
+        guard text.utf16.count > 4 * limit else { return text.count <= limit }
+        guard let end = text.index(text.startIndex, offsetBy: limit, limitedBy: text.endIndex) else { return true }
+        return end == text.endIndex
+    }
+
     static func storableText(_ text: String) -> String? {
         guard text.count <= maxCharacters,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1274,6 +1282,8 @@ enum ClipboardHistoryPasteboardText {
 
     private static func normalizedWebURL(_ raw: String?) -> String? {
         guard let text = trimmed(raw),
+              // Every other text would be walked and parsed in full first.
+              text.prefix(4).lowercased() == "http",
               // A copy of several links keeps them apart with a line break, a
               // spreadsheet cell tab, or a space before the next word, and
               // `url` escapes all three the same way, taking the whole copy as
