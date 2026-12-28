@@ -619,6 +619,7 @@ def main():
               "    private func rebuild(",
               "    private func displaysWillSleep(", "    private func step(", "    private func commitStep(",
               "    func setBrightness(_ value: Double,", "    private func drainPendingLevels(",
+              "    private func sendLevelsDuringScan(",
               "    private func writeExtendedBrightness(", "    private func writeDDCLuminance(",
               "    private func applySoftwareDim(", "    private func captureGammaBaselineIfNeeded(",
               "    private func readGammaTable("])

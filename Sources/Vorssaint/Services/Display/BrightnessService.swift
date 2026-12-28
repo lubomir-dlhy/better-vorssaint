@@ -311,6 +311,9 @@ final class BrightnessService: ObservableObject {
         }
     }
     private var drainScheduled = false
+    /// The last request sent early per monitor. Set only while a scan of
+    /// unchanged monitors holds the DDC queue, and used only on that queue.
+    private var sentDuringScan: [CGDirectDisplayID: UInt64]?
     private var backlights = BrightnessSupport.BacklightMemory()
     /// Picture factors belong to the gamma table captured for this connection.
     private var lastApplied: [CGDirectDisplayID: Double] = [:]
@@ -2554,6 +2557,8 @@ final class BrightnessService: ObservableObject {
         // remaining displays and read each matched monitor's brightness.
         // Whatever ends up without a live DDC channel falls back to gamma
         // dimming, so every real display keeps a working slider.
+        if !topologyChanged { sentDuringScan = [:] }
+        defer { sentDuringScan = nil }
         let speakerCandidates = probesAudio ? externalDisplays : []
         let services = BrightnessBridge.ddcAvailable && (!ddcCandidates.isEmpty || !speakerCandidates.isEmpty)
             ? Self.externalServices() : []
@@ -2920,6 +2925,24 @@ final class BrightnessService: ObservableObject {
     }
 
     // MARK: - Writes (work queue)
+
+    /// A slider moved during a scan would wait until every monitor has answered.
+    /// The request stays queued, so the scan's result is settled as before.
+    private func sendLevelsDuringScan(except probed: CGDirectDisplayID? = nil) {
+        guard let sent = sentDuringScan else { return }
+        let waiting = stateLock.withLock {
+            pendingLevels.compactMap { id, pending in
+                routes[id].map { (id: id, pending: pending, route: $0) }
+            }
+        }
+        for (id, pending, route) in waiting where id != probed && sent[id] != pending.sequence {
+            guard route.target == pending.target, route.method == .ddc, !route.extendedDimming,
+                  let service = route.service else { continue }
+            sentDuringScan?[id] = pending.sequence
+            _ = writeDDCLuminance(BrightnessSupport.deviceValue(for: pending.value, maximum: route.maximum),
+                                  to: id, route: route, service: service)
+        }
+    }
 
     private func drainPendingLevels() {
         while true {
@@ -3294,6 +3317,7 @@ final class BrightnessService: ObservableObject {
                           whileCurrent: () -> Bool = { true }) -> DDCProbe {
         guard let write = BrightnessBridge.writeI2C,
               let read = BrightnessBridge.readI2C else { return .dead }
+        sendLevelsDuringScan()
         paceDDCCommand(for: id)
         defer { recordDDCCommandEnd(for: id) }
         var request = BrightnessSupport.readRequestPacket(code: code)
@@ -3322,6 +3346,7 @@ final class BrightnessService: ObservableObject {
                 return .replied(current: parsed.current, maximum: parsed.maximum)
             }
             if attempt + 1 < attempts {
+                sendLevelsDuringScan(except: id)
                 usleep(BrightnessSupport.retryPauseMicroseconds)
             }
         }
