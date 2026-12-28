@@ -45,7 +45,7 @@ enum SwitcherRememberedSelectionTests {
 
         final class Desktop {
             let notificationCenter = NotificationCenter()
-            let windows: [NSWindow] = []
+            var windows: [NSWindow] = []
             var frontmostApplication: NSRunningApplication?
         }
         static let desktop = Desktop()
@@ -231,7 +231,12 @@ enum SwitcherRememberedSelectionTests {
                 return result
             }
         }
+        static var otherWindows: [CGWindowID: (pid: pid_t, layer: Int)] = [:]
         static func windowInfo(_ options: CGWindowListOption, _ id: CGWindowID) -> CFArray? {
+            if let other = otherWindows[id] {
+                return [[kCGWindowOwnerPID as String: NSNumber(value: other.pid),
+                         kCGWindowLayer as String: NSNumber(value: other.layer)]] as CFArray
+            }
             guard let owner = WindowEnumerator.items.first(where: { $0.windowID == id })?.pid else { return nil }
             return [[kCGWindowOwnerPID as String: NSNumber(value: owner), kCGWindowLayer as String: 0]] as CFArray
         }
@@ -258,10 +263,88 @@ enum SwitcherRememberedSelectionTests {
             frame: CGRect(x: x, y: 0, width: 800, height: 600)).withHiddenSpaceState(hiddenSpace)
     }
 
+    private static func spaceMembership(_ suite: TestSuite) {
+        typealias Opening = SessionOpening
+        typealias Windows = Opening.WindowEnumerator
+        typealias Queues = Opening.DispatchQueue
+        let inventory = Opening.SwitcherWindowInventory()
+        let previousApps = Enumerator.RunningApplication.apps
+        defer {
+            inventory.stop()
+            Windows.items = []
+            Windows.reads = []
+            Opening.otherWindows = [:]
+            Opening.desktop.windows = []
+            Queues.scans.reset()
+            Queues.main.debounce.reset()
+            Queues.main.deliveries.reset()
+            Enumerator.RunningApplication.apps = previousApps
+        }
+        for pid: pid_t in [10, 20] { Enumerator.RunningApplication.apps[pid] = .init() }
+        for pid: pid_t in [31, 40, 50] {
+            Enumerator.RunningApplication.apps[pid] = .init(activationPolicy: .accessory)
+        }
+        let helper = SwitcherItem.window(id: 3, title: "Helper", appName: "Browser", pid: 30,
+                                         windowOwnerPID: 31, isOnScreen: true, frame: .zero)
+        Windows.items = [window(1, pid: 10), helper]
+        inventory.start()
+        func settle() {
+            for _ in 0..<3 {
+                Queues.scans.drain()
+                Queues.main.deliveries.drain()
+                Queues.main.debounce.drain()
+            }
+        }
+        func reads(_ ids: CGWindowID...) -> [pid_t?] {
+            Windows.reads = []
+            for id in ids { Opening.Events.shared.deliver?(.windowMembershipChanged(id)) }
+            settle()
+            return Windows.reads
+        }
+        settle()
+        Opening.otherWindows = [101: (10, 101), 102: (40, 20), 103: (31, 101), 104: (50, 0), 105: (20, 0)]
+        suite.expect(reads(1) == [10] && reads(3) == [30], "a listed window's move between Spaces rereads its app")
+        suite.expect(reads(101) == [10] && reads(103) == [30], "a menu rereads the app it belongs to, not the desktop")
+        suite.expect(reads(105) == [20], "a new window rereads its own app")
+        suite.expect(reads(102) == [] && reads(999) == [],
+                     "a Dock label and a closed menu reread nothing")
+        suite.expect(reads(104) == [nil], "an ordinary window of an unlisted background process keeps the full scan")
+        suite.expect(reads(101, 999, 101, 102) == [10], "a burst of menus coalesces into one read")
+
+        let own = OwnWindow()
+        Opening.desktop.windows = [own]
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        suite.expect(reads(42) == [ownPID], "Vorssaint's own window is listed when it opens")
+        own.level = .popUpMenu
+        suite.expect(reads(42) == [], "Vorssaint's own panels reread nothing")
+
+        var payload = [UInt8](repeating: 0, count: 12)
+        payload[0] = 7
+        payload[8] = 101
+        payload.withUnsafeMutableBytes { bytes in
+            if case .windowMembershipChanged(101) = Opening.Events.membership(bytes.baseAddress, 12) {} else {
+                suite.expect(false, "the window follows the Space in the payload")
+            }
+            for length in [0, 4, 8, 11] {
+                if case .membershipChanged = Opening.Events.membership(bytes.baseAddress, length) {} else {
+                    suite.expect(false, "a \(length)-byte payload names no window")
+                }
+            }
+            bytes[8] = 0
+            if case .membershipChanged = Opening.Events.membership(bytes.baseAddress, 12) {} else {
+                suite.expect(false, "a zero window ID keeps the full scan")
+            }
+        }
+        if case .membershipChanged = Opening.Events.membership(nil, 12) {} else {
+            suite.expect(false, "a missing payload keeps the full scan")
+        }
+    }
+
     static func run(_ suite: TestSuite) {
         ownWindowScreenChanges(suite)
         backgroundTitles(suite)
         openingDuringDiscovery(suite)
+        spaceMembership(suite)
         frontmostHelperRules(suite)
         let lifetime = SwitcherNotificationLifetime()
         lifetime.start()

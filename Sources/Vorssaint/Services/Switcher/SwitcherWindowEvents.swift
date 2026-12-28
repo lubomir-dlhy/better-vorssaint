@@ -35,6 +35,7 @@ final class SwitcherWindowEvents {
         case destroyed(CGWindowID)
         case focused(CGWindowID)
         case membershipChanged
+        case windowMembershipChanged(CGWindowID)
         case spacesChanged
     }
 
@@ -95,7 +96,7 @@ final class SwitcherWindowEvents {
         switch notification {
         case .windowDestroyed: decoded = .destroyed(windowID)
         case .windowFocused: decoded = .focused(windowID)
-        case .windowAddedToSpace, .windowRemovedFromSpace: decoded = .membershipChanged
+        case .windowAddedToSpace, .windowRemovedFromSpace: decoded = membership(data, length)
         case .spaceCurrentChanged, .activeSpaceChanged: decoded = .spacesChanged
         case .windowCreated, .windowMoved, .windowResized, .windowOrderedIn, .windowOrderedOut:
             decoded = .changed(windowID)
@@ -104,6 +105,13 @@ final class SwitcherWindowEvents {
             guard owner.lifetime.current == generation else { return }
             owner.handler?(decoded)
         }
+    }
+
+    /// The payload is the Space's 64-bit ID, then the window's.
+    static func membership(_ data: UnsafeMutableRawPointer?, _ length: Int) -> Event {
+        guard let data, length >= 12 else { return .membershipChanged }
+        let windowID = data.loadUnaligned(fromByteOffset: 8, as: CGWindowID.self)
+        return windowID == 0 ? .membershipChanged : .windowMembershipChanged(windowID)
     }
 
     static func matchesWindowNumber(_ number: Int, windowID: CGWindowID) -> Bool {

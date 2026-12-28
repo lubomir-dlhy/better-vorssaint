@@ -431,6 +431,9 @@ final class SwitcherWindowInventory {
         case .membershipChanged:
             invalidate()
             return
+        case .windowMembershipChanged(let id):
+            membershipChanged(id)
+            return
         case .destroyed(let id):
             titleBursts.removeValue(forKey: id)
             WindowUseTracker.shared.recordDestroyedWindow(id)
@@ -469,6 +472,38 @@ final class SwitcherWindowInventory {
             else { discover(windowID) }
         case .spacesChanged, .membershipChanged:
             break
+        case .windowMembershipChanged:
+            break
+        }
+    }
+
+    /// Menus and tooltips join and leave a Space too, so only the window's own app is asked.
+    private func membershipChanged(_ windowID: CGWindowID) {
+        if let own = NSApp.windows.first(where: {
+            SwitcherWindowEvents.matchesWindowNumber($0.windowNumber, windowID: windowID)
+        }) {
+            if own.level == .normal { invalidate(pid: ProcessInfo.processInfo.processIdentifier) }
+            return
+        }
+        if let item = remembered.items.first(where: { $0.windowID == windowID }) {
+            invalidate(appPID: item.pid)
+            return
+        }
+        guard let generation = lifetime, !needsFullRefresh else { return }
+        queue.async { [weak self] in
+            let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, windowID) as? [[String: Any]]
+            guard let window = info?.first,
+                  let owner = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value else { return }
+            let layer = (window[kCGWindowLayer as String] as? NSNumber)?.intValue
+            let regular = NSRunningApplication(processIdentifier: owner)?.activationPolicy == .regular
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.lifetime == generation else { return }
+                if regular || self.remembered.items.contains(where: { $0.windowOwnerPID == owner }) {
+                    self.invalidate(pid: owner)
+                } else if layer == 0 {
+                    self.invalidate()
+                }
+            }
         }
     }
 
