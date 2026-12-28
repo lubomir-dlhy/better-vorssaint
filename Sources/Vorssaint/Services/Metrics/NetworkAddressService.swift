@@ -11,13 +11,37 @@ import SystemConfiguration
 final class NetworkAddressService: ObservableObject {
     @Published private(set) var localAddresses: [String] = []
 
+    struct InterfaceAddress: Hashable {
+        let interface: String
+        let ip: String
+    }
+
+    private let readAddresses: () -> Set<InterfaceAddress>
+    private let readNames: () -> [String: String]
+    private var known: Set<InterfaceAddress>?
+
+    init(readAddresses: @escaping () -> Set<InterfaceAddress> = NetworkAddressService.interfaceAddresses,
+         readNames: @escaping () -> [String: String] = NetworkAddressService.connectionNames) {
+        self.readAddresses = readAddresses
+        self.readNames = readNames
+    }
+
     func refreshLocalAddresses() {
-        let addresses = Self.readLocalAddresses()
+        let found = readAddresses()
+        guard found != known else { return }
+        let names = readNames()
+        // A new interface can have its address before the system has its name.
+        known = found.allSatisfy { names[$0.interface] != nil } ? found : nil
+        // The system knows en0 as "Wi-Fi"; the BSD name means nothing on screen.
+        let addresses = Set(found.map { address in
+            names[address.interface].map { "\(address.ip) (\($0))" } ?? address.ip
+        }).sorted()
         guard addresses != localAddresses else { return }
         localAddresses = addresses
     }
 
     func cancel() {
+        known = nil
         localAddresses = []
     }
 
@@ -26,12 +50,11 @@ final class NetworkAddressService: ObservableObject {
             && MetricFormat.includeNetworkInterface(name)
     }
 
-    static func readLocalAddresses() -> [String] {
-        let names = connectionNames()
+    static func interfaceAddresses() -> Set<InterfaceAddress> {
         var first: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&first) == 0 else { return [] }
         defer { freeifaddrs(first) }
-        var addresses = Set<String>()
+        var addresses = Set<InterfaceAddress>()
         var current = first
         while let entry = current?.pointee {
             defer { current = entry.ifa_next }
@@ -42,16 +65,14 @@ final class NetworkAddressService: ObservableObject {
             var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             guard getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count),
                               nil, 0, NI_NUMERICHOST) == 0 else { continue }
-            let ip = String(cString: host)
-            // The system knows en0 as "Wi-Fi"; the BSD name means nothing on screen.
-            addresses.insert(names[name].map { "\(ip) (\($0))" } ?? ip)
+            addresses.insert(InterfaceAddress(interface: name, ip: String(cString: host)))
         }
-        return addresses.sorted()
+        return addresses
     }
 
     /// The system's own name per interface ("Wi-Fi", "Ethernet"), keyed by BSD
     /// name. An interface the system has no name for keeps no tag.
-    private static func connectionNames() -> [String: String] {
+    static func connectionNames() -> [String: String] {
         var names: [String: String] = [:]
         for interface in SCNetworkInterfaceCopyAll() as? [SCNetworkInterface] ?? [] {
             guard let bsd = SCNetworkInterfaceGetBSDName(interface) as String?,
