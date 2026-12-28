@@ -1100,15 +1100,15 @@ enum BrightnessSupport {
         }
     }
 
+    /// Levels of one drag sent before the change ends and lets other work on the queue.
+    static let speakerLevelsPerChange = 5
+
     /// Runs on the DDC queue. Every successful result describes a level the
     /// monitor reported. The transport checks the target before each write.
-    /// `change` is read after the monitor's state, and `newerLevel` gives the
-    /// next audible level of a drag while nothing but the level has to change.
     static func applySpeakerChange(
-        _ change: @autoclosure () -> SpeakerChange, hasNativeMute: Bool, unmutesLeavingZero: Bool, muteVersion: UInt16?, hasEndpointID: Bool,
+        _ change: SpeakerChange, hasNativeMute: Bool, unmutesLeavingZero: Bool, muteVersion: UInt16?, hasEndpointID: Bool,
         keySettings: MonitorVolumeKeySettings, unmuteCeiling: (UInt16) -> UInt16, canVerifyUnmute: () -> Bool,
-        needsUnmute: inout Bool, confirmedZeroUnmute: inout Bool,
-        newerLevel: (_ maximum: UInt16) -> UInt16? = { _ in nil },
+        needsUnmute: inout Bool, confirmedZeroUnmute: inout Bool, newestLevel: () -> Double? = { nil },
         read: (UInt8) -> VCPReading?, write: (UInt8, UInt16) -> UInt16?
     ) -> (level: SpeakerLevel, muted: Bool?, accepted: Bool)? {
         guard let initial = SpeakerLevel(read(audioVolumeCode)) else { return nil }
@@ -1127,13 +1127,13 @@ enum BrightnessSupport {
         var target = initial.raw
         let requestsLevel: Bool
         var desiredMute: Bool?
-        switch change() {
+        switch change {
         case let .set(volume, requestedMute):
             requestsLevel = volume != nil
             guard volume != nil || requestedMute != nil, requestedMute == nil || hasNativeMute else { return nil }
             if let volume {
                 guard volume.isFinite else { return nil }
-                target = deviceValue(for: volume, maximum: initial.maximum)
+                target = deviceValue(for: newestLevel() ?? volume, maximum: initial.maximum)
                 desiredMute = monitorMuteChange(from: initial.volume, muted: muted,
                                                 to: Double(target) / Double(initial.maximum), raises: true)
             }
@@ -1188,25 +1188,23 @@ enum BrightnessSupport {
             guard canVerifyUnmute() else { return nil }
         }
         if releasesZeroLatch { needsUnmute = true }
-        func writeVolume(_ value: UInt16, follows: Bool = false) -> SpeakerLevel? {
-            var next = follows ? newerLevel(initial.maximum) ?? value : value
-            while true {
-                guard var sent = write(audioVolumeCode, next) else { return nil }
-                while follows, let newer = newerLevel(initial.maximum) {
-                    guard newer != sent else { continue }
-                    guard let accepted = write(audioVolumeCode, newer) else { return nil }
-                    sent = accepted
-                }
-                guard let actual = SpeakerLevel(read(audioVolumeCode)),
-                      actual.maximum == initial.maximum, actual.raw == sent else { return nil }
-                guard follows, let newer = newerLevel(initial.maximum), newer != sent else { return actual }
-                next = newer
+        func writeVolume(_ value: UInt16) -> SpeakerLevel? {
+            func newest() -> UInt16? {
+                newestLevel().map { deviceValue(for: $0, maximum: initial.maximum) }.flatMap { $0 > 0 ? $0 : nil }
             }
+            guard var sent = write(audioVolumeCode, newest() ?? value) else { return nil }
+            for _ in 1..<speakerLevelsPerChange {
+                guard let next = newest(), next != sent else { break }
+                guard let accepted = write(audioVolumeCode, next) else { return nil }
+                sent = accepted
+            }
+            guard let actual = SpeakerLevel(read(audioVolumeCode)),
+                  actual.maximum == initial.maximum, actual.raw == sent else { return nil }
+            return actual
         }
         var confirmed = initial
         if target != initial.raw {
-            let onlyLevel = desiredMute == nil && !releasesZeroLatch && target > 0
-            guard let actual = writeVolume(target, follows: onlyLevel) else { return nil }
+            guard let actual = writeVolume(target) else { return nil }
             confirmed = actual
         }
         func recoverAfterUnmute() {

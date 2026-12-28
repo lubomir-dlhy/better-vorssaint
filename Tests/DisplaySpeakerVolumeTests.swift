@@ -139,6 +139,7 @@ enum DisplaySpeakerVolumeTests {
         var audioScanQueued: Bool?
         var speakerLevelRevisions: [String: UInt64] = [:]
         var newestSpeakerLevels: [String: Double] = [:]
+        var pendingLevels: [UInt32: Double] = [:]
         var speakerSliderIntents: [String: SpeakerSliderFeedback.Request] = [:]
         var pendingAudio: [PendingAudio] = []
         var audioWriteInFlight = false
@@ -355,20 +356,42 @@ enum DisplaySpeakerVolumeTests {
             service.finish()
             while !left.isEmpty { move(); service.finish() }
         }
+        let levels = (41...70).map { Double($0) / 100 }
         for muted: Bool? in [false, nil] {
             let service = connect(mixer, muted: muted)
-            drag(service, (41...70).map { Double($0) / 100 })
+            var run = 0, longestRun = 0, reads = service.reads.count
+            drag(service, levels) {
+                run = service.reads.count == reads ? run + 1 : 0
+                reads = service.reads.count
+                longestRun = max(longestRun, run)
+                return true
+            }
             let heard = service.writes.map(\.value)
-            suite.expect(service.writes.allSatisfy { $0.code == volume } && heard.count >= 20 && heard == heard.sorted()
+            suite.expect(service.writes.allSatisfy { $0.code == volume } && heard.count >= 15 && heard == heard.sorted()
                          && service.raw == 70 && service.displays[0].audio?.volume == 0.7,
                          "the monitor follows a drag that never rests (mute control: \(muted != nil), sent \(heard))")
+            suite.expect(longestRun == BrightnessSupport.speakerLevelsPerChange,
+                         "a drag lets other work on after a few levels (\(longestRun))")
         }
+        let waiting = connect(mixer)
+        var movesWaited = 0, queued = false
+        drag(waiting, levels) {
+            if !queued, waiting.writes.count == 2 {
+                queued = true
+                waiting.pendingLevels[7] = 0.5
+                waiting.workQueue.async { waiting.pendingLevels = [:] }
+            }
+            if !waiting.pendingLevels.isEmpty { movesWaited += 1 }
+            return true
+        }
+        suite.expect((1...2).contains(movesWaited) && waiting.raw == 70,
+                     "a waiting brightness change goes next, not after the drag's levels (\(movesWaited))")
         for (raw, muted): (UInt16, Bool) in [(0, false), (0, true), (40, true)] {
             let service = connect(mixer, raw: raw, muted: muted)
-            drag(service, (41...70).map { Double($0) / 100 })
+            drag(service, levels)
             suite.expect(service.raw == 70 && service.nativeMuted == false
-                         && service.writes.suffix(2) == [Write(volume, 70), Write(mute, BrightnessSupport.audioUnmutedValue)],
-                         "a drag that leaves silence still ends with an unmute (from \(raw), muted \(muted))")
+                         && service.writes.contains(Write(mute, BrightnessSupport.audioUnmutedValue)),
+                         "a drag that leaves silence unmutes (from \(raw), muted \(muted))")
         }
 
         var seed: UInt64 = 7

@@ -251,9 +251,9 @@ final class BrightnessService: ObservableObject {
     private var pendingSpeakerUnmutes: [String: UInt64] = [:]
     private struct PendingAudio {
         let target: BrightnessSupport.SpeakerTarget
-        var change: BrightnessSupport.SpeakerChange
+        let change: BrightnessSupport.SpeakerChange
         let requiresKeys: Bool
-        var levelRevision: UInt64?
+        let levelRevision: UInt64?
         let sliderFeedback: SpeakerSliderFeedback.Request?
         let completion: (Bool) -> Void
     }
@@ -3580,8 +3580,6 @@ final class BrightnessService: ObservableObject {
         workQueue.async {
             let result = self.writeSpeakers(pending)
             DispatchQueue.main.async {
-                var pending = pending
-                if let result { pending.levelRevision = result.levelRevision }
                 let current = self.isCurrentSpeakerChange(pending)
                     && self.acceptsSpeakerTarget(pending.target, requiresKeys: pending.requiresKeys)
                 if current, let index = self.displays.firstIndex(where: { $0.id == pending.target.displayID }) {
@@ -3599,28 +3597,27 @@ final class BrightnessService: ObservableObject {
         }
     }
 
-    private func isCurrentSpeakerChange(_ pending: PendingAudio, allowingNewerLevel: Bool = false) -> Bool {
+    private func isCurrentSpeakerChange(_ pending: PendingAudio, orNewerAudibleLevel: Bool = false) -> Bool {
         let target = pending.target
         return stateLock.withLock {
             audioLifetime == target.connectionGeneration && audioRoutes[target.displayID]?.path == target.path
                 && (target.deviceID == nil || target.outputGeneration == audioOutputGeneration)
-                && (allowingNewerLevel || pending.levelRevision == nil
-                    || pending.levelRevision == speakerLevelRevisions[target.path, default: 0])
+                && (pending.levelRevision == nil || pending.levelRevision == speakerLevelRevisions[target.path, default: 0]
+                    || (orNewerAudibleLevel && pendingLevels.isEmpty && newestSpeakerLevels[target.path, default: 0] > 0))
         }
     }
 
     /// Capture the physical service for the whole transaction. A route
     /// change while the paced read/write is waiting must not transfer it.
     private func writeSpeakers(_ pending: PendingAudio)
-        -> (audio: BrightnessDisplay.Audio, accepted: Bool, sliderConfirmation: SpeakerSliderFeedback.Confirmation?,
-            levelRevision: UInt64?)? {
-        var pending = pending
+        -> (audio: BrightnessDisplay.Audio, accepted: Bool, sliderConfirmation: SpeakerSliderFeedback.Confirmation?)? {
         let target = pending.target
         let id = target.displayID
         guard let route = stateLock.withLock({ audioRoutes[id] }), route.path == target.path else { return nil }
         let sliderWrites = pending.sliderFeedback?.writes
         var wrote = false
         var volumeMaximum: UInt16 = 0
+        var startedAtZero: Bool?
         var sentUnmute = false
         let knownZeroUnmute = confirmsZeroUnmute(path: target.path, registryEntryID: route.registryEntryID,
                                                  chip: route.chipAddress)
@@ -3640,36 +3637,13 @@ final class BrightnessService: ObservableObject {
             return connected && Self.restorationDisplayFingerprint(id) == route.fingerprint
                 && CGDisplayIsActive(id) != 0 && CGDisplayIsAsleep(id) == 0
         }
-        let setsLevel = if case .set(.some, nil) = pending.change { true } else { false }
-        // A drag moves on faster than a monitor answers. Cancelling for every
-        // step would keep the sound still until the drag rests.
-        var followsNewerLevel = setsLevel
-        var choseChange = false
-        func takeNewerLevel(where fits: (Double) -> Bool = { _ in true }) -> Double? {
-            stateLock.withLock {
-                guard followsNewerLevel, let revision = speakerLevelRevisions[target.path],
-                      revision != pending.levelRevision,
-                      let level = newestSpeakerLevels[target.path], fits(level) else { return nil }
-                pending.change = .set(volume: level, muted: nil)
-                pending.levelRevision = revision
-                return level
-            }
-        }
-        func chosenChange() -> BrightnessSupport.SpeakerChange {
-            _ = takeNewerLevel()
-            followsNewerLevel = false
-            choseChange = true
-            return pending.change
-        }
-        func newerLevel(_ maximum: UInt16) -> UInt16? {
-            followsNewerLevel = setsLevel
-            return takeNewerLevel { BrightnessSupport.deviceValue(for: $0, maximum: maximum) > 0 }
-                .map { BrightnessSupport.deviceValue(for: $0, maximum: maximum) }
-        }
-        func current() -> Bool {
+        // A drag moves on faster than a monitor answers. If every step cancelled
+        // the change under way, nothing would be heard until the drag rests.
+        let followsSlider = if case let .set(.some(volume), nil) = pending.change { volume > 0 } else { false }
+        func current(newestOnly: Bool = false) -> Bool {
             guard wantsMonitorVolume,
                   !pending.requiresKeys || UserDefaults.standard.bool(forKey: DefaultsKey.displayVolumeKeysEnabled),
-                  isCurrentSpeakerChange(pending, allowingNewerLevel: followsNewerLevel),
+                  isCurrentSpeakerChange(pending, orNewerAudibleLevel: followsSlider && !newestOnly),
                   originalMonitorIsConnected() else { return false }
             guard let device = target.deviceID else { return true }
             guard let output = Self.defaultOutputDevice(), output.id == device,
@@ -3688,18 +3662,24 @@ final class BrightnessService: ObservableObject {
             guard pending.requiresKeys else { return original }
             return min(original, monitorVolumeKeySettings.ceiling(for: maximum))
         }
-        let result = BrightnessSupport.applySpeakerChange(chosenChange(), hasNativeMute: route.hasNativeMute,
+        let result = BrightnessSupport.applySpeakerChange(pending.change, hasNativeMute: route.hasNativeMute,
             unmutesLeavingZero: route.unmutesLeavingZero, muteVersion: route.muteVersion,
             hasEndpointID: (route.registryEntryID ?? 0) != 0,
             keySettings: keySettings, unmuteCeiling: unmuteCeiling,
             canVerifyUnmute: endpointIsConnected, needsUnmute: &needsUnmute,
-            confirmedZeroUnmute: &confirmedZeroUnmute, newerLevel: newerLevel, read: { code in
-                if choseChange, code == BrightnessSupport.audioMuteCode { followsNewerLevel = false }
-                guard sentUnmute || current() else { return nil }
+            confirmedZeroUnmute: &confirmedZeroUnmute, newestLevel: {
+                followsSlider && !sentUnmute ? self.stateLock.withLock { self.newestSpeakerLevels[target.path] } : nil
+            }, read: { code in
+                // From zero the unmute still has to follow. Any other level is out,
+                // and a newer one need not wait for its readback.
+                guard sentUnmute || current(newestOnly: wrote && startedAtZero != true) else { return nil }
                 let reply = self.ddcProbe(code, for: id, service: route.service, chip: route.chipAddress,
                                           whileCurrent: originalMonitorIsConnected)
                 guard case let .replied(value, maximum) = reply else { return nil }
-                if code == BrightnessSupport.audioVolumeCode { volumeMaximum = maximum }
+                if code == BrightnessSupport.audioVolumeCode {
+                    volumeMaximum = maximum
+                    startedAtZero = startedAtZero ?? (value == 0)
+                }
                 return (value, maximum)
             }, write: { code, value in
                 let unmutes = code == BrightnessSupport.audioMuteCode && value == BrightnessSupport.audioUnmutedValue
@@ -3727,7 +3707,7 @@ final class BrightnessService: ObservableObject {
                     // Both directions need a verifiable endpoint. A zero volume
                     // write can also latch mute until a separate unmute command.
                     if (mutes || unmutes || canLatchAtZero) && !endpointIsConnected() { return false }
-                    return current() && (!pending.requiresKeys || mutes || self.monitorVolumeKeySettings == keySettings)
+                    return current(newestOnly: mutes) && (!pending.requiresKeys || mutes || self.monitorVolumeKeySettings == keySettings)
                 }
                 guard accepted else { return nil }
                 wrote = true
@@ -3739,7 +3719,6 @@ final class BrightnessService: ObservableObject {
                 if unmutes { sentUnmute = true }
                 return sentValue
             })
-        followsNewerLevel = false
         pendingSpeakerUnmutes[target.path] = needsUnmute ? target.connectionGeneration : nil
         if !knownZeroUnmute, confirmedZeroUnmute, let entryID = route.registryEntryID, entryID != 0 {
             confirmedZeroUnmutes[target.path] = (entryID, route.chipAddress)
@@ -3757,7 +3736,7 @@ final class BrightnessService: ObservableObject {
             || (sliderWrites?.muted != nil && sliderWrites?.muted == result.muted)
         return (BrightnessDisplay.Audio(target: panel, volume: result.level.volume, muted: result.muted,
                                         canToggleMute: result.muted != nil && endpointIsConnected()), result.accepted,
-                confirmed ? (route.sliderEndpoint, wrote) : nil, pending.levelRevision)
+                confirmed ? (route.sliderEndpoint, wrote) : nil)
     }
 
     func rescanForUnclaimedVolumeKey() {
