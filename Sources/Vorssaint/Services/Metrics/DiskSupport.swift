@@ -193,3 +193,39 @@ enum DiskSupport {
         return nil
     }
 }
+
+/// The mounted volumes a person sees, without network shares.
+enum LocalVolumes {
+    struct Mount: Equatable {
+        var path: String
+        var isLocal: Bool
+        var isBrowsable: Bool
+    }
+
+    /// A share that stopped answering blocks every question about it, even whether it is hidden.
+    /// The mount table is in the kernel and answers without asking the share.
+    static func urls(for keys: Set<URLResourceKey>, mounts: [Mount]? = mountTable()) -> [URL]? {
+        guard let mounts, mounts.contains(where: { !$0.isLocal && $0.isBrowsable }) else {
+            return FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: Array(keys),
+                                                         options: [.skipHiddenVolumes])
+        }
+        return mounts.filter { $0.isLocal && $0.isBrowsable }
+            .map { URL(fileURLWithPath: $0.path, isDirectory: true) }
+            .filter { (try? $0.resourceValues(forKeys: [.isHiddenKey]))?.isHidden != true }
+    }
+
+    static func mountTable() -> [Mount]? {
+        let count = getfsstat(nil, 0, MNT_NOWAIT)
+        guard count > 0 else { return nil }
+        var table = Array<statfs>(repeating: .init(), count: Int(count) + 8)
+        let filled = getfsstat(&table, Int32(table.count * MemoryLayout<statfs>.stride), MNT_NOWAIT)
+        guard filled > 0 else { return nil }
+        return table.prefix(Int(filled)).map { entry in
+            let path = withUnsafeBytes(of: entry.f_mntonname) {
+                String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
+            }
+            return Mount(path: path, isLocal: entry.f_flags & UInt32(MNT_LOCAL) != 0,
+                         isBrowsable: entry.f_flags & UInt32(MNT_DONTBROWSE) == 0)
+        }
+    }
+}
