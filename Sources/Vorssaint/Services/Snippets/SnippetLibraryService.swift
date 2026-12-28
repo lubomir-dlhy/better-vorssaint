@@ -184,12 +184,9 @@ final class SnippetLibraryService: ObservableObject {
         let text = TextSnippetSupport.expand(snippet.replacement,
                                              date: Date(),
                                              clipboard: clipboard)
-        // A beat for the panel to leave the screen; the target app kept focus
-        // (the panel never activates), so the caret is exactly where the user
-        // left it.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            self?.postWhenModifiersReleased(text: text, attempt: 0)
-        }
+        // The target app kept focus (the panel never activates), so the caret
+        // is exactly where the user left it. The command bar types the same way.
+        postWhenModifiersReleased(text: text, attempt: 0)
     }
 
     /// Typing while ⌘ (or any modifier of ⌘1/Enter) is still physically down
