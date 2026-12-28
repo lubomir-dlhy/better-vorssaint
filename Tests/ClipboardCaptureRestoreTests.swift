@@ -31,6 +31,7 @@ enum ClipboardCaptureRestoreTests {
             var defersDelivery = false
             var pending: (() -> Void)?
             func async<T>(timeout: TimeInterval,
+                          qos: DispatchQoS = .userInitiated,
                           _ work: @escaping (_ isExpired: () -> Bool) -> T?,
                           then completion: @escaping (T?) -> Void,
                           didFinish: @escaping (T?) -> Void) {

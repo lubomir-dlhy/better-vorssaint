@@ -66,6 +66,20 @@ struct ClipboardHistoryAccessTests {
             now: clock.read,
             scheduleDeadline: deadlines.schedule
         )
+        var classes: [qos_class_t] = []
+        let order = GeneralPasteboardAccess(label: "Vorssaint.Tests.ClipboardOrder")
+        order.async { classes.append(qos_class_self()) }
+        order.async(qos: .utility) { classes.append(qos_class_self()) }
+        order.async({ classes.append(qos_class_self()) }, then: {})
+        order.async(timeout: 5, { _ -> Bool? in classes.append(qos_class_self()); return true }, then: { _ in })
+        var classesRead = false
+        order.async(timeout: 5, qos: .utility, { _ -> Bool? in classes.append(qos_class_self()); return true },
+                   then: { _ in classesRead = true })
+        pump { classesRead }
+        suite.expect(classes == [QOS_CLASS_USER_INITIATED, QOS_CLASS_UTILITY, QOS_CLASS_USER_INITIATED,
+                                 QOS_CLASS_USER_INITIATED, QOS_CLASS_UTILITY],
+                     "copies and pastes go ahead of other apps' work, and periodic checks do not")
+
         let release = DispatchSemaphore(value: 0)
         let entered = DispatchSemaphore(value: 0)
         var completions = 0

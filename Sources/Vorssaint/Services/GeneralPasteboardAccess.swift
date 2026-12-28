@@ -34,15 +34,16 @@ final class GeneralPasteboardAccess {
         }
     }
 
-    func async(_ work: @escaping () -> Void) {
-        queue.async(execute: work)
+    /// Copies and pastes keep a person waiting; pass `.utility` for a periodic check.
+    func async(qos: DispatchQoS = .userInitiated, _ work: @escaping () -> Void) {
+        queue.async(qos: qos, flags: .enforceQoS, execute: work)
     }
 
     /// Runs `work` on the lane and hands its result to `completion` on the
     /// main queue. The caller returns immediately: a wedged lane delays the
     /// completion, it never blocks whoever asked.
     func async<T>(_ work: @escaping () -> T, then completion: @escaping (T) -> Void) {
-        queue.async {
+        async {
             let result = work()
             DispatchQueue.main.async { completion(result) }
         }
@@ -53,14 +54,14 @@ final class GeneralPasteboardAccess {
     /// `didFinish` runs on main only when the actual queue operation ends,
     /// even if `completion` already received nil at the deadline. Callers use
     /// it to keep admission bounded while a provider is unresponsive.
-    func async<T>(timeout: TimeInterval,
+    func async<T>(timeout: TimeInterval, qos: DispatchQoS = .userInitiated,
                    _ work: @escaping (_ isExpired: () -> Bool) -> T?,
                    then completion: @escaping (T?) -> Void,
                    didFinish: @escaping (T?) -> Void = { _ in }) {
         let deadline = now() + timeout
         let delivery = PasteboardResultDelivery(completion)
         let cancelDeadline = scheduleDeadline(timeout) { delivery.complete(nil) }
-        queue.async {
+        async(qos: qos) {
             let isExpired = { self.now() >= deadline }
             let value = isExpired() ? nil : work(isExpired)
             DispatchQueue.main.async {

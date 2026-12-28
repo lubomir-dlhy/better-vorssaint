@@ -104,7 +104,7 @@ final class URLCleanerService: ObservableObject {
         let token = PollToken()
         pollToken = token
         pollInFlight = true
-        GeneralPasteboardAccess.shared.async { [weak self] in
+        GeneralPasteboardAccess.shared.async(qos: .utility) { [weak self] in
             guard !token.isCancelled else { return }
             let changeCount = NSPasteboard.general.changeCount
             DispatchQueue.main.async {
@@ -123,7 +123,7 @@ final class URLCleanerService: ObservableObject {
         let token = PollToken()
         pollToken = token
         pollInFlight = true
-        GeneralPasteboardAccess.shared.async { [weak self] in
+        GeneralPasteboardAccess.shared.async(qos: .utility) { [weak self] in
             guard !token.isCancelled else { return }
             let result = Self.pollPasteboard(sinceChangeCount: sinceChangeCount, token: token)
             DispatchQueue.main.async {

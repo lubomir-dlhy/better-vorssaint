@@ -154,7 +154,7 @@ final class ClipboardAutoClearService {
             guard let self, self.readGeneration == generation, self.readInFlight else { return }
             self.readInFlight = false
         }
-        GeneralPasteboardAccess.shared.async { [weak self] in
+        GeneralPasteboardAccess.shared.async(qos: .utility) { [weak self] in
             let count = NSPasteboard.general.changeCount
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.readGeneration == generation else { return }
@@ -175,7 +175,7 @@ final class ClipboardAutoClearService {
         configurationLock.lock()
         let generation = configurationGeneration
         configurationLock.unlock()
-        GeneralPasteboardAccess.shared.async { [weak self] in
+        GeneralPasteboardAccess.shared.async(qos: .utility) { [weak self] in
             guard let self else { return }
             self.configurationLock.lock()
             let currentGeneration = self.configurationGeneration
