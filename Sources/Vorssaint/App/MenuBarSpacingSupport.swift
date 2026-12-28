@@ -397,3 +397,35 @@ enum StatusItemPlacementSupport {
         !isOnScreen && isSettling && settlingGraceLeft > 0
     }
 }
+
+/// Follows whether the displays are asleep, when nobody can see the menu bar.
+/// Main thread only.
+final class DisplaySleepWatch {
+    private(set) var isAsleep = false
+    private let onChange: () -> Void
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+
+    init(workspace: NotificationCenter = NSWorkspace.shared.notificationCenter,
+         distributed: NotificationCenter = DistributedNotificationCenter.default(),
+         onChange: @escaping () -> Void) {
+        self.onChange = onChange
+        observe(workspace, NSWorkspace.screensDidSleepNotification, asleep: true)
+        observe(workspace, NSWorkspace.screensDidWakeNotification, asleep: false)
+        // Someone is at the Mac, even if the display's own wake goes unannounced.
+        observe(workspace, NSWorkspace.didWakeNotification, asleep: false)
+        observe(workspace, NSWorkspace.sessionDidBecomeActiveNotification, asleep: false)
+        observe(distributed, Notification.Name("com.apple.screenIsUnlocked"), asleep: false)
+    }
+
+    deinit {
+        for (center, token) in observers { center.removeObserver(token) }
+    }
+
+    private func observe(_ center: NotificationCenter, _ name: Notification.Name, asleep: Bool) {
+        observers.append((center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.isAsleep != asleep else { return }
+            self.isAsleep = asleep
+            self.onChange()
+        }))
+    }
+}

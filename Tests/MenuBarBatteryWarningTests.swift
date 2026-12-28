@@ -43,6 +43,7 @@ enum MenuBarBatteryWarningTests {
     }
 
     static func run(_ suite: TestSuite) {
+        displaySleepContracts(suite)
         let domain = "com.vorssaint.tests.menu-bar-battery-warning"
         let defaults = UserDefaults(suiteName: domain)!
         defaults.removePersistentDomain(forName: domain)
@@ -238,5 +239,36 @@ enum MenuBarBatteryWarningTests {
             }
         }
         return matches
+    }
+
+    /// Menu bar readings rest while the displays sleep, and every sign of a
+    /// person at the Mac brings them back.
+    private static func displaySleepContracts(_ suite: TestSuite) {
+        let workspace = NotificationCenter(), distributed = NotificationCenter()
+        var watch: DisplaySleepWatch?
+        var seen: [Bool] = []
+        watch = DisplaySleepWatch(workspace: workspace, distributed: distributed) {
+            seen.append(watch?.isAsleep ?? false)
+        }
+        suite.expect(watch?.isAsleep == false, "the menu bar counts as visible until the displays sleep")
+
+        let wakes: [(NotificationCenter, Notification.Name)] = [
+            (workspace, NSWorkspace.screensDidWakeNotification), (workspace, NSWorkspace.didWakeNotification),
+            (workspace, NSWorkspace.sessionDidBecomeActiveNotification),
+            (distributed, Notification.Name("com.apple.screenIsUnlocked"))
+        ]
+        for (center, wake) in wakes {
+            seen = []
+            workspace.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+            workspace.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+            suite.expect(watch?.isAsleep == true && seen == [true], "readings pause once when the displays sleep")
+            center.post(name: wake, object: nil)
+            center.post(name: wake, object: nil)
+            suite.expect(watch?.isAsleep == false && seen == [true, false], "\(wake.rawValue) resumes the readings once")
+        }
+        watch = nil
+        seen = []
+        workspace.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+        suite.expect(seen.isEmpty, "a finished watch reports nothing")
     }
 }
