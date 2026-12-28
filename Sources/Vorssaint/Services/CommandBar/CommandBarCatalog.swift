@@ -608,7 +608,7 @@ enum CommandBarCatalog {
             }))
         }
 
-        if AppFeature.mixer.isAvailable, let muted = AppVolumeMixer.systemOutputIsMuted() {
+        if AppFeature.mixer.isAvailable, let muted = cachedSoundMuted {
             entries.append(CommandBarEntry(
                 id: "action.soundMute",
                 title: muted ? bar.soundUnmute : bar.soundMute,
@@ -1361,6 +1361,14 @@ enum CommandBarCatalog {
     /// Filled in by the service from a background pass; nil until the first
     /// one lands, which simply means the row is not offered yet.
     static var cachedBootVolumeSpace: (free: UInt64, total: UInt64)?
+
+    /// Whether the output is muted, nil when it has no mute switch. The audio
+    /// system can take seconds to answer while a headset connects.
+    static var cachedSoundMuted: Bool?
+
+    static func readSoundMuted() -> Bool? {
+        AppFeature.mixer.isAvailable ? AppVolumeMixer.systemOutputIsMuted() : nil
+    }
 
     /// The battery and the memory pressure are read the same way and for the
     /// same reason: both cross into the kernel (IOKit power sources, the mach
