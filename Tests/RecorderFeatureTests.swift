@@ -893,6 +893,72 @@ enum RecorderFeatureTests {
         suite.expect(cursorMatches,
                "carried or fresh, every cursored lookup answers what the full scan answered")
 
+        // The zoom lookup carries a cursor too, over the times a plan asks
+        // about: ascending, jumping at every cut, with zooms that touch,
+        // overlap or fall inside a cut.
+        func scannedZoom(_ shown: RecorderTimeline.ZoomSegment?, at time: Double) -> RecorderTimeline.ZoomState {
+            guard let shown else { return .init(progress: 0, amount: 1, focus: nil) }
+            let rampIn = min(RecorderMotion.zoomRampIn, shown.duration / 2)
+            let progress = time >= shown.end
+                ? RecorderMotion.smootherstep(1 - (time - shown.end) / RecorderMotion.zoomRampOut)
+                : time <= shown.start + rampIn
+                    ? RecorderMotion.smootherstep((time - shown.start) / rampIn) : 1
+            return .init(progress: progress, amount: shown.amount, focus: shown.focus)
+        }
+        var zoomRandom = SystemRandomNumberGenerator()
+        var zoomMatches = true
+        var clockMatches = true
+        var zoomsPassed = 0
+        var fadeFrames = 0
+        for round in 0..<60 {
+            let length = Double.random(in: 1...300, using: &zoomRandom)
+            func moment() -> Double { Double.random(in: -2...(length + 2), using: &zoomRandom) }
+            var zooms: [RecorderTimeline.ZoomSegment] = []
+            for index in 0..<(round % 6 * 12) {
+                let start = index % 3 == 1 ? zooms[index - 1].end : moment()
+                zooms.append(.init(start: start, end: start + Double.random(in: 0...6, using: &zoomRandom),
+                                   amount: Double.random(in: 1...3, using: &zoomRandom),
+                                   focusX: index % 4 == 0 ? 0.2 : nil, focusY: index % 4 == 0 ? 0.8 : nil))
+            }
+            let segments = RecorderTimeline.normalized(segments: zooms, duration: length)
+            let cuts = RecorderTimeline.normalized(cuts: (0..<(round % 5 * 4)).map { _ in
+                let start = moment()
+                return .init(start: start, end: start + Double.random(in: 0...4, using: &zoomRandom))
+            }, duration: length)
+            let zoomTrim = RecorderSupport.Trim(start: round % 2 == 0 ? 0 : length * 0.1,
+                                                end: round % 3 == 0 ? length : length * 0.9)
+            let ranges = RecorderTimeline.keptRanges(trim: zoomTrim, cuts: cuts)
+            var zoomCursor = 0
+            var last = -1.0
+            for frame in 0...Int(RecorderTimeline.outputDuration(trim: zoomTrim, cuts: cuts) * 60) + 60 {
+                let output = Double(frame) / 60
+                let time = RecorderTimeline.sourceTime(forOutput: output, trim: zoomTrim, ranges: ranges)
+                if time != RecorderTimeline.sourceTime(forOutput: output, trim: zoomTrim, cuts: cuts) {
+                    clockMatches = false
+                }
+                last = time
+                let owner = segments.first { time >= $0.start - 0.001 && time <= $0.end }
+                let shown = owner ?? segments.last {
+                    time > $0.end && time <= $0.end + RecorderMotion.zoomRampOut
+                }
+                if owner == nil, shown != nil { fadeFrames += 1 }
+                let expected = scannedZoom(shown, at: time)
+                if RecorderTimeline.zoomState(at: time, segments: segments, cursor: &zoomCursor) != expected
+                    || RecorderTimeline.zoomState(at: time, segments: segments) != expected {
+                    zoomMatches = false
+                }
+            }
+            let finished = segments.filter { $0.end + RecorderMotion.zoomRampOut + 0.002 < last }.count
+            if zoomCursor < finished { zoomMatches = false }
+            zoomsPassed += finished
+        }
+        suite.expect(zoomsPassed > 100 && fadeFrames > 1_000,
+               "the zoom comparison covers zooms left behind and zooms fading out")
+        suite.expect(zoomMatches,
+               "a carried zoom lookup answers what the full scan answered and leaves finished zooms behind")
+        suite.expect(clockMatches,
+               "the clock answers the same from ranges worked out once")
+
         // The typing sampler fills an array from an NSEvent monitor callback
         // while the stop path reads it, so the append has to be under the
         // lock: an unsynchronised one races the copy-on-write buffer. The
