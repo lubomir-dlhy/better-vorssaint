@@ -236,10 +236,7 @@ struct ScreenRecordingCaptureSettings: View {
         HStack {
             Text(strings.folderLabel)
             Spacer()
-            Text(currentFolderName)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            SaveFolderNameText(folder: saveFolder)
             if !saveFolder.isEmpty {
                 Button {
                     saveFolder = ""
@@ -254,19 +251,6 @@ struct ScreenRecordingCaptureSettings: View {
                 chooseFolder()
             }
         }
-    }
-
-    private var currentFolderName: String {
-        let manager = FileManager.default
-        if !saveFolder.isEmpty {
-            let expanded = (saveFolder as NSString).expandingTildeInPath
-            var isDirectory: ObjCBool = false
-            if manager.fileExists(atPath: expanded, isDirectory: &isDirectory), isDirectory.boolValue {
-                return manager.displayName(atPath: expanded)
-            }
-        }
-        let desktop = manager.urls(for: .desktopDirectory, in: .userDomainMask).first
-        return desktop.map { manager.displayName(atPath: $0.path) } ?? "Desktop"
     }
 
     private func chooseFolder() {
