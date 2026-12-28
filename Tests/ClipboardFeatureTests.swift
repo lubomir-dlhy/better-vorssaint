@@ -3031,9 +3031,11 @@ enum ClipboardPreviewContract {
         let corpus = partials + [pinnedDeep, improved, tied]
         rankedService.setEntries(corpus)
         var completedSurfaces = Set<ClipboardHistorySearchSurface>()
+        var priorities = Set<UInt8>()
         for surface in [panelSurface, .commandBar] {
             let instant = rankedService.filteredEntries(matching: "needle", surface: surface) {
                 completedSurfaces.insert(surface)
+                priorities.insert(Task.basePriority?.rawValue ?? 0)
             }
             suite.expect(!instant.contains(pinnedDeep) && instant.contains(improved),
                          "a search returns prefix matches immediately before ranking the full documents")
@@ -3042,6 +3044,7 @@ enum ClipboardPreviewContract {
         while completedSurfaces.count < 2 && Date() < rankedDeadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         }
+        suite.expect(priorities == [TaskPriority.userInitiated.rawValue], "a typed search does not wait behind other apps' work")
         let whole = corpus.enumerated().map { ClipboardHistorySearchCandidate(index: $0.offset, text: $0.element.text,
                                                                               isPinned: $0.element.isPinned, limit: .max) }
         let expected = ClipboardHistorySearch.rankedIndexes(candidates: whole, matching: "needle").map { corpus[$0].id }
