@@ -1149,3 +1149,31 @@ enum CommandBarAppSort {
         }
     }
 }
+
+/// The first app scan of a launch has nothing on screen yet, so it does not
+/// hold the apps in the application folders back for a slow Spotlight.
+enum CommandBarAppScan {
+    static func run<Found>(waitsForSpotlight: Bool,
+                           spotlight: @escaping () -> [String],
+                           scan: ([String]) -> Found,
+                           showFolderApps: (Found) -> Void,
+                           start: (@escaping () -> Void) -> Void = {
+                               DispatchQueue.global(qos: .userInitiated).async(execute: $0)
+                           }) -> Found {
+        guard !waitsForSpotlight else { return scan(spotlight()) }
+        var paths: [String] = []
+        let answered = DispatchSemaphore(value: 0)
+        start {
+            paths = spotlight()
+            answered.signal()
+        }
+        let folderApps = scan([])
+        guard answered.wait(timeout: .now()) == .timedOut else {
+            return paths.isEmpty ? folderApps : scan(paths)
+        }
+        showFolderApps(folderApps)
+        answered.wait()
+        // An app shown early may have been removed from the bar meanwhile.
+        return scan(paths)
+    }
+}

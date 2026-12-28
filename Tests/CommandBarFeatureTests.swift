@@ -212,6 +212,7 @@ enum CommandBarFeatureTests {
         CommandBarTerminationContract.run(suite)
         CommandBarAppSortContract.run(suite)
         CommandBarKillProcessOrderContract.run(suite)
+        CommandBarAppLoadContract.run(suite)
         CommandBarDropletContract.run(suite)
         let isCodeLine: (String) -> Bool = {
             !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//")
@@ -3786,6 +3787,125 @@ enum CommandBarAppSortContract {
                                             shortcuts: ["safari": same, "mail": same], pins: [])
         suite.expect(tied.prefix(2).map(\.key) == ["mail", "safari"],
                      "equal shortcuts fall back to the name in either direction")
+    }
+}
+
+/// Runs the production app load with a Spotlight that answers when told to.
+enum CommandBarAppLoadContract {
+    enum Preferences {
+        static var standard: Preferences.Type { Self.self }
+        static func bool(forKey: String) -> Bool { true }
+    }
+    enum Feature {
+        case commandBar, uninstaller
+        var isAvailable: Bool { true }
+    }
+    enum Apps {
+        typealias InstalledApp = String
+        static let lock = NSLock()
+        static var folder: [String] = []
+        static var scans = 0
+        static func installedApplications(includeSystemApplications: Bool, includeBundledApplications: Bool,
+                                          spotlightPaths: [String]) -> [String] {
+            lock.withLock {
+                scans += 1
+                return folder + spotlightPaths
+            }
+        }
+    }
+    enum Names { static func enriching(_ apps: [String]) -> [String] { apps } }
+    enum Uninstaller { static func acceptedApplicationIDs(_ apps: [String]) -> Set<String> { Set(apps) } }
+    struct Lifecycle {
+        func acceptsSharedCacheCompletion(startedBy: UUID, currentID: UUID, isVisible: Bool) -> Bool { isVisible }
+    }
+    struct PendingLaunch {
+        var asked = 0
+        mutating func take(in shortcuts: [String: String], isAvailable: Bool) -> String? {
+            asked += 1
+            return nil
+        }
+    }
+    class Fixture {
+        typealias UserDefaults = Preferences
+        typealias AppFeature = Feature
+        typealias InstalledApps = Apps
+        typealias SpotlightNames = Names
+        typealias UninstallerSupport = Uninstaller
+        static var answer = DispatchSemaphore(value: 0)
+        static var paths: [String] = []
+        static func spotlightApplicationPaths() -> [String] {
+            _ = answer.wait(timeout: .now() + 5)
+            return paths
+        }
+        var appsLoading = false
+        var cachedApps: [String] = []
+        var uninstallableAppIDs: Set<String> = []
+        var pendingAppShortcut = PendingLaunch()
+        var rowShortcuts: [String: String] = [:]
+        var presentationLifecycle = Lifecycle()
+        var presentationID = UUID()
+        var isVisible = true
+        var shown: [[String]] = []
+        func rebuildRunningEntries() {}
+        func refreshResults() { shown.append(cachedApps) }
+        func runRow(withStableKey key: String, refreshAppsIfMissing: Bool) {}
+    }
+    static func run(_ suite: TestSuite) {
+        func wait(_ seconds: Double = 2, until done: () -> Bool) {
+            let end = Date(timeIntervalSinceNow: seconds)
+            while !done(), Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.005)) }
+        }
+        func open(_ service: Service, spotlight: [String]) {
+            Fixture.answer = DispatchSemaphore(value: 0)
+            Fixture.paths = spotlight
+            service.loadAppsIfNeeded(for: service.presentationID)
+        }
+        Apps.folder = ["Mail", "Notes"]
+        let service = Service()
+        open(service, spotlight: ["Tool"])
+        wait { !service.shown.isEmpty }
+        suite.expect(service.shown == [["Mail", "Notes"]] && service.uninstallableAppIDs == ["Mail", "Notes"],
+                     "the first opening lists the folder apps while Spotlight is still looking, found \(service.shown)")
+        suite.expect(service.appsLoading && service.pendingAppShortcut.asked == 0,
+                     "an app shortcut waits for the full list, where its app may be")
+        Fixture.answer.signal()
+        wait { !service.appsLoading }
+        suite.expect(service.shown == [["Mail", "Notes"], ["Mail", "Notes", "Tool"]]
+                        && service.pendingAppShortcut.asked == 1,
+                     "apps only Spotlight knows join once it answers, found \(service.shown)")
+
+        Apps.folder = ["Mail"]
+        Apps.scans = 0
+        open(service, spotlight: ["Tool"])
+        wait(0.1) { service.shown.count > 2 }
+        suite.expect(service.shown.count == 2 && service.cachedApps == ["Mail", "Notes", "Tool"],
+                     "a later opening never drops the apps only Spotlight knows")
+        Fixture.answer.signal()
+        wait { !service.appsLoading }
+        suite.expect(service.shown.last == ["Mail", "Tool"] && Apps.scans == 1,
+                     "a later opening still picks up changes, in one scan")
+
+        let quiet = Service()
+        open(quiet, spotlight: [])
+        wait { !quiet.shown.isEmpty }
+        Fixture.answer.signal()
+        wait { !quiet.appsLoading }
+        suite.expect(quiet.shown == [["Mail"]], "a Spotlight with nothing to add does not redraw the list")
+
+        let removing = Service()
+        open(removing, spotlight: [])
+        wait { !removing.shown.isEmpty }
+        Apps.lock.withLock { Apps.folder = [] }
+        removing.cachedApps = []
+        Fixture.answer.signal()
+        wait { !removing.appsLoading }
+        suite.expect(removing.cachedApps.isEmpty, "an app removed from the early list does not come back")
+
+        var early = 0
+        let found = CommandBarAppScan.run(waitsForSpotlight: false, spotlight: { ["Tool"] },
+                                          scan: { ["Mail"] + $0 }, showFolderApps: { _ in early += 1 },
+                                          start: { $0() })
+        suite.expect(found == ["Mail", "Tool"] && early == 0, "a quick Spotlight answer fills the list in one go")
     }
 }
 

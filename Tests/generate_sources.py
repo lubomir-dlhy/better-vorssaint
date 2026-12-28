@@ -944,6 +944,10 @@ def main():
           + declaration("Sources/Vorssaint/Services/KillProcess/KillProcessService.swift",
                         "    var sortedEntries:")
           + "}\n")
+    write("CommandBarAppLoad.swift", "import Foundation\n"
+          + "extension CommandBarAppLoadContract {\nfinal class Service: Fixture {\n"
+          + declaration(bar, "    private func loadAppsIfNeeded(").replace("private func", "func", 1)
+          + "}\n}\n")
     write("CommandBarTermination.swift", "import AppKit\nimport Foundation\n"
           + "extension CommandBarTerminationContract {\nfinal class Host: Fixture {\n"
           + declaration("Sources/Vorssaint/App/AppDelegate.swift", "    func applicationShouldTerminate(")
