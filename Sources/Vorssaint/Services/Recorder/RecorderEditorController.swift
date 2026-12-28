@@ -41,7 +41,11 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     @Published private(set) var isPlaying = false
     @Published private(set) var thumbnails: [CGImage] = []
     @Published private(set) var isExporting = false
-    @Published private(set) var exportProgress: Double = 0
+    let exportSteps = RecorderExportProgress()
+    private(set) var exportProgress: Double {
+        get { exportSteps.fraction }
+        set { exportSteps.fraction = newValue }
+    }
     @Published private(set) var exportPhase: ExportPhase = .saving
     /// The last file this recording produced. Kept so the editor can hand it
     /// over: a HUD naming a folder is not the same as giving somebody the file.
@@ -1477,6 +1481,12 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         exporter?.cancel()
         shareTask?.cancel()
     }
+}
+
+/// Kept apart from the model, so a step redraws the progress bar and not the
+/// whole editor.
+final class RecorderExportProgress: ObservableObject {
+    @Published fileprivate(set) var fraction: Double = 0
 }
 
 /// Owns the editor window. Same shape as the screenshot editor so the two

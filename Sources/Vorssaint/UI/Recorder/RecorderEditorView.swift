@@ -492,7 +492,7 @@ struct RecorderEditorView: View {
                             .controlSize(.small)
                             .frame(width: 20)
                     } else {
-                        ProgressView(value: model.exportProgress)
+                        ExportProgressBar(progress: model.exportSteps)
                             .progressViewStyle(.linear)
                             .frame(minWidth: 24, idealWidth: 110, maxWidth: 110)
                     }
@@ -502,7 +502,7 @@ struct RecorderEditorView: View {
                         .fixedSize()
                 }
                 .fixedSize()
-                ProgressView(value: model.exportProgress)
+                ExportProgressBar(progress: model.exportSteps)
                     .progressViewStyle(.linear)
                     .frame(width: 24)
                     .accessibilityLabel(exportProgressLabel)
@@ -734,6 +734,14 @@ private struct RecorderToolbarButtonStyle: ButtonStyle {
             }
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
+}
+
+// MARK: - Export progress
+
+private struct ExportProgressBar: View {
+    @ObservedObject var progress: RecorderExportProgress
+
+    var body: some View { ProgressView(value: progress.fraction) }
 }
 
 // MARK: - Player
