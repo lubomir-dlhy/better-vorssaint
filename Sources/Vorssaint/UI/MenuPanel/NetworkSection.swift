@@ -373,7 +373,7 @@ struct NetworkSection: View {
         let run = {
             guard self.appRefreshSerial == serial, self.netApps else { return }
             self.appRowsLoading = self.appRows.isEmpty
-            DispatchQueue.global(qos: .utility).async {
+            DispatchQueue.global(qos: .userInitiated).async {
                 let rows = ProcessUsageService.shared.top(.network, limit: appLimit)
                 let isWarmingUp = ProcessUsageService.shared.networkMonitoringIsWarmingUp
                 DispatchQueue.main.async {

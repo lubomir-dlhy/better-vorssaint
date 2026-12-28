@@ -14,6 +14,7 @@ enum SystemMonitorPlanTests {
         var notchVisible = false
         var notchAccessoryMonitoring = false
         static var fanTelemetryAvailable: Bool { true }
+        let queue = DispatchQueue(label: "Vorssaint.Tests.SystemMonitor", qos: .utility)
     }
 
     /// The panel's own state for its shipped `monitorNeeds`; the Power card
@@ -119,6 +120,13 @@ enum SystemMonitorPlanTests {
         monitor.fullMonitorVisible = true
         suite.expect(!monitor.currentPlan(defaults: defaults).needPeripheralBattery,
                      "the Settings island preview shows no peripheral battery and does not read one")
+        var classes: [qos_class_t] = []
+        monitor.enqueue(foreground: false) { classes.append(qos_class_self()) }
+        monitor.queue.sync {}
+        monitor.enqueue(foreground: true) { classes.append(qos_class_self()) }
+        monitor.queue.sync {}
+        suite.expect(classes == [QOS_CLASS_UTILITY, QOS_CLASS_USER_INITIATED],
+                     "only readings shown on screen run ahead of background work")
         monitor.fullMonitorVisible = false
         defaults.set(false, forKey: DefaultsKey.monitorPwrPeripherals)
         panel.selectedMetric = .battery

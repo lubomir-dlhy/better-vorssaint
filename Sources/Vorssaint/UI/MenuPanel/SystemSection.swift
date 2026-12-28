@@ -247,7 +247,7 @@ struct SystemSection: View {
         let sampleInterval = percentageSampleInterval
         let cpuPercentage = monitor.snapshot.cpuUsage.map { $0 * 100 }
         let gpuPercentage = monitor.snapshot.gpuUsage.map { $0 * 100 }
-        DispatchQueue.global(qos: .utility).async {
+        DispatchQueue.global(qos: .userInitiated).async {
             let rows = ProcessUsageService.shared.top(kind,
                                                       limit: breakdownLimit,
                                                       sampleInterval: sampleInterval,

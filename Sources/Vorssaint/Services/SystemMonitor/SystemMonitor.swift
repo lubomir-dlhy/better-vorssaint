@@ -721,6 +721,11 @@ final class SystemMonitor: ObservableObject {
 
     // MARK: - Refresh
 
+    /// A person waits for readings on screen; all others stay in the background.
+    private func enqueue(foreground: Bool, _ work: @escaping () -> Void) {
+        queue.async(qos: foreground ? .userInitiated : .utility, flags: foreground ? .enforceQoS : [], execute: work)
+    }
+
     private func refresh(suppressImmediateGPU: Bool = false, forcing: Set<MonitorSamplingKind> = []) {
         if !Thread.isMainThread {
             DispatchQueue.main.async { [weak self] in self?.refresh(suppressImmediateGPU: suppressImmediateGPU, forcing: forcing) }
@@ -733,7 +738,10 @@ final class SystemMonitor: ObservableObject {
             stopTimerIfIdle()
             return
         }
+        let foregroundSampling = fullMonitorVisible || menuPanelNeeds.any || notchDetailNeeds.any || notchVisible
         if refreshInFlight {
+            // Speeds up the background reading this one has to wait for.
+            if foregroundSampling { enqueue(foreground: true) {} }
             pendingRefresh = true
             pendingRefreshSuppressesGPU = pendingRefreshSuppressesGPU || suppressImmediateGPU
             pendingRefreshForcing.formUnion(forcing)
@@ -742,7 +750,6 @@ final class SystemMonitor: ObservableObject {
         syncTimerCadence(plan: plan)
         refreshInFlight = true
         let suppressGPUReadsUntil = self.suppressGPUReadsUntil
-        let foregroundSampling = fullMonitorVisible || menuPanelNeeds.any || notchDetailNeeds.any || notchVisible
         let intervalSeconds = self.intervalSeconds
         // Ticks advance by the timer's cadence so `tick % stride` keeps
         // measuring base intervals; mutated on main only, read by the queue
@@ -751,7 +758,7 @@ final class SystemMonitor: ObservableObject {
         tickCount &+= scheduledWakeTicks
         let forcePeripheralSample = plan.needPeripheralBattery && peripheralSampleDue
         if forcePeripheralSample { peripheralSampleDue = false }
-        queue.async { [weak self] in
+        enqueue(foreground: foregroundSampling) { [weak self] in
             guard let self else { return }
             self.prepareIfNeeded(needSMC: plan.needSMC,
                                  needTemperature: plan.needTemperature,

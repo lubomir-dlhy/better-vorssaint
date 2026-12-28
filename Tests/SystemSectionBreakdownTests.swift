@@ -8,9 +8,10 @@ import Foundation
 enum SystemSectionBreakdownTests {
     enum BreakdownKind { case cpu, gpu }
     enum Queue {
-        enum QoS { case utility }
+        enum QoS { case utility, userInitiated }
         static let main = Worker()
-        static func global(qos: QoS) -> Worker { main }
+        static var last: QoS?
+        static func global(qos: QoS) -> Worker { last = qos; return main }
         struct Worker { func async(execute work: () -> Void) { work() } }
     }
     final class ProcessUsageService {
@@ -51,6 +52,7 @@ enum SystemSectionBreakdownTests {
         section.refreshBreakdown()
         suite.expect(ProcessUsageService.shared.calls == [.cpu] && section.breakdownRows == ["app"],
                      "an open CPU apps list samples processes")
+        suite.expect(Queue.last == .userInitiated, "a list on screen does not wait behind other apps' work")
         section.cpuAppsExpanded = false
         section.refreshBreakdown()
         suite.expect(ProcessUsageService.shared.calls == [.cpu], "a folded CPU apps list skips the process refresh")
