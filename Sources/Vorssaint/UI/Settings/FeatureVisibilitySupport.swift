@@ -173,6 +173,29 @@ final class SettingsWindowVisibility: ObservableObject {
     }
 }
 
+/// What a Settings page redraws for when a service changes often: every change
+/// while the window can be seen, and one redraw for those it missed.
+final class SettingsPageChanges: ObservableObject {
+    private var isVisible = false
+    private var missedChange = false
+    private var subscriptions = Set<AnyCancellable>()
+
+    init(_ source: some Publisher<Void, Never>,
+         visible: some Publisher<Bool, Never> = SettingsWindowVisibility.shared.$isVisible) {
+        visible.sink { [weak self] visible in
+            guard let self else { return }
+            isVisible = visible
+            guard visible, missedChange else { return }
+            missedChange = false
+            objectWillChange.send()
+        }.store(in: &subscriptions)
+        source.sink { [weak self] _ in
+            guard let self else { return }
+            if isVisible { objectWillChange.send() } else { missedChange = true }
+        }.store(in: &subscriptions)
+    }
+}
+
 /// Selects a Settings destination and publishes a fresh request identity even
 /// when callers ask for the same page and anchor repeatedly.
 final class SettingsRouter: ObservableObject {
