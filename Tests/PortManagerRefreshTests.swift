@@ -24,6 +24,17 @@ enum PortManagerRefreshTests {
             return (status, output)
         }
     }
+    /// The sockets stay unreadable, so lsof answers, unless a check supplies them.
+    enum Sockets {
+        static let lsofArguments = PortManagerSupport.lsofArguments
+        static var ports: [PortManagerEntry]?
+        static var asked: Set<pid_t> = []
+        static func parseLsof(_ text: String) -> [PortManagerEntry] { PortManagerSupport.parseLsof(text) }
+        static func openPorts(of pids: [pid_t]) -> [PortManagerEntry]? {
+            asked = Set(pids)
+            return ports
+        }
+    }
     final class Queue {
         enum QoS { case userInitiated }
         static let main = Queue()
@@ -37,6 +48,7 @@ enum PortManagerRefreshTests {
         typealias DispatchQueue = Queue
         typealias KillProcessService = Processes
         typealias Shell = Listing
+        typealias PortManagerSupport = Sockets
         var entries: [PortManagerEntry] = []
         var isRefreshing = false
         var hasLoadedOnce = false
@@ -61,10 +73,12 @@ enum PortManagerRefreshTests {
         n*:4322
         """
     static func run(_ suite: TestSuite) {
+        PortManagerSocketTests.run(suite)
         defer {
             Queue.main.jobs = []; Queue.worker.jobs = []
             Processes.current = [:]; Processes.enumerated = []; Processes.enumerationFails = false
             Listing.status = 0; Listing.output = ""; Listing.during = [:]; Listing.calls = 0
+            Sockets.ports = nil; Sockets.asked = []
         }
         func prepare(before: [pid_t: UInt64], after: [pid_t: UInt64], status: Int32 = 0) {
             Processes.current = before
@@ -96,6 +110,14 @@ enum PortManagerRefreshTests {
         Listing.status = 1
         Listing.output = ""
         suite.expect(Service.snapshot() == [], "a successful scan with no listeners is genuinely empty")
+
+        prepare(before: [123: 100, 124: 200], after: [:], status: -1)
+        Listing.calls = 0
+        Sockets.ports = PortManagerSupport.parseLsof(rows)
+        suite.expect(Service.snapshot()?.map(\.startedAt) == [100, 200] && Listing.calls == 0
+                     && Sockets.asked == [123, 124],
+                     "readable sockets give the listing without starting lsof")
+        Sockets.ports = nil
 
         let service = Service()
         prepare(before: [:], after: [:], status: -1)
