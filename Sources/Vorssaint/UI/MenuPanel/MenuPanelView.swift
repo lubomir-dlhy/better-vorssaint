@@ -63,6 +63,23 @@ final class MenuPanelFocus: ObservableObject {
     }
 }
 
+/// Follows the fans itself, so their heartbeat does not redraw the whole panel.
+private struct FanCoolingSymbol: ViewModifier {
+    let isFanControl: Bool
+    let inIsland: Bool
+    @ObservedObject private var fanControl = FanControlService.shared
+    @ObservedObject private var panelFocus = MenuPanelFocus.shared
+
+    /// The closed popover keeps its host, where the symbol would step unseen.
+    private var animates: Bool {
+        isFanControl && fanControl.snapshot.isCooling && (inIsland || panelFocus.popoverIsVisible)
+    }
+
+    func body(content: Content) -> some View {
+        content.symbolEffect(.variableColor.iterative, options: .repeating, isActive: animates)
+    }
+}
+
 /// Content of the menu bar popover: keep-awake controls, the volume mixer and
 /// the system monitor.
 struct MenuPanelView: View {
@@ -72,7 +89,6 @@ struct MenuPanelView: View {
     @ObservedObject private var updates = UpdateService.shared
     @ObservedObject private var panelFocus = MenuPanelFocus.shared
     @ObservedObject private var features = FeatureRuntime.shared
-    @ObservedObject private var fanControl = FanControlService.shared
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(DefaultsKey.monitorShowMixer) private var showMixer = true
     @AppStorage(DefaultsKey.monitorShowSystem) private var showSystem = true
@@ -380,9 +396,7 @@ struct MenuPanelView: View {
                 } label: {
                     Image(systemName: id.symbolName)
                         .font(.system(size: 13.5, weight: .semibold))
-                        .symbolEffect(.variableColor.iterative, options: .repeating,
-                                      isActive: id == .fanControl
-                                          && fanControl.snapshot.isCooling)
+                        .modifier(FanCoolingSymbol(isFanControl: id == .fanControl, inIsland: notchSize != nil))
                         .frame(maxWidth: .infinity)
                         .frame(height: 30)
                         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
