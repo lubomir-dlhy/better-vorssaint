@@ -104,9 +104,42 @@ enum DockPreviewPositionTests {
             onRead?()
             return [window(pid, id: CGWindowID(pid + 1))]
         }
-        static func listWindows(for pid: pid_t, maximumCount: Int) -> [SwitcherItem] {
+        static func readWindows(for pid: pid_t, maximumCount: Int, currentSpaceOnly: Bool = false,
+                                marksHiddenSpaces: Bool = false, completion: ([SwitcherItem]) -> Void) {
             reads.append(pid)
-            return []
+            onRead?()
+            completion(marksHiddenSpaces ? [window(pid, id: CGWindowID(pid + 1))] : [])
+        }
+    }
+    /// The production background read, with every step noting its thread.
+    enum AppRead {
+        struct Snapshot { var runningApps: [Int] }
+        static let appReadQueue = DispatchQueue(label: "dock-preview-app-read-test")
+        static var steps: [String] = []
+        private static func note(_ step: String) { steps.append(step + (Thread.isMainThread ? " main" : " off")) }
+        static func snapshot(includingRunningApps: Bool) -> Snapshot {
+            note("snapshot")
+            return Snapshot(runningApps: includingRunningApps ? runningApplications() : [])
+        }
+        static func runningApplications() -> [Int] {
+            note("apps")
+            return [7]
+        }
+        static func listWindows(for pid: pid_t, maximumCount: Int, currentSpaceOnly: Bool,
+                                marksHiddenSpaces: Bool, snapshot: Snapshot) -> [SwitcherItem] {
+            note("windows \(snapshot.runningApps) \(maximumCount) \(currentSpaceOnly) \(marksHiddenSpaces)")
+            return [window(pid, id: 9)]
+        }
+        static func check(_ suite: TestSuite) {
+            var answer: [SwitcherItem]?
+            readWindows(for: 20, maximumCount: 12, currentSpaceOnly: true, marksHiddenSpaces: true) {
+                note("answer")
+                answer = $0
+            }
+            settle { answer != nil }
+            suite.expect(steps == ["snapshot main", "apps off", "windows [7] 12 true true off", "answer main"]
+                         && answer?.map(\.windowID) == [9],
+                         "one app's windows and the running apps are read off main and answered on main")
         }
     }
     static func window(_ pid: pid_t, id: CGWindowID) -> SwitcherItem {
@@ -916,6 +949,7 @@ enum DockPreviewPositionTests {
         checkContextMenu(suite)
         checkObservers(suite)
         checkOwnership(suite)
+        AppRead.check(suite)
         checkSessions(suite)
         checkDismissal(suite)
         checkLifetime(suite)

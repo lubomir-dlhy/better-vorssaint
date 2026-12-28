@@ -1303,8 +1303,10 @@ def main():
                                    "    private func createPinnedPanel(",
                                    "    private func closePinnedPanel(",
                                    "    private func closeAllPinnedPanels()",
-                                   "    private static func previewableWindows(",
+                                   "    private static func previewableWindows(for",
+                                   "    private static func previewableWindows(in",
                                    "    private func finishClosing(",
+                                   "    private func applyCloseRead(",
                                    "    private func applyClosedWindowRemoval(",
                                    "    func beginWindowDrag(",
                                    "    func endWindowDrag(",
@@ -1334,6 +1336,9 @@ def main():
                                    "    private func showPanel(",
                                    "    private func resizePanelForCurrentWindows()",
                                    "    private func clampedPanelFrame("])
+          + "}\n")
+    write("DockPreviewAppRead.swift", "import AppKit\nextension DockPreviewPositionTests.AppRead {\n"
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowEnumerator.swift", "    static func readWindows(")
           + "}\n")
     write("DockPreviewFrameRetry.swift", "import Foundation\nextension DockPreviewFrameRestorationTests {\n"
           + declaration("Sources/Vorssaint/Services/DockPreview/DockPreviewFrameRestoration.swift",
@@ -2665,6 +2670,7 @@ def main():
                                    "    private func updateSessionTitles(",
                                    "    private func pinSearch(", "    func closeWindow(",
                                    "    private func closeSelectedWindow(", "    private func finishClosingWindow(",
+                                   "    private func applyCloseRead(",
                                    "    private func applyClosedWindowRemoval(", "    private func finishTrackingClose(",
                                    "    func commitSession(", "    private func resumePendingCommitAfterClose(",
                                    "    private func cancelSession(", "    private func endSession(",
