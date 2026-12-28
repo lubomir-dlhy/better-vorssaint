@@ -522,6 +522,7 @@ enum SwitcherModelFeatureTests {
         scrollNavigationChecks(suite)
         accessibilityPrefetchChecks(suite)
         secureInputRegressionChecks(suite)
+        DockClickMinimizeMenuContract.run(suite)
         func expectEqual(_ actual: String, _ expected: String, _ label: String,
                          file: StaticString = #filePath, line: UInt = #line) {
             suite.expect(actual == expected, "\(label): got \(actual), expected \(expected)",
@@ -7427,5 +7428,88 @@ extension SwitcherModelFeatureTests {
             static let shared = NSWorkspace()
             var frontmostApplication: App?
         }
+    }
+}
+
+/// Runs the production walk behind a Dock click that minimizes an app over a
+/// scripted menu bar, counting the requests the app has to answer.
+enum DockClickMinimizeMenuContract {
+    final class Element: NSObject {
+        let name: String
+        var values: [String: Any]
+        var pressResult = AXError.success
+        init(_ name: String, _ values: [String: Any]) { self.name = name; self.values = values }
+    }
+    typealias AXUIElement = Element
+
+    static var app = Element("app", [:])
+    static var requests = 0
+    static var pressed: [String] = []
+
+    static func AXUIElementCreateApplication(_ pid: pid_t) -> Element { app }
+    static func AXUIElementGetTypeID() -> CFTypeID { CFGetTypeID(app) }
+    static func AXUIElementSetMessagingTimeout(_ element: Element, _ timeout: Float) {}
+    static func AXUIElementCopyAttributeValue(_ element: Element, _ attribute: CFString,
+                                              _ value: inout CFTypeRef?) -> AXError {
+        requests += 1
+        guard let answer = element.values[attribute as String] else { return .noValue }
+        value = answer as CFTypeRef
+        return .success
+    }
+    static func AXUIElementPerformAction(_ element: Element, _ action: CFString) -> AXError {
+        pressed.append(element.name)
+        return element.pressResult
+    }
+
+    static func item(_ name: String, key: String = "k", modifiers: Int = 0, identifier: String? = nil,
+                     enabled: Bool? = true, press: AXError = .success) -> Element {
+        var values: [String: Any] = ["AXMenuItemCmdChar": key, "AXMenuItemCmdModifiers": modifiers]
+        values[kAXIdentifierAttribute] = identifier
+        values[kAXEnabledAttribute] = enabled
+        let element = Element(name, values)
+        element.pressResult = press
+        return element
+    }
+    static func all(_ name: String = "All", enabled: Bool? = true, press: AXError = .success) -> Element {
+        item(name, key: "M", modifiers: 2, identifier: "miniaturizeAll:", enabled: enabled, press: press)
+    }
+    static func one(enabled: Bool? = true, press: AXError = .success) -> Element {
+        item("One", key: "M", enabled: enabled, press: press)
+    }
+    static func filler(_ count: Int) -> [Element] { (0..<count).map { item("Item \($0)") } }
+
+    static func click(_ menus: [[Element]]) -> (outcome: MinimizeMenuOutcome, pressed: [String], requests: Int) {
+        app = Element("app", [kAXMenuBarAttribute: Element("bar", [kAXChildrenAttribute: menus.map {
+            Element("title", [kAXChildrenAttribute: [Element("menu", [kAXChildrenAttribute: $0])]])
+        }])])
+        (requests, pressed) = (0, [])
+        let outcome = handleMinimizeMenu(pid: 9)
+        return (outcome, pressed, requests)
+    }
+
+    static func run(_ suite: TestSuite) {
+        func expect(_ menus: [[Element]], _ outcome: MinimizeMenuOutcome, _ pressed: [String], _ label: String) {
+            let result = click(menus)
+            suite.expect(result.outcome == outcome && result.pressed == pressed, "\(label): \(result)")
+        }
+        let before = [filler(12), filler(14), filler(26), filler(14), filler(24), filler(18)]
+        let window = [one(), all()] + filler(8)
+        let finder = click(before + [window, filler(4)])
+        suite.expect(finder.outcome == .performed && finder.pressed == ["All"] && finder.requests < 40,
+                     "Minimize All is pressed as soon as it is found: \(finder)")
+
+        let conflict = item("Conflict", key: "M", modifiers: 2)
+        expect([[conflict], [one(), all()]], .performed, ["All"], "another item on the shortcut changes nothing")
+        expect([filler(2), [one(), all(enabled: false)]], .shortcutUnsafe, [], "a disabled Minimize All stops there")
+        expect([[all(enabled: nil)]], .performed, ["All"], "one that does not say is pressed")
+        expect([[one()], filler(2), [all(press: .cannotComplete)]], .performed, ["All", "One"],
+               "a refused Minimize All falls back to Minimize")
+        expect([[all("Second")], [all(press: .failure)]], .unavailable, ["All"], "only the first one is ever pressed")
+        expect([[conflict], [all(press: .failure)]], .shortcutUnsafe, ["All"],
+               "a refused one still reads the rest for a conflict")
+        expect([filler(3), [one()]], .performed, ["One"], "without Minimize All the plain item is pressed")
+        expect([[conflict], [one(enabled: false)]], .shortcutUnsafe, [], "a conflict rules out the shortcut")
+        expect([filler(3)], .unavailable, [], "a whole walk without either allows the shortcut")
+        expect([filler(700)], .shortcutUnsafe, [], "a walk cut short does not")
     }
 }
