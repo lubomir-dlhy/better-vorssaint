@@ -247,7 +247,7 @@ final class AppUninstaller: ObservableObject {
             let knownApplications = trusted
                 ? Self.knownApplicationURLs(candidateBundleIDs: ownedBundleIDs)
                 : []
-            let knownApplicationIDs = Self.applicationBundleIdentifiers(in: knownApplications)
+            let (knownApplicationIDs, knownApplicationCode) = Self.applicationInventory(of: knownApplications)
             // If the primary app survives, even an old exclusive helper must
             // not claim its live parent's profile through a display-name match.
             let mayClaimSharedData = trusted && UninstallerSupport.sharedDataIsExclusive(
@@ -258,11 +258,11 @@ final class AppUninstaller: ObservableObject {
                     knownApplicationIDs: knownApplicationIDs)
                 : []
             guard !cancellation.isCancelled else { return }
-            let signing = Self.signingIdentity(in: selectedURL, requireValidSignature: true)
+            let signing = Self.validSigningIdentity(in: selectedURL)
             let exclusiveGroupIDs = mayClaimSharedData
                 ? Self.exclusiveGroupIDs(
                     signing.groupIDs, selectedURL: selectedURL,
-                    knownApplications: knownApplications)
+                    knownApplicationCode: knownApplicationCode)
                 : []
             let found = Self.collect(appURL: selectedURL,
                                      primaryBundleID: bundleID,
@@ -419,7 +419,7 @@ final class AppUninstaller: ObservableObject {
             let knownApplications = mayClaimSharedData
                 ? Self.knownApplicationURLs(candidateBundleIDs: lookupBundleIDs)
                 : []
-            let knownApplicationIDs = Self.applicationBundleIdentifiers(in: knownApplications)
+            let (knownApplicationIDs, knownApplicationCode) = Self.applicationInventory(of: knownApplications)
             let canRemoveData = mayClaimSharedData && UninstallerSupport.sharedDataIsExclusive(
                 selectedURL: targetURL, bundleID: targetBundleID, knownApplications: knownApplicationIDs)
             let exclusiveBundleIDs = canRemoveData ? Self.exclusiveOwnedBundleIDs(
@@ -429,8 +429,7 @@ final class AppUninstaller: ObservableObject {
                 evidenceBundleIDs, selectedURL: targetURL, knownApplications: knownApplicationIDs) : []
             let currentGroupIDs: Set<String>
             if targetIsOriginal && !candidateGroupIDs.isEmpty {
-                currentGroupIDs = Self.signingIdentity(
-                    in: targetURL, requireValidSignature: true).groupIDs
+                currentGroupIDs = Self.validSigningIdentity(in: targetURL).groupIDs
                     .intersection(candidateGroupIDs)
             } else if targetWasRemovedByPackageManager {
                 currentGroupIDs = candidateGroupIDs
@@ -438,7 +437,7 @@ final class AppUninstaller: ObservableObject {
                 currentGroupIDs = []
             }
             let exclusiveGroupIDs = canRemoveData ? Self.exclusiveGroupIDs(
-                currentGroupIDs, selectedURL: targetURL, knownApplications: knownApplications) : []
+                currentGroupIDs, selectedURL: targetURL, knownApplicationCode: knownApplicationCode) : []
             var removedTarget = targetWasRemovedByPackageManager
             func targetAllowsRemoval(of item: Leftover) -> Bool {
                 if let trashMove {
@@ -914,15 +913,16 @@ final class AppUninstaller: ObservableObject {
         return .other
     }
 
+    /// Nil when the code cannot be opened or a required signature is not valid.
     private static func codeSigningIdentity(at appURL: URL,
                                             requireValidSignature: Bool)
-        -> (teamIDs: Set<String>, groupIDs: Set<String>) {
+        -> (teamIDs: Set<String>, groupIDs: Set<String>)? {
         var staticCode: SecStaticCode?
         guard SecStaticCodeCreateWithPath(appURL as CFURL, [], &staticCode) == errSecSuccess,
-              let staticCode else { return ([], []) }
+              let staticCode else { return nil }
         if requireValidSignature,
            SecStaticCodeCheckValidity(staticCode, [], nil) != errSecSuccess {
-            return ([], [])
+            return nil
         }
         var info: CFDictionary?
         let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
@@ -944,14 +944,11 @@ final class AppUninstaller: ObservableObject {
     /// Main app plus owned executable extensions. Resource bundles and
     /// arbitrary nested apps are excluded because their identifiers may be
     /// shared by unrelated products.
-    private static func signingIdentity(in appURL: URL,
-                                        requireValidSignature: Bool)
+    private static func validSigningIdentity(in appURL: URL)
         -> (teamIDs: Set<String>, groupIDs: Set<String>) {
-        if requireValidSignature, !codeSignatureIsValid(at: appURL) {
+        guard var result = codeSigningIdentity(at: appURL, requireValidSignature: true) else {
             return ([], [])
         }
-        var result = codeSigningIdentity(at: appURL,
-                                         requireValidSignature: requireValidSignature)
         let fm = FileManager.default
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
         guard let enumerator = fm.enumerator(at: appURL,
@@ -968,19 +965,11 @@ final class AppUninstaller: ObservableObject {
                   ownedEmbeddedCode(url, in: appURL) else { continue }
             inspected += 1
             guard inspected <= 256 else { break }
-            let nested = codeSigningIdentity(at: url,
-                                             requireValidSignature: requireValidSignature)
+            guard let nested = codeSigningIdentity(at: url, requireValidSignature: true) else { continue }
             result.teamIDs.formUnion(nested.teamIDs)
             result.groupIDs.formUnion(nested.groupIDs)
         }
         return result
-    }
-
-    private static func codeSignatureIsValid(at url: URL) -> Bool {
-        var staticCode: SecStaticCode?
-        guard SecStaticCodeCreateWithPath(url as CFURL, [], &staticCode) == errSecSuccess,
-              let staticCode else { return false }
-        return SecStaticCodeCheckValidity(staticCode, [], nil) == errSecSuccess
     }
 
     private static func category(for kind: UninstallerSupport.Kind) -> Category {
@@ -1030,35 +1019,45 @@ final class AppUninstaller: ObservableObject {
                                                      knownApplications: knownApplicationIDs)
     }
 
-    private static func applicationBundleIdentifiers(in applications: [URL])
-        -> [(url: URL, bundleID: String)] {
+    /// Each app's bundle identifiers, and its code whose signing can claim a
+    /// group: the app itself, then what it embeds.
+    private static func applicationInventory(of applications: [URL])
+        -> (bundleIDs: [(url: URL, bundleID: String)], code: [(url: URL, signed: [URL])]) {
         // Walking every installed app's bundle is most of a scan's time.
         // Each walk is independent, so they run side by side.
         var bundleIDs = [Set<String>](repeating: [], count: applications.count)
+        var code = applications.map { (url: $0, signed: [$0]) }
         let lock = NSLock()
         DispatchQueue.concurrentPerform(iterations: applications.count) { index in
             // An extension or login item can change without modifying its
             // parent's Info.plist. Ownership must include the current children.
-            let ids = allBundleIDs(in: applications[index], fm: FileManager())
+            var embedded: [URL] = []
+            let ids = allBundleIDs(in: applications[index], fm: FileManager()) { embedded.append($0) }
             lock.lock()
             bundleIDs[index] = ids
+            code[index].signed += embedded
             lock.unlock()
         }
-        return zip(applications, bundleIDs).flatMap { url, ids in ids.map { (url, $0) } }
+        return (zip(applications, bundleIDs).flatMap { url, ids in ids.map { (url, $0) } }, code)
     }
 
     private static func exclusiveGroupIDs(_ candidates: Set<String>,
                                           selectedURL: URL,
-                                          knownApplications: [URL]) -> Set<String> {
+                                          knownApplicationCode: [(url: URL, signed: [URL])]) -> Set<String> {
         guard !candidates.isEmpty else { return [] }
         let selectedPath = selectedURL.resolvingSymlinksInPath().standardizedFileURL.path
         var claimedElsewhere = Set<String>()
-        for url in knownApplications {
-            let path = url.resolvingSymlinksInPath().standardizedFileURL.path
-            guard path != selectedPath, !path.hasPrefix(selectedPath + "/") else { continue }
-            let groups = signingIdentity(in: url, requireValidSignature: false).groupIDs
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: knownApplicationCode.count) { index in
+            let application = knownApplicationCode[index]
+            let path = application.url.resolvingSymlinksInPath().standardizedFileURL.path
+            guard path != selectedPath, !path.hasPrefix(selectedPath + "/") else { return }
+            let groups = application.signed.reduce(into: Set<String>()) {
+                $0.formUnion(codeSigningIdentity(at: $1, requireValidSignature: false)?.groupIDs ?? [])
+            }
+            lock.lock()
             claimedElsewhere.formUnion(groups.intersection(candidates))
-            if claimedElsewhere == candidates { break }
+            lock.unlock()
         }
         return candidates.subtracting(claimedElsewhere)
     }
@@ -1079,7 +1078,8 @@ final class AppUninstaller: ObservableObject {
         return UninstallerSupport.removalPathIsSafe(url, within: root)
     }
 
-    private static func allBundleIDs(in appURL: URL, fm: FileManager) -> Set<String> {
+    private static func allBundleIDs(in appURL: URL, fm: FileManager,
+                                     onEmbeddedCode: (URL) -> Void = { _ in }) -> Set<String> {
         var result = Set<String>()
         if let primary = UninstallerSupport.verifiedBundleID(UninstallerSupport.bundleIdentifier(of: appURL)) {
             result.insert(primary)
@@ -1089,15 +1089,18 @@ final class AppUninstaller: ObservableObject {
                                              includingPropertiesForKeys: Array(keys),
                                              options: [.skipsHiddenFiles],
                                              errorHandler: nil) else { return result }
+        var embedded = 0
         var inspected = 0
         for case let url as URL in enumerator {
             let values = try? url.resourceValues(forKeys: keys)
             if values?.isSymbolicLink == true {
                 continue
             }
-            guard values?.isDirectory == true,
-                  ownedEmbeddedCode(url, in: appURL),
-                  let id = UninstallerSupport.verifiedBundleID(UninstallerSupport.bundleIdentifier(of: url))
+            guard values?.isDirectory == true, ownedEmbeddedCode(url, in: appURL) else { continue }
+            // Apple or unidentified code has no usable ID, yet it can claim a group.
+            embedded += 1
+            if embedded <= 256 { onEmbeddedCode(url) }
+            guard let id = UninstallerSupport.verifiedBundleID(UninstallerSupport.bundleIdentifier(of: url))
             else { continue }
             inspected += 1
             guard inspected <= 256 else { break }
