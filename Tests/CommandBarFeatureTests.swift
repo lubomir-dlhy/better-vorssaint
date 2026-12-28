@@ -246,6 +246,7 @@ enum CommandBarFeatureTests {
     static func run(_ suite: TestSuite) {
         checkPowerActions(suite)
         checkConfirmationKeys(suite)
+        CommandBarMenusContract.run(suite)
         CommandBarMicMuteTests.run(suite)
         CommandBarInputSourceContract.run(suite)
         CommandBarTerminationContract.run(suite)
@@ -4126,5 +4127,98 @@ enum CommandBarDropletContract {
         let fade = reveal.range(of: "self.fadeOut(current)")
         suite.expect(shown != nil && fade != nil && shown!.lowerBound < fade!.lowerBound,
                      "a landed drop hands over to the bar as is, then fades off it")
+    }
+}
+
+/// Runs the production menu walk over a scripted app, counting its requests.
+enum CommandBarMenusContract {
+    final class Element: NSObject {
+        var values: [String: Any]
+        var stalled = false
+        init(_ values: [String: Any]) { self.values = values }
+    }
+    typealias AXUIElement = Element
+
+    static var app = Element([:])
+    static var requests = 0
+    static var answersSeveral = true
+
+    static func AXIsProcessTrusted() -> Bool { true }
+    static func AXUIElementCreateApplication(_ pid: pid_t) -> Element { app }
+    static func AXUIElementGetTypeID() -> CFTypeID { CFGetTypeID(app) }
+    static func AXUIElementSetMessagingTimeout(_ element: Element, _ timeout: Float) {}
+    static func AXUIElementPerformAction(_ element: Element, _ action: CFString) -> AXError { .success }
+    static func AXUIElementCopyAttributeValue(_ element: Element, _ attribute: CFString,
+                                              _ value: inout CFTypeRef?) -> AXError {
+        requests += 1
+        guard !element.stalled else { return .cannotComplete }
+        guard let answer = element.values[attribute as String] else { return .noValue }
+        value = answer as CFTypeRef
+        return .success
+    }
+    static func AXUIElementCopyMultipleAttributeValues(_ element: Element, _ attributes: CFArray,
+                                                       _ options: AXCopyMultipleAttributeOptions,
+                                                       _ values: inout CFArray?) -> AXError {
+        requests += 1
+        guard !element.stalled else { return .cannotComplete }
+        guard answersSeveral else { return .notImplemented }
+        values = (attributes as! [String]).map { name -> CFTypeRef in
+            if let value = element.values[name] { return value as CFTypeRef }
+            var missing = AXError.noValue
+            return AXValueCreate(.axError, &missing)!
+        } as CFArray
+        return .success
+    }
+
+    static func item(_ title: String?, key: Any? = nil, modifiers: Any? = nil, enabled: Any? = true,
+                     role: String = kAXMenuItemRole, children: Any? = [Element]()) -> Element {
+        var values: [String: Any] = [kAXRoleAttribute: role]
+        values[kAXTitleAttribute] = title
+        values[kAXEnabledAttribute] = enabled
+        values[kAXChildrenAttribute] = children
+        values["AXMenuItemCmdChar"] = key
+        values["AXMenuItemCmdModifiers"] = modifiers
+        return Element(values)
+    }
+
+    static func menu(_ title: String, _ items: [Element]) -> Element {
+        item(title, role: kAXMenuBarItemRole, children: [item(nil, role: kAXMenuRole, children: items)])
+    }
+
+    static func walk(_ menus: [Element], several: Bool) -> (rows: [String], requests: Int) {
+        answersSeveral = several
+        requests = 0
+        app = Element([kAXMenuBarAttribute: Element([kAXChildrenAttribute: menus])])
+        let rows = CommandBarMenus.items(for: 9).map {
+            "\($0.path.joined(separator: "/"))|\($0.title)|\($0.shortcut ?? "-")|\(ObjectIdentifier($0.element).hashValue)"
+        }
+        return (rows, requests)
+    }
+
+    static func run(_ suite: TestSuite) {
+        let silent = item("Silent", key: "z")
+        silent.stalled = true
+        let font = item("Font", children: [item(nil, role: kAXMenuRole, children: [
+            item(" Bold ", key: "b", modifiers: 0), item("Bigger", key: "+", modifiers: 1), item("Plain")])])
+        let awkward = [
+            item("Copy", key: "c", modifiers: 0), item(nil), item(""), item("Gone", enabled: false),
+            item("No state", key: "", enabled: nil), item("No modifiers", key: "k"),
+            item("Wrong types", key: 5, modifiers: "x", enabled: "yes", children: "none"),
+            item("No children", children: nil), item("All", key: "a", modifiers: 15),
+            item("Button", role: kAXButtonRole), silent, font,
+        ]
+        let menus = [menu("Apple", [item("About")]), menu("Edit", awkward), Element([:]),
+                     menu("Help", [item("Search")])]
+        let batched = walk(menus, several: true), single = walk(menus, several: false)
+        suite.expect(batched.rows == single.rows && batched.rows.count == 9,
+                     "one request per item lists the same commands as one per attribute: \(batched.rows)")
+
+        let full = (0..<8).map { index in
+            menu("Menu \(index)", (0..<60).map { item("Command \($0)", key: "k", modifiers: 0) })
+        }
+        let many = walk(full, several: true), old = walk(full, several: false)
+        suite.expect(many.rows == old.rows && many.rows.count == 400, "the walk still stops at its limit")
+        suite.expect(many.requests < 430 && old.requests > 2_400,
+                     "a full menu bar costs one request per item, \(many.requests) instead of \(old.requests)")
     }
 }
