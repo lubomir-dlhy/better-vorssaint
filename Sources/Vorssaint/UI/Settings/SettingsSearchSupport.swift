@@ -109,6 +109,34 @@ struct SettingsSearchGroup: Identifiable {
     }
 }
 
+/// One line of the grouped results. `index` is its place in keyboard order,
+/// nil for a page shown only as the heading of its matching settings.
+struct SettingsSearchRow: Identifiable {
+    let suggestion: SettingsSearchSuggestion
+    let isPage: Bool
+    let index: Int?
+
+    var id: SettingsSearchSuggestion.ID { suggestion.id }
+}
+
+/// The last search, kept until the query or the searched items change.
+final class SettingsSearchMemo {
+    private var query: String?
+    private var groups: [SettingsSearchGroup] = []
+
+    func reset() { query = nil }
+
+    func groups(query: String, items: [SettingsSearchItem],
+                isAvailable: (AppFeature) -> Bool) -> [SettingsSearchGroup] {
+        if self.query != query {
+            groups = SettingsSearchSupport.groupedMatchingItems(
+                query: query, items: items, isAvailable: isAvailable)
+            self.query = query
+        }
+        return groups
+    }
+}
+
 /// Pure filtering for the Settings sidebar search field, so the matching
 /// rules (case, accents, word prefixes) are covered by the unit harness.
 enum SettingsSearchSupport {
@@ -359,6 +387,23 @@ enum SettingsSearchSupport {
                                        parentMatches: builder.parentMatches,
                                        suggestions: builder.suggestions)
         }
+    }
+
+    static func rows(of groups: [SettingsSearchGroup]) -> [SettingsSearchRow] {
+        var rows: [SettingsSearchRow] = []
+        var index = 0
+        func append(_ suggestion: SettingsSearchSuggestion, isPage: Bool, selectable: Bool) {
+            rows.append(SettingsSearchRow(suggestion: suggestion, isPage: isPage,
+                                          index: selectable ? index : nil))
+            if selectable { index += 1 }
+        }
+        for group in groups {
+            append(group.parentSuggestion, isPage: true, selectable: group.parentMatches)
+            for suggestion in group.suggestions {
+                append(suggestion, isPage: false, selectable: true)
+            }
+        }
+        return rows
     }
 
     private struct SearchGroupBuilder {

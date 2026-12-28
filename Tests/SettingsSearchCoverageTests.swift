@@ -34,6 +34,7 @@ enum SettingsSearchCoverageTests {
     ]
 
     static func run(_ suite: TestSuite) {
+        SettingsSearchRowTests.run(suite)
         let resolver = Resolver(sourceRoot: "Sources/Vorssaint")
         var indexed = Set<String>()
         for source in searchSources {
