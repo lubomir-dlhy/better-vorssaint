@@ -55,6 +55,7 @@ final class RecorderExporter {
                 output: Output,
                 to destination: URL,
                 progress: @escaping (Double) -> Void) async -> Failure? {
+        RecorderSupport.removeAbandonedStaging(beside: destination)
         let asset = AVURLAsset(url: take.videoURL)
         guard let videoTrack = try? await asset.loadTracks(withMediaType: .video).first,
               let durationTime = try? await asset.load(.duration)
