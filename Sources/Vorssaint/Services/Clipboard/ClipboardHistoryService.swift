@@ -625,7 +625,7 @@ final class ClipboardHistoryService: ObservableObject {
                                         onDeferredResults: (() -> Void)?) {
         guard candidates.contains(where: \.isIndexTruncated) else { return }
         let snapshot = entries
-        deferredSearchWork[surface] = Task.detached(priority: .utility) { [weak self] in
+        deferredSearchWork[surface] = Task.detached(priority: .userInitiated) { [weak self] in
             do { try await Task.sleep(nanoseconds: 150_000_000) } catch { return }
             let complete = ClipboardHistorySearch.rankedIndexes(candidates: candidates, matching: query,
                 completeText: { snapshot[$0].searchableText(imageLabel: imageLabel) },
