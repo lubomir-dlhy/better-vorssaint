@@ -3665,6 +3665,13 @@ def main():
             or "syncWithPreferences()" not in mouse_refused
             or "stop()" not in mouse_refused):
         raise ValueError("Expected the mouse-navigation tap to be released before it is synced again")
+    write("MouseNavigationMenuSearch.swift", "import ApplicationServices\nimport Foundation\n"
+          + "extension MouseNavigationMenuSearchContract {\n"
+          + "".join(declaration(mouse, "    private " + prefix).replace("    private ", "    ") for prefix in [
+              "enum MenuLookup {", "struct MenuSearch {", "static var lastMenus:",
+              "static func findMenuItems(", "static func prepare(", "static func attributes(",
+              "static func attribute<T>("])
+          + "}\n")
     checks = "Tests/Fixtures/MouseNavigationTapTransitionChecks.swift"
     write("MouseNavigationTapTransition.swift",
           "import AppKit\nimport Carbon.HIToolbox\nimport Combine\nimport CoreGraphics\n"
