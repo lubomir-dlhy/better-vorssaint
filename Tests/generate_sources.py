@@ -722,7 +722,11 @@ def main():
                     .replace("private static", "static", 1)
                     for prefix in ["    private static func captureAttached(", "    private static func alphaCoverage(",
                                    "    private static func composeAttached(", "    static func captureIndependentWindow("])
-          + "}\n}\n")
+          + "}\n}\nextension ScreenshotAttachedCaptureTests.AllDisplays {\n"
+          + "".join(declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotCaptureEngine.swift", prefix)
+                    for prefix in ["    static func captureAllDisplays(",
+                                   "    private static func captureDisplay(_ display:"])
+          + "}\n")
     write("ScratchpadExport.swift", "import AppKit\nimport Foundation\n"
           + "extension ScratchpadExportContract {\nfinal class Service: Fixture {\n"
           + declaration("Sources/Vorssaint/Services/QuickTools/ScratchpadService.swift",
