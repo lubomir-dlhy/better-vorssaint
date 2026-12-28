@@ -272,6 +272,7 @@ struct MetricsTests {
                 AXHiddenSpaceLookupTests.run(suite)
                 SwitcherWindowCloseTests.run(suite)
                 WindowServerCaptureContract.run(suite)
+                WindowPreviewPruneTests.run(suite)
             }),
             ("keep-awake", {
                 KeepAwakeCatalogContract.run(suite)
