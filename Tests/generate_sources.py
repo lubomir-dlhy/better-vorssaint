@@ -742,6 +742,13 @@ def main():
                         "    func addImages(", "    func addFolder(", "    private func present(",
                         "    private func bringForward("])
           + "}\n}\n")
+    write("WallpaperThumbnailPriority.swift", "import AppKit\nimport Foundation\n"
+          + "extension WallpaperThumbnailPriorityContract {\nenum Cache: Fixture {\n"
+          + declaration("Sources/Vorssaint/Services/Wallpaper/WallpaperService.swift",
+                        "    private static let prefetchQueue", closing=")").replace("private ", "", 1)
+          + "".join(declaration("Sources/Vorssaint/Services/Wallpaper/WallpaperService.swift", prefix)
+                    for prefix in ["    static func prefetch(", "    static func load("])
+          + "}\n}\n")
     write("MusicLaunchBlockerLifecycle.swift", "import AppKit\nimport Foundation\n"
           + "extension MusicLaunchBlockerContract {\nfinal class Service: Fixture {\n"
           + "".join(declaration("Sources/Vorssaint/Services/Audio/MusicLaunchBlocker.swift", prefix)
