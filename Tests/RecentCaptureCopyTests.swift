@@ -41,7 +41,7 @@ extension ScreenshotClipboardTests {
 
         let root: URL?
         let manager = FileManager.default
-        var queue = DispatchQueue(label: "Vorssaint.Tests.RecentCaptureCopy")
+        var queue = DispatchQueue(label: "Vorssaint.Tests.RecentCaptureCopy", qos: .utility)
         let generationLock = NSLock()
         let thumbnailCache = NSCache<NSString, NSImage>()
         var clearGeneration = 0
@@ -379,7 +379,9 @@ extension ScreenshotClipboardTests {
             try manager.createDirectory(at: redirected, withIntermediateDirectories: false)
             copyDirectory = restoredCache.appendingPathComponent("Copies", isDirectory: true)
             UserDefaults.standard.set(false, forKey: DefaultsKey.screenshotCopyImageOnly)
+            var renderClass = QOS_CLASS_UNSPECIFIED
             ScreenshotService.beforeRender = {
+                renderClass = qos_class_self()
                 do {
                     try manager.moveItem(at: restoredCache, to: base.appendingPathComponent("Original"))
                     try manager.createSymbolicLink(at: restoredCache, withDestinationURL: redirected)
@@ -392,6 +394,8 @@ extension ScreenshotClipboardTests {
                          && (try? manager.destinationOfSymbolicLink(atPath: restoredCache.path)) != nil
                          && (try? manager.contentsOfDirectory(atPath: redirected.path)) == [],
                          "a cache redirected during rendering receives no staged screenshot")
+            suite.expect(renderClass == QOS_CLASS_USER_INITIATED,
+                         "a clicked copy does not wait behind other apps' work")
             ScreenshotService.beforeRender = nil
             copyDirectory = copies
             UserDefaults.standard.set(true, forKey: DefaultsKey.screenshotCopyImageOnly)
