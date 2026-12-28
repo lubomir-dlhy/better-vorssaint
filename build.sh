@@ -565,6 +565,8 @@ if (( TEST )); then
         Sources/Vorssaint/Services/QuickTools/ScreenshotCanvasSupport.swift
         Sources/Vorssaint/Services/QuickTools/ScreenshotImageImport.swift
         Sources/Vorssaint/Services/Media/MediaImageProcessing.swift
+        Sources/Vorssaint/Services/Media/MediaService.swift
+        Sources/Vorssaint/Services/Media/MediaVideoTargetEncoder.swift
         Sources/Vorssaint/Services/QuickTools/ScreenshotImageFile.swift
         Sources/Vorssaint/UI/Settings/ScreenCaptureToolPicker.swift
         Sources/Vorssaint/UI/Settings/MonitorToken.swift

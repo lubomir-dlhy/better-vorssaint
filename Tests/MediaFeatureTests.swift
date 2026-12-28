@@ -13,6 +13,7 @@ import VMStatisticsCompat
 
 enum MediaFeatureTests {
     static func run(_ suite: TestSuite) {
+        MediaImageBatchTests.run(suite)
         suite.expect(MediaImageFormat.sanitized("pdf") == .pdf,
                "Image converter accepts the PDF format")
         suite.expect(MediaImageFormat.pdf.fileExtension == "pdf",

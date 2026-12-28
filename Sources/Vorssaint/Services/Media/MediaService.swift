@@ -610,10 +610,13 @@ final class MediaService: ObservableObject {
             try checkCancellation(token)
             let inputBytes = fileSize(inputURL)
             do {
-                let prepared = try makeProcessedImage(inputURL: inputURL,
-                                                      options: options,
-                                                      watermarkLogo: watermarkLogo,
-                                                      token: token)
+                // Without a pool here every photo's pixels stay until the whole batch ends.
+                let prepared = try autoreleasepool {
+                    try makeProcessedImage(inputURL: inputURL,
+                                           options: options,
+                                           watermarkLogo: watermarkLogo,
+                                           token: token)
+                }
                 let outputURL = explicitOutputURL ?? MediaSupport.imageOutputURL(for: inputURL,
                                                                                  outputDirectory: outputDirectory,
                                                                                  options: options,
@@ -623,10 +626,12 @@ final class MediaService: ObservableObject {
                 reservedOutputPaths.insert(outputURL.standardizedFileURL.path)
                 let stagedOutputURL = try stagedOutput(inputURL: inputURL, outputURL: outputURL)
                 defer { MediaSupport.discardStagedOutput(stagedOutputURL) }
-                try writeImage(prepared.image,
-                               properties: prepared.properties,
-                               outputURL: stagedOutputURL,
-                               options: options)
+                try autoreleasepool {
+                    try writeImage(prepared.image,
+                                   properties: prepared.properties,
+                                   outputURL: stagedOutputURL,
+                                   options: options)
+                }
                 try commit(stagedOutputURL, at: outputURL, operationID: operationID, token: token)
                 MediaSupport.makeVisibleIfNeeded(outputURL)
                 preserveModificationDateIfNeeded(from: inputURL, to: outputURL, options: options)
