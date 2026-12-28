@@ -294,6 +294,22 @@ enum FanControlResumeContract {
         Service.recoverIfNeeded()
         suite.expect(service.applied == [manual], "the registered helper resumes as before")
 
+        reset()
+        let registered = Service.appService.status
+        Service.appService.status = .requiresApproval
+        Environment.available = false
+        service.openedByMenuPanel()
+        suite.expect(service.accessState == .enabled,
+                     "a launch without Fan Control never asks Service Management about its helper")
+        Environment.available = true
+        service.panelDidAppear()
+        suite.expect(service.accessState == .requiresApproval, "installing it later reads the helper when its card shows")
+        service.panelDidDisappear()
+        service.accessState = .enabled
+        service.openedByMenuPanel()
+        suite.expect(service.accessState == .requiresApproval, "a launch with Fan Control still reads the helper at once")
+        Service.appService.status = registered
+
         reset(recovery: true)
         defaults.values[DefaultsKey.fanControlHelperVersion] = "previous"
         var legacy = FanControlSnapshot.empty
