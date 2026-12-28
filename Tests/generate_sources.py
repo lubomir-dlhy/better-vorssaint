@@ -716,6 +716,10 @@ def main():
               "    private static func bestWindowMatch(", "    private static func titlesMatch(",
               "    private static func frameDistance("])
           + "}\n")
+    write("PreviewWarm.swift", "import AppKit\nimport Foundation\n"
+          + "extension PreviewWarmContract.Provider {\n"
+          + declaration(preview_provider, "    private func scheduleWarm(").replace("private func", "func", 1)
+          + "}\n")
     write("ScreenshotAttachedCapture.swift", "import AppKit\nimport ScreenCaptureKit\n"
           + "extension ScreenshotAttachedCaptureTests {\nenum Engine {\n"
           + "".join(declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotCaptureEngine.swift", prefix)
