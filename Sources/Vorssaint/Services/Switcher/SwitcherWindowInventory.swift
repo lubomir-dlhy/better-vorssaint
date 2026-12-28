@@ -69,6 +69,12 @@ final class SwitcherWindowInventory {
     private var spaces = SwitcherInventorySpaces()
     private var fallbackTimer: Timer?
     private var observesWindowEvents = false
+    private enum MembershipLayout { case unproven, proven, refuted }
+    /// Holds for the launch, so it outlives stop().
+    private var membershipLayout = MembershipLayout.unproven
+    private var knownSpaces: Set<UInt64> = []
+    private var catchUp: DispatchWorkItem?
+    private static let catchUpDelay: TimeInterval = 300
     private var needsFullRefresh = false
     private var emptySelectionRefresh: EmptySelectionRefresh?
     private var pendingPIDs: Set<pid_t> = []
@@ -210,6 +216,8 @@ final class SwitcherWindowInventory {
         SwitcherWindowEvents.shared.stop()
         titles.stop()
         remembered = WindowEnumerator.WindowList(items: [], sourceItems: [])
+        catchUp?.cancel()
+        catchUp = nil
         isReady = false
     }
 
@@ -429,10 +437,11 @@ final class SwitcherWindowInventory {
             checkSpaces(notified: true)
             return
         case .membershipChanged:
+            membershipLayout = .refuted
             invalidate()
             return
-        case .windowMembershipChanged(let id):
-            membershipChanged(id)
+        case .windowMembershipChanged(let id, let space):
+            membershipChanged(id, space: space)
             return
         case .destroyed(let id):
             titleBursts.removeValue(forKey: id)
@@ -478,13 +487,18 @@ final class SwitcherWindowInventory {
     }
 
     /// Menus and tooltips join and leave a Space too, so only the window's own app is asked.
-    private func membershipChanged(_ windowID: CGWindowID) {
-        if let own = NSApp.windows.first(where: {
+    private func membershipChanged(_ windowID: CGWindowID, space: UInt64) {
+        let own = NSApp.windows.first {
             SwitcherWindowEvents.matchesWindowNumber($0.windowNumber, windowID: windowID)
-        }) {
+        }
+        // Only a window whose number AppKit already gave us proves what the bytes mean.
+        if membershipLayout == .unproven, own != nil, knowsSpace(space) { membershipLayout = .proven }
+        guard membershipLayout == .proven, knowsSpace(space) else { invalidate(); return }
+        if let own {
             if own.level == .normal { invalidate(pid: ProcessInfo.processInfo.processIdentifier) }
             return
         }
+        scheduleCatchUp(after: Self.catchUpDelay)
         if let item = remembered.items.first(where: { $0.windowID == windowID }) {
             invalidate(appPID: item.pid)
             return
@@ -505,6 +519,25 @@ final class SwitcherWindowInventory {
                 }
             }
         }
+    }
+
+    private func knowsSpace(_ space: UInt64) -> Bool {
+        if !knownSpaces.contains(space) {
+            knownSpaces = SpaceWindowBridge.topology().map { Set($0.orderedSpacesPerDisplay.joined()) } ?? []
+        }
+        return knownSpaces.contains(space)
+    }
+
+    /// One full read some time after skipped ones, should a notification have misled us.
+    private func scheduleCatchUp(after delay: TimeInterval) {
+        guard lifetime != nil, catchUp == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.catchUp = nil
+            if self.sessionActive { self.scheduleCatchUp(after: 5) } else { self.invalidate() }
+        }
+        catchUp = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     /// A Dock click raises every window of the application and the window
@@ -648,6 +681,10 @@ final class SwitcherWindowInventory {
         destroyedDuringRefresh = []
         terminatedDuringRefresh = []
         refreshInFlight = true
+        if pids == nil {
+            catchUp?.cancel()
+            catchUp = nil
+        }
         let appKitSnapshot = WindowEnumerator.snapshot(includingRunningApps: false)
         let isCancelled: () -> Bool = { [weak self] in
             guard let self else { return true }

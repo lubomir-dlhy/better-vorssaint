@@ -35,7 +35,7 @@ final class SwitcherWindowEvents {
         case destroyed(CGWindowID)
         case focused(CGWindowID)
         case membershipChanged
-        case windowMembershipChanged(CGWindowID)
+        case windowMembershipChanged(CGWindowID, space: UInt64)
         case spacesChanged
     }
 
@@ -107,11 +107,12 @@ final class SwitcherWindowEvents {
         }
     }
 
-    /// The payload is the Space's 64-bit ID, then the window's.
+    /// The payload is undocumented: the Space's 64-bit ID, then the window's.
     static func membership(_ data: UnsafeMutableRawPointer?, _ length: Int) -> Event {
-        guard let data, length >= 12 else { return .membershipChanged }
+        guard let data, length == 12 else { return .membershipChanged }
         let windowID = data.loadUnaligned(fromByteOffset: 8, as: CGWindowID.self)
-        return windowID == 0 ? .membershipChanged : .windowMembershipChanged(windowID)
+        let space = data.loadUnaligned(as: UInt64.self)
+        return windowID == 0 ? .membershipChanged : .windowMembershipChanged(windowID, space: space)
     }
 
     static func matchesWindowNumber(_ number: Int, windowID: CGWindowID) -> Bool {
