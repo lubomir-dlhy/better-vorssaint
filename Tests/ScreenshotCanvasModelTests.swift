@@ -569,6 +569,7 @@ enum ScreenshotCanvasModelTests {
     }
 
     static func run(_ suite: TestSuite) {
+        ScreenshotEditorReadsTests.run(suite)
         historyStopsByBytes(suite)
         MainActor.assumeIsolated { regionOwnsItsPixels(suite) }
         closingWithInlineText(suite)

@@ -458,12 +458,17 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         textWords.firstIndex { $0.rect.insetBy(dx: -2 * scale, dy: -2 * scale).contains(point) }
     }
 
+    // One read at a time: outdated ones skip themselves, and Vision deadlocks
+    // when a held undo starts dozens at once.
+    private let textQueue = DispatchQueue(label: "com.vorssaint.utils.editor-text", qos: .userInitiated)
+    private let qrQueue = DispatchQueue(label: "com.vorssaint.utils.editor-qr", qos: .userInitiated)
+
     /// Word-level recognition of the base capture, off the main thread; the
     /// boxes land in image pixels with their line index.
     func recognizeText() {
         let image = baseImage
         let width = CGFloat(image.width)
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        textQueue.async { [weak self] in
             let tiles = ScreenshotSupport.recognitionTiles(width: image.width, height: image.height)
             // One read per band, nil for a band recognition failed on. A band
             // left out or failed keeps text only areas covering all of
@@ -535,7 +540,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
     /// changes (crop, undo) so a cropped out code stops being offered.
     func recognizeQRCodes() {
         let image = baseImage
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        qrQueue.async { [weak self] in
             guard let current = self, image === current.baseImage else { return }
             let reading = BarcodeDetector.read(image)
             DispatchQueue.main.async { [weak self] in

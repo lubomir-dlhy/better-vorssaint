@@ -470,6 +470,12 @@ def main():
                   "    func remove(", "    func reload()", "    private func pruneMissingEntries()",
                   "    private func entryExists("])
           + "}\n}\n")
+    write("ScreenshotEditorReads.swift", "import AppKit\nimport SwiftUI\nextension ScreenshotEditorReadsTests {\n"
+          + "final class Editor: State {\n"
+          + "".join(line for line in (ROOT / editor).read_text().splitlines(keepends=True)
+                    if line.startswith(("    private let textQueue =", "    private let qrQueue =")))
+          + declaration(editor, "    func recognizeText()") + declaration(editor, "    func recognizeQRCodes()")
+          + "}\n}\n")
     write("ScreenshotCanvasModel.swift",
           "import AppKit\nextension ScreenshotCanvasModelTests {\nfinal class Host: Fixture {\n"
           + declaration(editor, "    @Published var editingTextID:").replace("@Published ", "", 1)
