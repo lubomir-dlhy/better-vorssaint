@@ -203,6 +203,13 @@ struct MixerHiddenApp: Identifiable, Equatable {
     }
 }
 
+/// The output's level, published apart from the mixer so that a volume step
+/// redraws the controls that show it, not every app row.
+final class MixerOutputLevel: ObservableObject {
+    @Published fileprivate(set) var volume: Double?
+    @Published fileprivate(set) var muted: Bool?
+}
+
 /// Per-app volume control, something macOS does not offer natively.
 ///
 /// For every app the user turns down or routes to a specific output, a muted
@@ -232,8 +239,15 @@ final class AppVolumeMixer: ObservableObject {
         }
     }
     @Published private(set) var currentSystemSoundOutputDeviceUID: String?
-    @Published private(set) var systemOutputVolume: Double?
-    @Published private(set) var systemOutputMuted: Bool?
+    let outputLevel = MixerOutputLevel()
+    private(set) var systemOutputVolume: Double? {
+        get { outputLevel.volume }
+        set { outputLevel.volume = newValue }
+    }
+    private(set) var systemOutputMuted: Bool? {
+        get { outputLevel.muted }
+        set { outputLevel.muted = newValue }
+    }
     @Published private(set) var canToggleOutputMute = false
     /// A USB output can have a working slider with only a virtual main volume.
     private var volumeStepsNeedNativeKeys = false

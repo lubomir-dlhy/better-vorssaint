@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import Combine
 import SwiftUI
 
 /// Per-app volume sliders, the mixer macOS never shipped. Shows every app
@@ -156,35 +157,37 @@ struct MixerSection: View {
                 .help(l10n.s.mixerSystemOutputTooltip)
             }
 
-            if let volume = mixer.systemOutputVolume {
-                let showsMute = mixer.systemOutputMuted == true || (!mixer.outputIsMonitorSpeakers && volume <= 0.001)
-                HStack(spacing: 8) {
-                    Image(systemName: showsMute ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 16)
-
-                    MixerVolumeSlider(value: systemOutputVolumeBinding,
-                                      normalTint: normalSliderTint,
-                                      boostTint: normalSliderTint,
-                                      isBoosting: false,
-                                      accentRevision: accentRevision,
-                                      glassEnabled: glassEnabled,
-                                      maximum: 1,
-                                      accessibilityLabel: l10n.s.mixerSystemOutputTitle)
-
-                    EditableVolumePercent(currentPercent: MixerRoutingSupport.displayPercent(forVolume: volume),
-                                          maximumPercent: 100,
-                                          width: 36,
-                                          editorID: "system-output",
-                                          editingID: $editingVolumeID,
-                                          accessibilityLabel: l10n.s.mixerSystemOutputTitle) {
-                        Text("\(MixerRoutingSupport.displayPercent(forVolume: volume))%")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .monospacedDigit()
+            MixerOutputLevelReader(relay: inNotch || settingsMode ? .always : .panel) {
+                if let volume = mixer.systemOutputVolume {
+                    let showsMute = mixer.systemOutputMuted == true || (!mixer.outputIsMonitorSpeakers && volume <= 0.001)
+                    HStack(spacing: 8) {
+                        Image(systemName: showsMute ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                            .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(.secondary)
-                    } onCommit: {
-                        setSystemOutputVolume($0)
+                            .frame(width: 16)
+
+                        MixerVolumeSlider(value: systemOutputVolumeBinding,
+                                          normalTint: normalSliderTint,
+                                          boostTint: normalSliderTint,
+                                          isBoosting: false,
+                                          accentRevision: accentRevision,
+                                          glassEnabled: glassEnabled,
+                                          maximum: 1,
+                                          accessibilityLabel: l10n.s.mixerSystemOutputTitle)
+
+                        EditableVolumePercent(currentPercent: MixerRoutingSupport.displayPercent(forVolume: volume),
+                                              maximumPercent: 100,
+                                              width: 36,
+                                              editorID: "system-output",
+                                              editingID: $editingVolumeID,
+                                              accessibilityLabel: l10n.s.mixerSystemOutputTitle) {
+                            Text("\(MixerRoutingSupport.displayPercent(forVolume: volume))%")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        } onCommit: {
+                            setSystemOutputVolume($0)
+                        }
                     }
                 }
             }
@@ -540,6 +543,41 @@ struct MixerSection: View {
             .controlSize(.small)
         }
     }
+}
+
+/// Passes the output's level on while its views can be seen. The closed popover
+/// keeps the section, so a step it missed is passed on when it opens again.
+private final class MixerOutputLevelRelay: ObservableObject {
+    static let panel = MixerOutputLevelRelay(AppVolumeMixer.shared.outputLevel,
+                                             shown: MenuPanelFocus.shared.$popoverIsVisible)
+    static let always = MixerOutputLevelRelay(AppVolumeMixer.shared.outputLevel, shown: Just(true))
+
+    private var isShown = false
+    private var missedChange = false
+    private var subscriptions = Set<AnyCancellable>()
+
+    init(_ level: MixerOutputLevel, shown: some Publisher<Bool, Never>) {
+        shown.sink { [weak self] shown in
+            guard let self else { return }
+            isShown = shown
+            guard shown, missedChange else { return }
+            missedChange = false
+            objectWillChange.send()
+        }.store(in: &subscriptions)
+        level.objectWillChange.sink { [weak self] _ in
+            guard let self else { return }
+            if isShown { objectWillChange.send() } else { missedChange = true }
+        }.store(in: &subscriptions)
+    }
+}
+
+/// Follows the output's level for its content alone, so a volume step leaves
+/// the rest of the section as it is.
+private struct MixerOutputLevelReader<Content: View>: View {
+    @ObservedObject var relay: MixerOutputLevelRelay
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
 }
 
 /// The options under the routing, shared with the island's mixer page so

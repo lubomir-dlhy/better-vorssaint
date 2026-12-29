@@ -215,6 +215,7 @@ private struct NotchMasterFader: View {
     let height: CGFloat
     @Binding var editingVolumeID: String?
     @ObservedObject private var mixer = AppVolumeMixer.shared
+    @ObservedObject private var outputLevel = AppVolumeMixer.shared.outputLevel
     @ObservedObject private var l10n = L10n.shared
     private var level: Double? { mixer.systemOutputVolume.map { mixer.systemOutputMuted == true ? 0 : $0 } }
     private var muted: Bool { mixer.systemOutputMuted == true }
