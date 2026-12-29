@@ -53,6 +53,9 @@ final class NotchDownloadService: ObservableObject {
     private var generation = UUID()
     private var scanning = false
     private var rescan = false
+    private var needsListing = true
+    private var listingWork: DispatchWorkItem?
+    private var listingPause: TimeInterval = 0
     private var chooser: NSOpenPanel?
     var isChoosingFolder: Bool { chooser != nil }
     private var chooserID = UUID()
@@ -181,6 +184,7 @@ final class NotchDownloadService: ObservableObject {
         cancelFolderChoice()
         generation = UUID()
         scanWork?.cancel(); scanWork = nil
+        listingWork?.cancel(); listingWork = nil
         expiry?.cancel(); expiry = nil
         inactivityExpiry?.cancel(); inactivityExpiry = nil
         directorySource?.cancel(); directorySource = nil
@@ -204,6 +208,7 @@ final class NotchDownloadService: ObservableObject {
         items = []
         scanning = false
         rescan = false
+        needsListing = true
     }
 
     private func start(_ url: URL) {
@@ -267,15 +272,22 @@ final class NotchDownloadService: ObservableObject {
                !source.data.intersection([.rename, .delete, .revoke]).isEmpty {
                 self.stop()
                 self.folderUnavailable = true
-            } else { self.scheduleScan() }
+            } else { self.scheduleScan(growth: !directory && self.isGrowth(of: url)) }
         }
         source.setCancelHandler { close(descriptor) }
         source.resume()
         return source
     }
 
-    private func scheduleScan() {
-        guard folder != nil, scanWork == nil else { return }
+    private func isGrowth(of url: URL) -> Bool {
+        fileSources[url]?.data.isSubset(of: [.write, .extend]) == true
+            && partials.values.contains { $0.resourceID != nil && ($0.contentURL ?? $0.url) == url }
+    }
+
+    private func scheduleScan(growth: Bool = false) {
+        guard folder != nil else { return }
+        if !growth { needsListing = true }
+        guard scanWork == nil else { return }
         let work = DispatchWorkItem { [weak self] in
             self?.scanWork = nil
             self?.scan()
@@ -290,9 +302,15 @@ final class NotchDownloadService: ObservableObject {
         scanning = true
         let id = generation
         let previous = partials
+        let files = folderItems
+        let growthOnly = !needsListing
+        needsListing = false
         let observer = progressObserver
         queue.async { [weak self] in
-            let current = NotchDownloadSupport.scanFolder(folder)
+            let started = DispatchTime.now().uptimeNanoseconds
+            let reread = growthOnly ? NotchDownloadSupport.reread(previous) : nil
+            let current = reread.map { .init(partials: $0, files: files) } ?? NotchDownloadSupport.scanFolder(folder)
+            let took = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e9
             let completed = previous.values.compactMap { old -> NotchDownloadItem? in
                 guard current?.partials[old.url] == nil,
                       !FileManager.default.fileExists(atPath: old.url.path),
@@ -343,7 +361,16 @@ final class NotchDownloadService: ObservableObject {
                 }
                 self.progressObserver?.requestRefresh()
                 self.refreshItems()
-                if self.rescan { self.rescan = false; self.scheduleScan() }
+                if reread == nil {
+                    self.listingWork?.cancel(); self.listingWork = nil
+                    self.listingPause = NotchDownloadSupport.listingPause(after: took)
+                } else if self.listingWork == nil {
+                    // Files other than the partials can change without any event.
+                    let work = DispatchWorkItem { [weak self] in self?.listingWork = nil; self?.scheduleScan() }
+                    self.listingWork = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + self.listingPause, execute: work)
+                }
+                if self.rescan { self.rescan = false; self.scheduleScan(growth: true) }
             }
         }
     }
