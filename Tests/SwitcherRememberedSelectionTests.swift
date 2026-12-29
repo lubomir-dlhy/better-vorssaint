@@ -45,7 +45,7 @@ enum SwitcherRememberedSelectionTests {
 
         final class Desktop {
             let notificationCenter = NotificationCenter()
-            let windows: [NSWindow] = []
+            var windows: [NSWindow] = []
             var frontmostApplication: NSRunningApplication?
         }
         static let desktop = Desktop()
@@ -231,7 +231,12 @@ enum SwitcherRememberedSelectionTests {
                 return result
             }
         }
+        static var otherWindows: [CGWindowID: (pid: pid_t, layer: Int)] = [:]
         static func windowInfo(_ options: CGWindowListOption, _ id: CGWindowID) -> CFArray? {
+            if let other = otherWindows[id] {
+                return [[kCGWindowOwnerPID as String: NSNumber(value: other.pid),
+                         kCGWindowLayer as String: NSNumber(value: other.layer)]] as CFArray
+            }
             guard let owner = WindowEnumerator.items.first(where: { $0.windowID == id })?.pid else { return nil }
             return [[kCGWindowOwnerPID as String: NSNumber(value: owner), kCGWindowLayer as String: 0]] as CFArray
         }
@@ -258,11 +263,185 @@ enum SwitcherRememberedSelectionTests {
             frame: CGRect(x: x, y: 0, width: 800, height: 600)).withHiddenSpaceState(hiddenSpace)
     }
 
+    private static func spaceMembership(_ suite: TestSuite) {
+        typealias Opening = SessionOpening
+        typealias Windows = Opening.WindowEnumerator
+        typealias Queues = Opening.DispatchQueue
+        typealias Clock = Opening.Clock
+        let previousApps = Enumerator.RunningApplication.apps
+        var inventory = Opening.SwitcherWindowInventory()
+        func reset() {
+            inventory.stop()
+            Windows.reads = []
+            Queues.scans.reset()
+            Queues.main.deliveries.reset()
+            Clock.jobs = []
+        }
+        defer {
+            reset()
+            Queues.useClock = false
+            Clock.time = 0
+            Windows.items = []
+            Opening.otherWindows = [:]
+            Opening.desktop.windows = []
+            Enumerator.RunningApplication.apps = previousApps
+        }
+        for pid: pid_t in [10, 20] { Enumerator.RunningApplication.apps[pid] = .init() }
+        for pid: pid_t in [31, 40, 50] {
+            Enumerator.RunningApplication.apps[pid] = .init(activationPolicy: .accessory)
+        }
+        let helper = SwitcherItem.window(id: 3, title: "Helper", appName: "Browser", pid: 30,
+                                         windowOwnerPID: 31, isOnScreen: true, frame: .zero)
+        Queues.useClock = true
+        Windows.items = [window(1, pid: 10), helper]
+        Opening.otherWindows = [101: (10, 101), 102: (40, 20), 103: (31, 101), 104: (50, 0), 105: (20, 0)]
+        let own = OwnWindow()
+        own.level = .popUpMenu
+        Opening.desktop.windows = [own]
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+
+        func settle(for seconds: TimeInterval = 1) {
+            for _ in 0..<3 {
+                Queues.scans.drain()
+                Queues.main.deliveries.drain()
+                Clock.advance(to: Clock.time + seconds / 3)
+            }
+        }
+        func send(_ id: CGWindowID, space: UInt64 = 1) {
+            Opening.Events.shared.deliver?(.windowMembershipChanged(id, space: space))
+        }
+        func reads(_ ids: CGWindowID..., space: UInt64 = 1) -> [pid_t?] {
+            Windows.reads = []
+            for id in ids { send(id, space: space) }
+            settle()
+            return Windows.reads
+        }
+        func restart(proven: Bool) {
+            reset()
+            inventory = Opening.SwitcherWindowInventory()
+            inventory.start()
+            settle()
+            if proven { _ = reads(42) }
+        }
+
+        restart(proven: false)
+        suite.expect(reads(1) == [nil] && reads(101) == [nil] && reads(999) == [nil],
+                     "until the layout is proven every notification keeps the full read")
+        suite.expect(reads(42, space: 9) == [nil] && reads(101) == [nil],
+                     "an own window on a Space nobody lists proves nothing")
+        suite.expect(reads(42) == [], "an own panel on a known Space proves the layout and rereads nothing")
+        suite.expect(reads(1) == [10] && reads(3) == [30], "a listed window's move between Spaces rereads its app")
+        suite.expect(reads(101) == [10] && reads(103) == [30], "a menu rereads the app it belongs to, not the desktop")
+        suite.expect(reads(105) == [20], "a new window rereads its own app")
+        suite.expect(reads(102) == [] && reads(999) == [], "a Dock label and a closed menu reread nothing")
+        suite.expect(reads(104) == [nil], "an ordinary window of an unlisted background process keeps the full read")
+        suite.expect(reads(101, 999, 101, 102) == [10], "a burst of menus coalesces into one read")
+        suite.expect(reads(101, space: 9) == [nil], "an unknown Space keeps the full read")
+        own.level = .normal
+        suite.expect(reads(42) == [ownPID], "Vorssaint's own window is listed when it opens")
+
+        inventory.stop()
+        inventory.start()
+        settle()
+        suite.expect(reads(101) == [10], "the proof outlives turning the switcher off and on")
+        Windows.reads = []
+        Opening.Events.shared.deliver?(.membershipChanged)
+        settle()
+        suite.expect(Windows.reads == [nil] && reads(42) == [nil] && reads(101) == [nil],
+                     "one notification of another shape ends targeted reads for the launch")
+
+        restart(proven: false)
+        Opening.Events.shared.deliver?(.membershipChanged)
+        settle()
+        suite.expect(reads(42) == [nil] && reads(101) == [nil], "a wrong layout seen first is never proven")
+
+        restart(proven: true)
+        Windows.reads = []
+        for _ in 0..<270 { send(999); settle() }
+        suite.expect(Windows.reads == [], "skipped notifications alone read nothing for minutes")
+        for _ in 0..<60 { send(999); settle() }
+        suite.expect(Windows.reads == [nil], "one full read follows skipped notifications, \(Windows.reads)")
+        reset()
+        restart(proven: true)
+        Windows.reads = []
+        settle(for: 900)
+        suite.expect(Windows.reads == [], "nothing is read again when nothing was skipped")
+        send(999)
+        settle()
+        inventory.setSessionActive(true)
+        settle(for: 600)
+        suite.expect(Windows.reads == [], "the catch-up waits while the switcher is open")
+        inventory.setSessionActive(false)
+        settle(for: 12)
+        suite.expect(Windows.reads == [nil], "the catch-up follows once it closes")
+        send(999)
+        settle()
+        inventory.invalidate()
+        settle()
+        Windows.reads = []
+        settle(for: 900)
+        suite.expect(Windows.reads == [], "another full read replaces the catch-up")
+
+        for restarts in [false, true] {
+            restart(proven: true)
+            Windows.reads = []
+            send(105)
+            inventory.stop()
+            if restarts { inventory.start() }
+            settle()
+            suite.expect(Windows.reads == (restarts ? [nil] : []),
+                         "a lookup that outlived the list reads nothing, \(Windows.reads)")
+            restart(proven: true)
+            send(105)
+            Queues.scans.drain()
+            inventory.stop()
+            Windows.reads = []
+            if restarts { inventory.start() }
+            settle()
+            suite.expect(Windows.reads == (restarts ? [nil] : []),
+                         "a lookup's late answer to a stopped list reads nothing, \(Windows.reads)")
+        }
+
+        var payload = [UInt8](repeating: 0, count: 16)
+        payload[0] = 7
+        payload[8] = 101
+        payload.withUnsafeMutableBytes { bytes in
+            if case .windowMembershipChanged(101, space: 7) = Opening.Events.membership(bytes.baseAddress, 12) {} else {
+                suite.expect(false, "the window follows the Space in the payload")
+            }
+            for length in [0, 4, 8, 11, 13, 16] {
+                if case .membershipChanged = Opening.Events.membership(bytes.baseAddress, length) {} else {
+                    suite.expect(false, "a \(length)-byte payload names no window")
+                }
+            }
+            bytes[8] = 0
+            if case .membershipChanged = Opening.Events.membership(bytes.baseAddress, 12) {} else {
+                suite.expect(false, "a zero window ID keeps the full read")
+            }
+        }
+        if case .membershipChanged = Opening.Events.membership(nil, 12) {} else {
+            suite.expect(false, "a missing payload keeps the full read")
+        }
+        // The window first, then the Space: the numbers AppKit gave us are not where they should be.
+        restart(proven: false)
+        var swapped: [UInt32] = [42, 1, 0]
+        let misread = swapped.withUnsafeMutableBytes { Opening.Events.membership($0.baseAddress, 12) }
+        var shifted: [UInt32] = [42, 0, 1]
+        let other = shifted.withUnsafeMutableBytes { Opening.Events.membership($0.baseAddress, 12) }
+        Windows.reads = []
+        for event in [other, misread] {
+            Opening.Events.shared.deliver?(event)
+            settle()
+        }
+        suite.expect(Windows.reads == [nil, nil] && reads(101) == [nil], "swapped fields keep the full read")
+    }
+
     static func run(_ suite: TestSuite) {
         ownWindowScreenChanges(suite)
         backgroundTitles(suite)
         backgroundMoves(suite)
         openingDuringDiscovery(suite)
+        spaceMembership(suite)
         frontmostHelperRules(suite)
         let lifetime = SwitcherNotificationLifetime()
         lifetime.start()

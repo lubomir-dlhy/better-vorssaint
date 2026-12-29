@@ -168,6 +168,7 @@ enum SwitcherFullscreenScopeTests {
         struct Topology {
             let visibleSpaces: Set<UInt64>
             let fullscreenSpaces: Set<UInt64>
+            var orderedSpacesPerDisplay: [[UInt64]] { [Array(visibleSpaces)] }
         }
         final class Answer {
             let windows: [(id: CGWindowID, tags: UInt64)]
