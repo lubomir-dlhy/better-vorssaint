@@ -31,7 +31,7 @@ final class AudioInputDeviceManager: ObservableObject {
 
     private var listenerInstalled = false
     /// Stored so stop() can remove the HAL listeners when the mixer leaves
-    /// the hub.
+    /// the hub. Touched on `halQueue` only.
     private var globalListeners: [AudioObjectPropertySelector] = []
     private var volumeDeviceID: AudioObjectID?
     private var volumeListenerAddresses: [AudioObjectPropertyAddress] = []
@@ -80,8 +80,10 @@ final class AudioInputDeviceManager: ObservableObject {
             return
         }
         listenerInstalled = true
-        installListener(selector: kAudioHardwarePropertyDevices)
-        installListener(selector: kAudioHardwarePropertyDefaultInputDevice)
+        halQueue.async { [self] in
+            installListener(selector: kAudioHardwarePropertyDevices)
+            installListener(selector: kAudioHardwarePropertyDefaultInputDevice)
+        }
         refreshAndApply()
     }
 
@@ -100,16 +102,18 @@ final class AudioInputDeviceManager: ObservableObject {
         // A sweep already reading the HAL must not publish into a manager that
         // has stopped watching.
         refresh.discardInFlight()
-        for selector in globalListeners {
-            var address = AudioObjectPropertyAddress(mSelector: selector,
-                                                     mScope: kAudioObjectPropertyScopeGlobal,
-                                                     mElement: kAudioObjectPropertyElementMain)
-            AudioObjectRemovePropertyListener(AudioObjectID(kAudioObjectSystemObject),
-                                              &address,
-                                              Self.listenerCallback,
-                                              listenerClient)
+        halQueue.async { [self] in
+            for selector in globalListeners {
+                var address = AudioObjectPropertyAddress(mSelector: selector,
+                                                         mScope: kAudioObjectPropertyScopeGlobal,
+                                                         mElement: kAudioObjectPropertyElementMain)
+                AudioObjectRemovePropertyListener(AudioObjectID(kAudioObjectSystemObject),
+                                                  &address,
+                                                  Self.listenerCallback,
+                                                  listenerClient)
+            }
+            globalListeners.removeAll()
         }
-        globalListeners.removeAll()
         if !inputDevices.isEmpty { inputDevices = [] }
         if preferredUnavailable { preferredUnavailable = false }
         if lastError != nil { lastError = nil }
