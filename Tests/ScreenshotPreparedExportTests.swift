@@ -56,6 +56,22 @@ enum ScreenshotPreparedExportTests {
             (folder.appendingPathComponent("saved.\(fileExtension)"), nil)
         }
         static func rewindNumberSequence(toReuse: Int) {}
+        /// What a drag or the share sheet was handed, encoded here only if it did not come ready.
+        static var sent: ScreenshotImageFile?
+        static var encodes = 0
+        static func temporaryExportFile(image: CGImage, scale: CGFloat, strings: ScreenshotFeatureStrings,
+                                        preferredFormat: MediaImageFormat = .png,
+                                        encoded: ScreenshotImageFile? = nil) -> URL? {
+            if encoded == nil { encodes += 1 }
+            sent = encoded ?? ScreenshotImageFile.encode(.init(image: image, scale: scale), preferredFormat: preferredFormat)
+            return sent.map { folder.appendingPathComponent("sent.\($0.format.fileExtension)") }
+        }
+        static func dragItemProvider(image: CGImage, scale: CGFloat, strings: ScreenshotFeatureStrings,
+                                     preferredFormat: MediaImageFormat = .png,
+                                     encoded: ScreenshotImageFile? = nil) -> NSItemProvider? {
+            temporaryExportFile(image: image, scale: scale, strings: strings, preferredFormat: preferredFormat,
+                                encoded: encoded).map { NSItemProvider(object: $0 as NSURL) }
+        }
     }
 
     private static func image(_ width: Int, _ height: Int) -> CGImage {
@@ -125,11 +141,23 @@ enum ScreenshotPreparedExportTests {
         suite.expect(saved(editor) == expected && editor.model.rendersOnClick == 0
                      && editor.model.exported == 2 && editor.window?.closes == 2,
                      "Save writes the prepared bytes")
+        for (name, send) in [("a drag", { editor.dragItem() != nil }), ("the share sheet", { editor.shareFile() != nil })] {
+            ScreenshotService.sent = nil
+            suite.expect(send() && ScreenshotService.sent?.data == expected && ScreenshotService.encodes == 0
+                         && editor.model.rendersOnClick == 0, "\(name) takes the prepared picture and its bytes")
+        }
         let ready = editor.prepared
         editor.model.objectWillChange.send()
         RunLoop.current.run(until: Date().addingTimeInterval(0.6))
         suite.expect(ready != nil && editor.prepared === ready,
                      "a change that leaves the picture alone, like a selection, does not make it again")
+        let sends: [() -> Bool] = [{ editor.dragItem() != nil }, { editor.shareFile() != nil }]
+        for (index, send) in sends.enumerated() {
+            editor.model.inputs.annotations.removeLast()
+            suite.expect(send() && ScreenshotService.sent?.data == png(editor.model.inputs)
+                         && editor.model.rendersOnClick == index + 1, "a drag or share right after an edit carries that edit")
+        }
+        editor.model.rendersOnClick = 0
         editor.model.inputs.annotations.removeLast()
         suite.expect(saved(editor) == png(editor.model.inputs)
                      && editor.model.rendersOnClick == 1, "Save right after an edit renders that edit")
