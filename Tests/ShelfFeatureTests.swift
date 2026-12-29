@@ -1097,6 +1097,18 @@ enum ShelfFeatureTests {
                 && !pastRestoreGuard[0].contains("sweepOwnedFiles(")
                 && pastRestoreGuard[1].contains("sweepOwnedFiles("),
                "restore sweeps the shelf's payload files only for a store it read whole")
+        let offMain = restoreItemsBody.components(separatedBy: "DispatchQueue.main.async {").first ?? ""
+        let buildItem = shelfServiceSource.components(separatedBy: "private func restoredItem(").dropFirst().first?
+            .components(separatedBy: "\n    }\n").first ?? ""
+        suite.expect(offMain.contains("Self.readFiles(of: sanitized, into: &files)")
+                && offMain.contains("ShelfPersistenceSupport.mayExist(atPath: path)")
+                && buildItem.contains("icon: file.icon") && !buildItem.contains("restoredFile"),
+               "restore asks the disk about its files before the main thread builds their tiles")
+        let dragCheck = shelfServiceSource.components(separatedBy: "private func pasteboardCanCreateItem(").dropFirst()
+            .first?.components(separatedBy: "\n    }\n").first ?? ""
+        suite.expect(dragCheck.contains("fileURLs(from: pasteboard, removingDuplicates: false)"),
+               "a drag moving over the shelf does not compare its files on disk")
+        tooltipReadsOffMain(suite)
 
         // Dragging selected text brings the Shelf's pill in. A window a tiling
         // window manager tracks would list this app on the current space.
@@ -1112,5 +1124,36 @@ enum ShelfFeatureTests {
                 && !shelfServiceSource.contains("NSPanel(contentRect")
                 && tooltipSource.contains("OverlayPanel(contentRect") && !tooltipSource.contains("NSPanel(contentRect"),
                "every Shelf window, the pill, card, edge peek and item tooltip, is a floating overlay")
+    }
+
+    private static func tooltipReadsOffMain(_ suite: TestSuite) {
+        let popover = ShelfTooltipPopover.shared, owner = NSView()
+        func turn(until done: () -> Bool) {
+            let deadline = Date().addingTimeInterval(10)
+            while !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        }
+        let answer = DispatchSemaphore(value: 0), asking = DispatchSemaphore(value: 0)
+        popover.scheduleShow(text: "a.pdf", for: owner) {
+            guard !Thread.isMainThread else { return "read on main" }
+            answer.wait()
+            return "a.pdf\nPDF"
+        }
+        suite.expect(popover.text == "a.pdf", "a tooltip starts with the name while the disk is still asked")
+        answer.signal()
+        turn { popover.text != "a.pdf" }
+        suite.expect(popover.text == "a.pdf\nPDF", "the kind joins the tooltip once the disk answers")
+
+        popover.scheduleShow(text: "b.pdf", for: owner) { asking.signal(); answer.wait(); return "b.pdf\nPDF" }
+        let asked = asking.wait(timeout: .now() + 10) == .success
+        popover.scheduleShow(text: "note", for: owner)
+        var settled = false
+        // The queue is serial, so this one lands after the late answer.
+        popover.readQueue.async { DispatchQueue.main.async { settled = true } }
+        answer.signal()
+        turn { settled }
+        suite.expect(asked && settled && popover.text == "note",
+                     "a late answer never replaces the next tile's tooltip")
+        popover.hide()
+        suite.expect(popover.text == nil, "a hidden tooltip keeps no text")
     }
 }

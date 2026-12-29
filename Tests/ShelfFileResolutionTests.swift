@@ -172,6 +172,26 @@ enum ShelfFileResolutionTests {
                      "a document saved in place keeps its title and a renamed one takes the new name")
     }
 
+    /// A drive that fails to answer must not cost the shelf an item at launch.
+    private static func unreadableFilesStay(_ suite: TestSuite, in root: URL) throws {
+        let fm = FileManager.default
+        let folder = root.appendingPathComponent("unreadable", isDirectory: true)
+        let file = folder.appendingPathComponent("kept.txt"), link = root.appendingPathComponent("dangling")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("kept".utf8).write(to: file)
+        try fm.createSymbolicLink(atPath: link.path, withDestinationPath: root.path + "/nowhere")
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: folder.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        suite.expect(!fm.fileExists(atPath: file.path), "the fixture's file cannot be read")
+        let saved = ShelfPersistedItem(id: UUID(), kind: .file, title: "kept.txt", path: file.path)
+        suite.expect(ShelfPersistenceSupport.sanitized([saved], fileExists: ShelfPersistenceSupport.mayExist)
+                        .map(\.path) == [file.path],
+                     "a saved file whose disk fails to answer stays on the shelf")
+        suite.expect(!ShelfPersistenceSupport.mayExist(atPath: root.path + "/gone.txt")
+                && !ShelfPersistenceSupport.mayExist(atPath: link.path),
+                     "a file known to be gone still leaves the shelf")
+    }
+
     static func run(_ suite: TestSuite) {
         suite.expect(AppLanguage.allCases.allSatisfy { !ShelfReplacementStrings.question($0).isEmpty },
                      "each app language has a confirmation for an unverified replacement")
@@ -185,6 +205,7 @@ enum ShelfFileResolutionTests {
         do {
             try fm.createDirectory(at: resources, withIntermediateDirectories: true)
             try Data("package content".utf8).write(to: inside)
+            try unreadableFilesStay(suite, in: root)
             try Data("ordinary file".utf8).write(to: plain)
             try Data("doomed".utf8).write(to: doomed)
         } catch {
