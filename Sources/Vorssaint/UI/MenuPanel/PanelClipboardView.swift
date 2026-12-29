@@ -28,7 +28,7 @@ struct PanelClipboardView: View {
     /// The alert would hang from the island as a sheet; there it asks on its own.
     private func confirmClearAboveIsland(_ ids: [UUID: Date]) {
         let text = text
-        DispatchQueue.main.async {
+        RunLoop.main.perform {
             guard NSAlert.confirmAboveIsland(String(format: text.clearRecentConfirmFormat, ids.count),
                                              message: text.clearRecentConfirmMessage,
                                              action: text.clearRecent, destructive: true,

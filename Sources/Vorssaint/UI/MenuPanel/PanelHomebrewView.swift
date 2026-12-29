@@ -762,7 +762,7 @@ struct PanelHomebrewView: View {
     private func presentConfirmation(_ action: HomebrewPendingAction) {
         // The dialog would hang from the island as a sheet; there it asks on its own.
         guard !inNotch else {
-            DispatchQueue.main.async {
+            RunLoop.main.perform {
                 guard NSAlert.confirmAboveIsland(dialogTitle(for: action), message: confirmationBody(for: action),
                                                  action: actionTitle(for: action), destructive: action.action == .uninstall,
                                                  cancel: l10n.s.uninstallerCancel) else { return }

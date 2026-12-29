@@ -310,6 +310,12 @@ enum ScratchpadExportContract {
         static func async(execute action: @escaping () -> Void) { jobs.append(action) }
         static func drain() { while !jobs.isEmpty { jobs.removeFirst()() } }
     }
+    enum Loop {
+        static var main: Loop.Type { Self.self }
+        static var jobs: [() -> Void] = []
+        static func perform(_ action: @escaping () -> Void) { jobs.append(action) }
+        static func turn() { while !jobs.isEmpty { jobs.removeFirst()() } }
+    }
     final class Island {
         static let shared = Island()
         var presentationWindow: Window?
@@ -322,6 +328,7 @@ enum ScratchpadExportContract {
         typealias NSSavePanel = Panel
         typealias NSWindow = Window
         typealias DispatchQueue = Queue
+        typealias RunLoop = Loop
         typealias NotchService = Island
         typealias QuickToolHUD = HUD
         static let padID = UUID()
@@ -343,6 +350,7 @@ enum ScratchpadExportContract {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {
             Queue.jobs = []
+            Loop.jobs = []
             Panel.latest = nil
             Island.shared.presentationWindow = nil
             try? FileManager.default.removeItem(at: root)
@@ -379,6 +387,10 @@ enum ScratchpadExportContract {
                     service.text = "A later edit"
                     if !fromIsland {
                         suite.expect(panel.parent == nil, "the floating pad retains its independent dialog")
+                        Queue.drain()
+                        suite.expect(panel.modalCalls == 0,
+                                     "the dialog never runs inside a main-queue block, which it would hold until it closes")
+                        Loop.turn()
                         Queue.drain()
                         suite.expect(panel.modalCalls == 1 && floating.focusCount == 1 && island.focusCount == 0,
                                      "floating-pad export returns focus only to its own host")

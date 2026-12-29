@@ -64,7 +64,7 @@ struct NotchClearNotificationsButton: View {
     /// closed may never reach Notification Center before macOS 27, so the
     /// island can hold the only copy. Clearing asks first, above the island.
     static func confirmClearAboveIsland() {
-        DispatchQueue.main.async {
+        RunLoop.main.perform {
             let l10n = L10n.shared
             let title = FeatureStrings.notchNotifications(l10n.language).clearAll
             guard NSAlert.confirmAboveIsland(title, message: "", action: title, destructive: true,

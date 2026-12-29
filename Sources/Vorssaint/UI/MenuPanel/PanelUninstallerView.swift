@@ -364,7 +364,7 @@ struct PanelUninstallerView: View {
     private func presentHomebrewRemovalConfirmation(_ confirmation: AppUninstaller.HomebrewRemovalConfirmation) {
         // The alert would hang from the island as a sheet; there it asks on its own.
         guard !inNotch else {
-            DispatchQueue.main.async {
+            RunLoop.main.perform {
                 guard NSAlert.confirmAboveIsland(l10n.s.homebrewConfirmUninstallTitle,
                                                  message: String(format: l10n.s.homebrewConfirmUninstallBodyFormat,
                                                                  confirmation.package.displayName),
