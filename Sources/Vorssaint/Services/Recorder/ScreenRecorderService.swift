@@ -1005,7 +1005,7 @@ final class ScreenRecorderService: ObservableObject {
                                  completion: @escaping (Bool) -> Void) {
         guard !isTerminating else { return }
         pendingAudioWork.enter()
-        Task.detached(priority: .utility) { [weak self, pendingAudioWork] in
+        Task.detached(priority: .userInitiated) { [weak self, pendingAudioWork] in
             let succeeded: Bool
             do {
                 try await work()

@@ -69,6 +69,11 @@ enum RecorderFeatureTests {
     }
 
     static func run(_ suite: TestSuite) {
+        let waited0 = (try? String(contentsOfFile: "Sources/Vorssaint/Services/Recorder/RecorderEditorController.swift", encoding: .utf8)) ?? ""
+        let waited1 = (try? String(contentsOfFile: "Sources/Vorssaint/Services/Recorder/ScreenRecorderService.swift", encoding: .utf8)) ?? ""
+        suite.expect(waited0.components(separatedBy: #"waveformTask = Task.detached(priority: .userInitiated)"#).count == 2
+                     && waited1.contains("Task.detached(priority: .userInitiated) { [weak self, pendingAudioWork] in\n            let succeeded: Bool"),
+                     "the open editor and saved audio do not wait behind other apps' work")
         RecorderSystemAudioTapLifecycleTests.run(suite)
         RecorderSystemAudioTrustTests.run(suite)
         func pageVisible(_ page: SettingsPage, available: Set<AppFeature>) -> Bool {
