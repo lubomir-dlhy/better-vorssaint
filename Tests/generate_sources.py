@@ -2088,7 +2088,7 @@ def main():
     recorder = "Sources/Vorssaint/Services/Recorder/RecorderEditorController.swift"
     write("RecorderZoomAiming.swift", "import Foundation\nimport Combine\n"
           + "extension RecorderZoomAimingTests {\nfinal class Model: State {\n"
-          + declaration(recorder, "    @Published var document:").replace("@Published var", "override var", 1)
+          + declaration(recorder, "    var document:").replace("var document", "override var document", 1)
           + declaration(recorder, "    @Published var selectedZoomID:")
           + "".join(declaration(recorder, prefix) for prefix in [
               "    private func documentDidChange(", "    func undo()", "    func redo()",
@@ -3864,6 +3864,18 @@ def main():
           + "}\n}\n")
 
     recorder = "Sources/Vorssaint/Services/Recorder/RecorderEditorController.swift"
+    write("RecorderSliderSteps.swift", "import Combine\nextension RecorderSliderStepTests {\n"
+          + next(line for line in (ROOT / recorder).read_text().splitlines(keepends=True)
+                 if line.startswith("final class RecorderSliderSteps:"))
+          + "final class Model: State {\nlet sliderSteps = RecorderSliderSteps()\n"
+          + "private enum Slide { case none, held, moved }\nprivate var slide = Slide.none\nprivate var isSliderStep = false\n"
+          + "private var slideRest: Task<Void, Never>?\n"
+          + "init(_ document: RecorderEditDocument) { self.document = document }\n"
+          + "".join(declaration(recorder, prefix) for prefix in [
+              "    var document:", "    func slide(", "    func setSliding(",
+              "    private func documentDidChange(", "    private func applyDuringInteraction(",
+              "    func undo()", "    func redo()", "    private func apply(_ next:"])
+          + "}\n}\n")
     write("RecorderExportControls.swift", "import Foundation\nimport CoreGraphics\nimport UniformTypeIdentifiers\n"
           + declaration(recorder, "struct RecorderEditorExportSelection")
           + declaration(recorder, "final class RecorderClipboardPublication:")

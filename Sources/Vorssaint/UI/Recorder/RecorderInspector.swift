@@ -211,18 +211,9 @@ struct RecorderInspector: View {
 
             if model.showsBackdrop {
                 VStack(spacing: 7) {
-                    backgroundSlider(title: screenshotStrings.backdropPaddingLabel,
-                                     value: model.backdropStyle.padding,
-                                     onChange: { updateBackdrop(\.padding, to: $0) },
-                                     onReset: { updateBackdrop(\.padding, to: 0.5) })
-                    backgroundSlider(title: screenshotStrings.backdropCornersLabel,
-                                     value: model.backdropStyle.cornerRadius,
-                                     onChange: { updateBackdrop(\.cornerRadius, to: $0) },
-                                     onReset: { updateBackdrop(\.cornerRadius, to: 0) })
-                    backgroundSlider(title: screenshotStrings.backdropBlurLabel,
-                                     value: model.backdropStyle.blur,
-                                     onChange: { updateBackdrop(\.blur, to: $0) },
-                                     onReset: { updateBackdrop(\.blur, to: 0) })
+                    backgroundSlider(title: screenshotStrings.backdropPaddingLabel, \.padding, reset: 0.5)
+                    backgroundSlider(title: screenshotStrings.backdropCornersLabel, \.cornerRadius, reset: 0)
+                    backgroundSlider(title: screenshotStrings.backdropBlurLabel, \.blur, reset: 0)
                 }
                 .padding(9)
                 .background(Color.white.opacity(0.04),
@@ -231,19 +222,9 @@ struct RecorderInspector: View {
         }
     }
 
-    private func updateBackdrop(
-        _ keyPath: WritableKeyPath<ScreenshotSupport.BackdropStyle, Double>,
-        to value: Double
-    ) {
-        var style = model.backdropStyle
-        style[keyPath: keyPath] = value
-        model.backdropStyle = style
-    }
-
     private func backgroundSlider(title: String,
-                                  value: Double,
-                                  onChange: @escaping (Double) -> Void,
-                                  onReset: @escaping () -> Void) -> some View {
+                                  _ keyPath: WritableKeyPath<ScreenshotSupport.BackdropStyle, Double>,
+                                  reset: Double) -> some View {
         HStack(spacing: 8) {
             Text(title)
                 .font(.system(size: 10.5))
@@ -251,14 +232,10 @@ struct RecorderInspector: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.82)
                 .frame(width: 50, alignment: .leading)
-            Slider(value: Binding(get: { value }, set: onChange), in: 0...1)
-                .controlSize(.mini)
-                .onTapGesture(count: 2) { onReset() }
-            Text(String(format: "%.0f%%", locale: MetricFormat.locale, value * 100))
-                .font(.system(size: 10.5, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(Color(white: 0.86))
-                .frame(width: 34, alignment: .trailing)
+            SliderStepReader(model: model) {
+                BackdropSlider(model: model, keyPath: keyPath, reset: reset,
+                               value: model.backdropStyle[keyPath: keyPath])
+            }
         }
     }
 
@@ -582,6 +559,7 @@ struct RecorderInspector: View {
                              format: String,
                              scale: Double = 1,
                              step: Double? = nil,
+                             onSliding: @escaping (Bool) -> Void = { _ in },
                              onChange: @escaping (Double) -> Void,
                              onCommit: @escaping () -> Void = {},
                              onReset: @escaping () -> Void) -> some View {
@@ -605,7 +583,10 @@ struct RecorderInspector: View {
                 } else {
                     Slider(value: Binding(get: { value }, set: onChange),
                            in: range,
-                           onEditingChanged: { editing in if !editing { onCommit() } })
+                           onEditingChanged: { editing in
+                               onSliding(editing)
+                               if !editing { onCommit() }
+                           })
                 }
             }
             .controlSize(.small)
@@ -633,12 +614,15 @@ struct RecorderInspector: View {
                         .tag(RecorderMotion.Smoothing.cinematic.rawValue)
                 }
                 .pickerStyle(.menu)
-                valueSlider(title: strings.pointerSizeLabel,
-                            value: model.document.pointerSize,
-                            range: RecorderSupport.pointerSizeRange,
-                            format: "%.2f×",
-                            onChange: { doubleBinding(\.pointerSize).wrappedValue = $0 },
-                            onReset: { doubleBinding(\.pointerSize).wrappedValue = 1 })
+                SliderStepReader(model: model) {
+                    valueSlider(title: strings.pointerSizeLabel,
+                                value: model.document.pointerSize,
+                                range: RecorderSupport.pointerSizeRange,
+                                format: "%.2f×",
+                                onSliding: model.setSliding,
+                                onChange: { value in model.slide { $0.pointerSize = value } },
+                                onReset: { model.slide { $0.pointerSize = 1 } })
+                }
                 Toggle(strings.clickRingToggle, isOn: boolBinding(\.showsClickRing))
                     .toggleStyle(.switch)
                     .controlSize(.mini)
@@ -674,12 +658,15 @@ struct RecorderInspector: View {
                     zoomEmptyState
                 } else {
                     VStack(alignment: .leading, spacing: 9) {
-                        valueSlider(title: strings.zoomAmountLabel,
-                                    value: model.document.zoomAmount,
-                                    range: RecorderSupport.zoomAmountRange,
-                                    format: "%.1f×",
-                                    onChange: { doubleBinding(\.zoomAmount).wrappedValue = $0 },
-                                    onReset: { doubleBinding(\.zoomAmount).wrappedValue = 1.8 })
+                        SliderStepReader(model: model) {
+                            valueSlider(title: strings.zoomAmountLabel,
+                                        value: model.document.zoomAmount,
+                                        range: RecorderSupport.zoomAmountRange,
+                                        format: "%.1f×",
+                                        onSliding: model.setSliding,
+                                        onChange: { value in model.slide { $0.zoomAmount = value } },
+                                        onReset: { model.slide { $0.zoomAmount = 1.8 } })
+                        }
                         if model.hasPointerTrack {
                             Button(strings.regenerateZooms) { model.regenerateZooms() }
                                 .buttonStyle(.borderless)
@@ -755,17 +742,6 @@ struct RecorderInspector: View {
                 })
     }
 
-    private func doubleBinding(
-        _ path: WritableKeyPath<RecorderEditDocument, Double>
-    ) -> Binding<Double> {
-        Binding(get: { model.document[keyPath: path] },
-                set: { newValue in
-                    var next = model.document
-                    next[keyPath: path] = newValue
-                    model.document = next
-                })
-    }
-
     private var smoothingBinding: Binding<String> {
         Binding(get: { model.document.pointerSmoothing },
                 set: { newValue in
@@ -784,4 +760,52 @@ struct RecorderInspector: View {
                 })
     }
 
+}
+
+/// Draws its content again on each step of a dragged slider.
+struct SliderStepReader<Content: View>: View {
+    @Environment(\.isEnabled) private var isEnabled
+    @ObservedObject private var steps: RecorderSliderSteps
+    private let model: RecorderEditorModel
+    private let content: () -> Content
+
+    init(model: RecorderEditorModel, @ViewBuilder content: @escaping () -> Content) {
+        self.model = model
+        steps = model.sliderSteps
+        self.content = content
+    }
+
+    /// A slider that goes away or is disabled may never report its release.
+    var body: some View {
+        content()
+            .onDisappear { model.setSliding(false) }
+            .onChange(of: isEnabled) { if !isEnabled { model.setSliding(false) } }
+    }
+}
+
+private struct BackdropSlider: View {
+    let model: RecorderEditorModel
+    let keyPath: WritableKeyPath<ScreenshotSupport.BackdropStyle, Double>
+    let reset: Double
+    let value: Double
+
+    var body: some View {
+        Slider(value: Binding(get: { value }, set: update), in: 0...1,
+               onEditingChanged: model.setSliding)
+            .controlSize(.mini)
+            .onTapGesture(count: 2) { update(reset) }
+        Text(String(format: "%.0f%%", locale: MetricFormat.locale, value * 100))
+            .font(.system(size: 10.5, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(Color(white: 0.86))
+            .frame(width: 34, alignment: .trailing)
+    }
+
+    private func update(_ value: Double) {
+        model.slide { document in
+            var style = document.resolvedBackdrop
+            style[keyPath: keyPath] = value
+            document.setBackdrop(style)
+        }
+    }
 }
