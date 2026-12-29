@@ -21,6 +21,17 @@ enum QuickToolsSupport {
                        count: components.count)
     }
 
+    /// How long a tool waits for the panel or launcher that opened it. A capture needs
+    /// it gone only when it would show it; the island needs the time to fold up.
+    static func panelHandoffDelay(_ usual: TimeInterval,
+                                  capture tool: ScreenCaptureTool? = nil,
+                                  islandEnabled: Bool = NotchSupport.isEnabled(),
+                                  defaults: UserDefaults = .standard) -> TimeInterval {
+        guard !islandEnabled else { return usual }
+        guard let tool else { return 0 }
+        return tool != .recording && defaults.bool(forKey: DefaultsKey.screenshotHideVorssaintWindows) ? 0 : usual
+    }
+
     // MARK: - Quick launcher
 
     enum GridDirection {

@@ -9,6 +9,11 @@ import Carbon.HIToolbox
 enum QuickLauncherContract {
     static var events: [String] = []
     static var cameraInNotch = false
+    static func handoffDelay(_ usual: Double, capture tool: ScreenCaptureTool? = nil) -> Double {
+        QuickToolsSupport.panelHandoffDelay(usual, capture: tool,
+                                            islandEnabled: NotchSupport.isEnabled(in: ReviewDefaults.current),
+                                            defaults: ReviewDefaults.current)
+    }
     enum ReviewDefaults { static var current: UserDefaults! }
     enum QuickLauncherService { static let columns = 3 }
     struct NSEvent {
@@ -91,16 +96,17 @@ enum QuickLauncherContract {
         }
         for feature in AppFeature.allCases { defaults.set(true, forKey: feature.availabilityKey) }
         cameraInNotch = false
+        defaults.set(true, forKey: DefaultsKey.screenshotHideVorssaintWindows)
         let cases: [(QuickLauncherItem, AppFeature, String?, Double?)] = [
             (.keepAwake, .keepAwake, "keepAwake.toggle", nil),
             (.micMute, .micMute, "micMute.toggle", nil),
-            (.screenOCR, .screenOCR, "screenOCR.capture", 0.15),
-            (.screenshot, .screenshot, "screenshot.capture", 0.15),
+            (.screenOCR, .screenOCR, "screenOCR.capture", 0),
+            (.screenshot, .screenshot, "screenshot.capture", 0),
             (.screenRecorder, .screenRecorder, "recorder.toggle", 0.15),
-            (.colorPicker, .colorPicker, "colorPicker.pick", 0.15),
-            (.cameraPreview, .cameraPreview, "camera.show", 0.15),
-            (.scratchpad, .scratchpad, "scratchpad.show", 0.15),
-            (.clipboard, .clipboardHistory, "clipboard.showHistoryWindow", 0.1),
+            (.colorPicker, .colorPicker, "colorPicker.pick", 0),
+            (.cameraPreview, .cameraPreview, "camera.show", 0),
+            (.scratchpad, .scratchpad, "scratchpad.show", 0),
+            (.clipboard, .clipboardHistory, "clipboard.showHistoryWindow", 0),
             (.cleaning, .cleaningMode, "cleaning.activate", 0.1),
             (.windowLayout, .windowLayout, nil, nil),
             (.homebrew, .homebrew, nil, nil),
@@ -163,9 +169,30 @@ enum QuickLauncherContract {
                      "an active recording tile offers stopping and shows its active state")
         suite.expect(QuickLauncherItem.allCases.allSatisfy { !tile.display($0).0.isEmpty },
                      "every tile has an icon")
+        handoffContracts(suite)
         presentationContracts(suite)
         compositionContracts(suite)
         railContracts(suite)
+    }
+
+    /// A capture that would show the closing panel, and the island folding up, still get their time.
+    private static func handoffContracts(_ suite: TestSuite) {
+        let defaults = ReviewDefaults.current!
+        func delay(_ item: QuickLauncherItem) -> Double? {
+            DispatchQueue.main.jobs.removeAll()
+            Launcher().run(item)
+            defer { DispatchQueue.main.jobs.removeAll() }
+            return DispatchQueue.main.jobs.first?.0.delay
+        }
+        defaults.set(false, forKey: DefaultsKey.screenshotHideVorssaintWindows)
+        suite.expect([.screenshot, .screenOCR, .colorPicker].allSatisfy { delay($0) == 0.15 },
+                     "a capture that shows Vorssaint's own windows waits until the launcher is gone")
+        suite.expect(delay(.scratchpad) == 0, "a tool that captures nothing never waits for the launcher")
+        defaults.set(true, forKey: DefaultsKey.screenshotHideVorssaintWindows)
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+        suite.expect([.screenshot, .scratchpad, .cameraPreview].allSatisfy { delay($0) == 0.15 },
+                     "the island gets the time to fold up before a tool opens")
+        defaults.set(false, forKey: DefaultsKey.notchEnabled)
     }
 
     private static func presentationContracts(_ suite: TestSuite) {
