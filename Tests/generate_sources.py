@@ -433,6 +433,13 @@ def main():
           + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotService.swift",
                         "    static func clipboardImage(")
           + "}\n")
+    write("DialogQueue.swift", "import AppKit\nextension DialogQueueTests {\nfinal class Host: State {\n"
+          + "".join(declaration("Sources/Vorssaint/" + path, "    private func " + name).replace("private func", "func", 1)
+                    for path, name in [("App/AppDelegate.swift", "reportIconStillHidden("),
+                                       ("App/AppDelegate.swift", "showBrightnessUpdatePromptIfNeeded("),
+                                       ("Services/Recorder/ScreenRecorderService.swift", "reportNoSpace("),
+                                       ("Services/Shelf/ShelfService.swift", "reportPromiseDeliveryProblem(")])
+          + "}\n}\n")
     write("ScreenshotImageImportFlow.swift", "import AppKit\nextension ScreenshotImageImportTests.Flow {\n"
           + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotService.swift",
                         "    private enum ImageImportSource:").replace("private enum", "enum", 1)
