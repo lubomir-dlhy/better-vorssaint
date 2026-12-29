@@ -173,7 +173,8 @@ final class AppUpdatesService: ObservableObject {
         // Let outstanding requests finish, but never start another with stale rules.
         let mayQuery = preferences.requestGuard(in: UserDefaults.standard) { AppFeature.appUpdates.isAvailable }
 
-        workQueue.async { [weak self] in
+        workQueue.async(qos: automatic ? .utility : .userInitiated,
+                        flags: automatic ? [] : .enforceQoS) { [weak self] in
             guard let self else { return }
             let apps = Self.scanInstalledApps(includePublisherFeeds: includeOnlineCatalog,
                                               excludedBundleIDs: excludedBundleIDs)
@@ -601,6 +602,8 @@ final class AppUpdatesService: ObservableObject {
                                              catalog: entries,
                                              operatingSystemVersion: operatingSystemVersion))
             }
+            // Speeds up the read just queued when a person asked for the check.
+            if forceRefresh { self.workQueue.async(qos: .userInitiated, flags: .enforceQoS) {} }
         }.resume()
     }
 
