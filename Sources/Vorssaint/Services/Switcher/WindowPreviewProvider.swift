@@ -445,8 +445,10 @@ final class WindowPreviewProvider {
             else { return }
             self.pendingWarmPid = nil
             warmTask?.cancel()
-            // Taken here, on the main queue, before the task starts.
-            let snapshot = WindowEnumerator.snapshot()
+            // Taken here, on the main queue, before the task starts. The
+            // running apps are read with the windows: that takes a request to
+            // the system for each of them.
+            let appKitSnapshot = WindowEnumerator.snapshot(includingRunningApps: false)
             // Detached: this closure runs on the main queue, so a plain Task
             // would inherit the main actor, and the alpha check, the Stage
             // Manager strip rectification and the downscaled copy of every
@@ -456,6 +458,8 @@ final class WindowPreviewProvider {
                 guard let self else { return }
                 let items = await withCheckedContinuation { continuation in
                     Self.warmEnumerationQueue.async {
+                        var snapshot = appKitSnapshot
+                        snapshot.runningApps = WindowEnumerator.runningApplications()
                         continuation.resume(returning: WindowEnumerator.listWindows(for: pid, snapshot: snapshot))
                     }
                 }

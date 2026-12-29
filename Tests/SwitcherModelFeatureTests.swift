@@ -521,6 +521,7 @@ enum SwitcherModelFeatureTests {
         SwitcherFocusBurstTests.run(suite)
         SwitcherQuickCommitTests.run(suite)
         SwitcherRememberedSelectionTests.run(suite)
+        PreviewWarmContract.run(suite)
         ScrollingTitleMotionTests.run(suite)
         SwitcherCardMotionTests.run(suite)
         scrollNavigationChecks(suite)
@@ -952,6 +953,8 @@ enum SwitcherModelFeatureTests {
         let listingCalls = previewProviderCode.components(separatedBy: "WindowEnumerator.listWindows(").count - 1
         suite.expect(listingCalls == 1
                && previewProviderCode.contains("Self.warmEnumerationQueue.async {\n"
+                   + "                        var snapshot = appKitSnapshot\n"
+                   + "                        snapshot.runningApps = WindowEnumerator.runningApplications()\n"
                    + "                        continuation.resume(returning: WindowEnumerator.listWindows(for: pid, snapshot: snapshot))"),
                "preview warming enumerates windows on a queue of its own, never on a shared task thread")
         suite.expect(SwitcherSupport.preservesGroupedWindowsDuringEnumeration(allApps: true,
@@ -7415,6 +7418,65 @@ enum SwitcherModelFeatureTests {
                                                         targetWindowIsFocused: true,
                                                         stopsWhenTargetFocused: true, ownPID: 99),
                "an unreadable minimized state keeps the restoration retry")
+    }
+}
+
+/// Runs the production warm-up that follows an app switch, recording which
+/// thread reads the running apps and the app's windows.
+enum PreviewWarmContract {
+    final class Provider {
+        typealias WindowEnumerator = PreviewWarmContract.WindowEnumerator
+        static let warmEnumerationQueue = DispatchQueue(label: "preview-warm-tests")
+        static let defaultMaxPixelSize: CGFloat = 640
+        var pendingWarmPid: pid_t?
+        var activationToken: NSObjectProtocol? = NSObject()
+        var warmTask: Task<Void, Never>?
+        var cache: Set<CGWindowID> = []
+
+        struct Permissions {
+            static let shared = Permissions()
+            let screenRecording = true
+        }
+        static func screenIsInView() -> Bool { true }
+        static func captureIsPaused(excludedAppsKey: String) -> Bool { false }
+        static func captureViaWindowServer(_ id: CGWindowID, waitingForOtherCaptures: Bool) async -> CGImage? { nil }
+        static func rectifiedStripCapture(_ image: CGImage) -> CGImage? { nil }
+        func store(_ bitmap: Downsampler.Bitmap, for id: CGWindowID) {}
+        func pruneCache(keeping active: Set<CGWindowID>) {}
+    }
+
+    enum WindowEnumerator {
+        struct Snapshot { var runningApps: [pid_t] = [] }
+        static var appReads: [Bool] = []
+        static var listed: [(pid: pid_t, apps: [pid_t], onMain: Bool)] = []
+
+        static func runningApplications() -> [pid_t] {
+            appReads.append(Thread.isMainThread)
+            return [7, 8]
+        }
+        static func snapshot(includingRunningApps: Bool = true) -> Snapshot {
+            Snapshot(runningApps: includingRunningApps ? runningApplications() : [])
+        }
+        static func listWindows(for pid: pid_t, snapshot: Snapshot) -> [SwitcherItem] {
+            listed.append((pid, snapshot.runningApps, Thread.isMainThread))
+            return []
+        }
+    }
+
+    static func run(_ suite: TestSuite) {
+        let provider = Provider()
+        provider.scheduleWarm(pid: 7)
+        provider.scheduleWarm(pid: 8)
+        let deadline = Date().addingTimeInterval(5)
+        while WindowEnumerator.listed.isEmpty, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        }
+        let listed = WindowEnumerator.listed
+        suite.expect(listed.count == 1 && listed.first?.pid == 8 && listed.first?.apps == [7, 8]
+                     && listed.first?.onMain == false,
+                     "only the last app switched to is warmed, with the running apps at hand: \(listed)")
+        suite.expect(WindowEnumerator.appReads == [false],
+                     "an app switch never reads the running apps on the main thread")
     }
 }
 
