@@ -218,5 +218,82 @@ enum AXHiddenSpaceLookupTests {
                         && !Resolver.prepareForRequest(first, deadline: 0.9)
                         && Resolver.timeouts.isEmpty,
                      "an exhausted deadline never installs a zero timeout that restores the global default")
+        remembering(suite)
+    }
+
+    private static func remembering(_ suite: TestSuite) {
+        var memory = Resolver.HiddenSpaceMemory()
+        func lookup(_ ids: Set<CGWindowID>, budget: TimeInterval = Resolver.remoteLookupBudget,
+                    isCancelled: () -> Bool = { false }) -> [CGWindowID: Element] {
+            Resolver.probes = []
+            Resolver.calls = []
+            return Resolver.rememberedElementsOnHiddenSpace(windowIDs: ids, pid: 9, budget: budget,
+                                                            memory: memory, isCancelled: isCancelled)
+        }
+        func reset(_ elements: [UInt64: Element]) {
+            Resolver.reset()
+            memory = .init()
+            Resolver.elements = elements
+        }
+        let early = Element(4, windowID: 10), late = Element(2_500, windowID: 20)
+        let others = (0..<2_500).filter { $0 != 4 }.map { Element(UInt64($0), windowID: 0) }
+        reset(Dictionary(uniqueKeysWithValues: (others + [early, late]).map { ($0.id, $0) }))
+        let first = lookup([10, 20])
+        suite.expect(first[10] === early && first[20] === late && Resolver.calls.count == 2_503,
+                     "the first walk scans the app's elements, \(Resolver.calls.count) requests")
+        let second = lookup([10, 20])
+        suite.expect(second[10] === early && second[20] === late && Resolver.probes.isEmpty
+                        && Resolver.calls.sorted() == ["window:2500", "window:4"],
+                     "a later walk asks each known window once, \(Resolver.calls.count) requests")
+        let another = lookup([10, 20, 30])
+        suite.expect(another.count == 2 && Resolver.probes.count == Int(Resolver.remoteElementIDLimit),
+                     "a window nobody knows yet is still scanned for")
+        suite.expect(lookup([10, 20, 30]).count == 2 && Resolver.probes.isEmpty,
+                     "a window a whole scan missed is not scanned for on every walk")
+        let opened = Element(2_600, windowID: 30)
+        Resolver.elements[2_600] = opened
+        Resolver.ProcessInfo.processInfo.systemUptime += Resolver.HiddenSpaceMemory.retryDelay
+        suite.expect(lookup([10, 20, 30])[30] === opened, "a missed window is found once its retry is due")
+        _ = lookup([40])
+        let shown = Element(2_700, windowID: 40)
+        Resolver.elements[2_700] = shown
+        let missedAt = Resolver.ProcessInfo.processInfo.systemUptime
+        memory.retryForOpening(at: missedAt + 5)
+        suite.expect(lookup([40]).isEmpty && Resolver.probes.isEmpty,
+                     "opening the switcher right after a scan does not repeat it")
+        memory.retryForOpening(at: missedAt + 10)
+        suite.expect(lookup([40])[40] === shown, "opening the switcher retries a missed window sooner")
+
+        let replaced = Element(5, windowID: 10)
+        Resolver.elements[4] = Element(4, windowID: 0)
+        Resolver.elements[5] = replaced
+        early.windowResult = .invalidUIElement
+        suite.expect(lookup([10])[10] === replaced, "a window whose known element stopped answering is scanned for again")
+
+        memory.remember([:], existing: [20])
+        _ = lookup([10])
+        suite.expect(memory.known([10, 20, 30]).count == 2 && !Resolver.probes.isEmpty, "closed windows are forgotten")
+
+        reset([0: Element(0, windowID: 10)])
+        Resolver.elements[0]!.windowResult = .cannotComplete
+        suite.expect(lookup([10]).isEmpty && lookup([10]).isEmpty && Resolver.probes == [0],
+                     "an app that did not answer is asked again on the next walk")
+        reset([:])
+        _ = lookup([10], budget: 0.02)
+        _ = lookup([10])
+        suite.expect(Resolver.probes.count == Int(Resolver.remoteElementIDLimit),
+                     "a scan left with the end of another app's budget does not postpone the next one")
+        reset([:])
+        var asked = 0
+        _ = lookup([10], isCancelled: { asked += 1; return asked > 20 })
+        _ = lookup([10])
+        suite.expect(Resolver.probes.count == Int(Resolver.remoteElementIDLimit),
+                     "a cancelled scan does not postpone the next one")
+        reset([0: Element(0, windowID: 10), 1: Element(1, windowID: 20)])
+        _ = lookup([10, 20])
+        Resolver.elements[0]!.windowResult = .cannotComplete
+        Resolver.elements[1]!.windowResult = .cannotComplete
+        suite.expect(lookup([10, 20]).isEmpty && Resolver.calls.count == 1 && Resolver.probes.isEmpty,
+                     "a stalled app costs one request")
     }
 }

@@ -136,6 +136,11 @@ enum SwitcherFullscreenScopeTests {
             return Dictionary(uniqueKeysWithValues: windowIDs.filter { titles[$0] != nil }
                 .map { ($0, AXUIElementCreateApplication(pid_t($0))) })
         }
+        static var hiddenSpaceMemory = HiddenSpaceMemory()
+        static func rememberedElementsOnHiddenSpace(windowIDs: Set<CGWindowID>, pid: pid_t, budget: TimeInterval,
+                                                    isCancelled: () -> Bool) -> [CGWindowID: AXUIElement] {
+            elementsOnHiddenSpace(windowIDs: windowIDs, pid: pid, budget: budget, isCancelled: isCancelled)
+        }
         static func prepareForRequest(_ element: AXUIElement, deadline: TimeInterval) -> Bool {
             Clock.processInfo.systemUptime < deadline
         }
@@ -387,7 +392,23 @@ enum SwitcherFullscreenScopeTests {
         Resolver.lookups = []
         suite.expect(enumerate(currentSpaceOnly: false).items.first { $0.windowID == 3 }?.title == "",
                      "a window whose element cannot be found stays untitled, so it shows its app's name as before")
+        Resolver.hiddenSpaceMemory = .init()
+        let visibleElement = AXUIElementCreateApplication(1)
+        let describedAnswer = Enumerator.answers[1]
+        Enumerator.answers[1] = .init(ordered: describedAnswer!.ordered, byID: describedAnswer!.byID.mapValues {
+            var copy = $0
+            copy.element = visibleElement
+            return copy
+        })
+        _ = enumerate(currentSpaceOnly: false)
+        suite.expect(Resolver.hiddenSpaceMemory.known([1, 2, 3])[1].map { CFEqual($0, visibleElement) } == true,
+                     "a visible window's element is kept for the time it is on another desktop")
         Enumerator.raw = screenRecordingTitles
+        Resolver.hiddenSpaceMemory = .init()
+        _ = enumerate(currentSpaceOnly: false)
+        suite.expect(Resolver.hiddenSpaceMemory.known([1, 2, 3]).isEmpty,
+                     "with Screen Recording titles no element is kept")
+        Enumerator.answers[1] = describedAnswer
         Resolver.lookups = []
         _ = enumerate(currentSpaceOnly: false)
         suite.expect(Resolver.lookups.isEmpty, "with Screen Recording titles nothing is looked up")
