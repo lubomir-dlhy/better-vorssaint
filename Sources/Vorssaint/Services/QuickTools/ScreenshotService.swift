@@ -492,6 +492,17 @@ final class ScreenshotService: ObservableObject {
                                 dismissInterval: TimeInterval?,
                                 latestCapture: UUID?) {
         var saved = initialSaved
+        let downscale = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotDownscale)
+        // After an automatic save or copy, the preview is mostly a confirmation.
+        let prepared = completedActions.isEmpty ? ScreenshotPreparedPNG {
+            Self.flatten(capture, downscaleTo1x: downscale).flatMap {
+                ScreenshotRenderer.pngData(from: $0.image, scale: $0.scale)
+            }
+        } : nil
+        let png = {
+            UserDefaults.standard.bool(forKey: DefaultsKey.screenshotDownscale) == downscale
+                ? prepared?.data : nil
+        }
         let controller = ScreenshotQuickPreviewController(
             capture: capture,
             strings: strings,
@@ -508,13 +519,13 @@ final class ScreenshotService: ObservableObject {
                     ScreenshotPinController.shared.pin(image: capture.image, scale: capture.scale)
                     return [.pin]
                 case .copy:
-                    return self.copyDirect(capture, savedFile: saved?.url) ? [.copy] : []
+                    return self.copyDirect(capture, savedFile: saved?.url, png: png()) ? [.copy] : []
                 case .save:
-                    guard let outcome = self.saveDirect(capture) else { return [] }
+                    guard let outcome = self.saveDirect(capture, png: png()) else { return [] }
                     saved = outcome
                     return [.save]
                 case .saveAndCopy:
-                    guard let result = self.saveAndCopyDirect(capture) else { return [] }
+                    guard let result = self.saveAndCopyDirect(capture, png: png()) else { return [] }
                     saved = result.outcome
                     return result.copied ? [.save, .copy] : [.save]
                 case .discard:
@@ -550,6 +561,7 @@ final class ScreenshotService: ObservableObject {
             onClose: { [weak self] in self?.preview = nil })
         preview = controller
         controller.show()
+        prepared?.start()
     }
 
     private func runDefaultAction(_ defaultAction: ScreenshotDefaultAction,
@@ -924,10 +936,11 @@ final class ScreenshotService: ObservableObject {
     }
 
     @discardableResult
-    private func copyDirect(_ capture: ScreenshotSelectionController.Capture, savedFile: URL? = nil) -> Bool {
+    private func copyDirect(_ capture: ScreenshotSelectionController.Capture, savedFile: URL? = nil,
+                            png: Data? = nil) -> Bool {
         guard let export = flatten(capture) else { return false }
         guard ScreenshotEditorController.copyImage(
-            export, fileNamePrefix: strings.fileNamePrefix, savedFile: savedFile) else {
+            export, fileNamePrefix: strings.fileNamePrefix, savedFile: savedFile, png: png) else {
             NSSound.beep()
             return false
         }
@@ -935,10 +948,10 @@ final class ScreenshotService: ObservableObject {
         return true
     }
 
-    private func saveDirect(_ capture: ScreenshotSelectionController.Capture) -> SaveOutcome? {
-        guard let export = flatten(capture),
-              let data = ScreenshotRenderer.pngData(from: export.image, scale: export.scale)
-        else { return nil }
+    private func saveDirect(_ capture: ScreenshotSelectionController.Capture, png: Data? = nil) -> SaveOutcome? {
+        guard let data = png ?? flatten(capture).flatMap({
+            ScreenshotRenderer.pngData(from: $0.image, scale: $0.scale)
+        }) else { return nil }
         let (url, consumedNumber) = Self.saveDestination(strings: strings)
         do {
             try data.write(to: url, options: .atomic)
@@ -959,10 +972,10 @@ final class ScreenshotService: ObservableObject {
     /// The copy half is reported honestly: when the pasteboard write fails
     /// the HUD keeps the plain saved message, so the caller leaves the Copy
     /// button available instead of claiming work that never happened.
-    private func saveAndCopyDirect(_ capture: ScreenshotSelectionController.Capture)
+    private func saveAndCopyDirect(_ capture: ScreenshotSelectionController.Capture, png: Data? = nil)
         -> (outcome: SaveOutcome, copied: Bool)? {
         guard let export = flatten(capture),
-              let data = ScreenshotRenderer.pngData(from: export.image, scale: export.scale)
+              let data = png ?? ScreenshotRenderer.pngData(from: export.image, scale: export.scale)
         else { return nil }
         let (url, consumedNumber) = Self.saveDestination(strings: strings)
         do {
