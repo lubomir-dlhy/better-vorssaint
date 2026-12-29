@@ -558,6 +558,7 @@ private struct QuickEntryView: View, Equatable {
     let presentationID: UUID
     let language: AppLanguage
     let previewSelection: QuickPreviewSelection
+    @ObservedObject private var files = ClipboardFileReads.shared
     @State private var isHovered = false
     @State private var previewIsEditingHere = false
     /// The pane follows a row only once the pointer has rested on it: while
@@ -1209,7 +1210,9 @@ private struct QuickEntryView: View, Equatable {
 
     private func fileIcon(for entry: ClipboardHistoryEntry) -> NSImage? {
         guard entry.kind == .files,
-              let path = entry.filePaths.first(where: { FileManager.default.fileExists(atPath: $0) })
+              let path = files.answer("present", about: entry.filePaths, {
+                  entry.filePaths.first(where: { FileManager.default.fileExists(atPath: $0) })
+              })
         else { return nil }
         return ClipboardImageStore.fileIcon(atPath: path)
     }

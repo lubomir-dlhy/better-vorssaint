@@ -2239,16 +2239,16 @@ enum ClipboardImageStore {
             guard let directory else { return nil }
             return Downsampler.thumbnail(at: directory.appendingPathComponent(name), maxPixelSize: 480)
         case .file(let path, let maxPixelSize):
-            guard isImageFile(atPath: path) else { return nil }
+            guard ClipboardHistoryImageSupport.isImageFilePath(path) else { return nil }
             return Downsampler.thumbnail(at: URL(fileURLWithPath: path), maxPixelSize: maxPixelSize)
         }
     }
 
     /// The Finder icon for a path, cached: the workspace lookup is a round
     /// trip, and a list row asks for it every time it is drawn.
-    static func fileIcon(atPath path: String) -> NSImage {
+    static func fileIcon(atPath path: String) -> NSImage? {
         if let cached = fileIcons.object(forKey: path as NSString) { return cached }
-        let icon = NSWorkspace.shared.icon(forFile: path)
+        guard let icon = ClipboardFileReads.shared.icon(atPath: path) else { return nil }
         fileIcons.setObject(icon, forKey: path as NSString)
         fileIconPaths = fileIconPaths.filter { fileIcons.object(forKey: $0 as NSString) != nil }
         fileIconPaths.insert(path)
@@ -2263,7 +2263,10 @@ enum ClipboardImageStore {
     }()
 
     static func isImageFile(atPath path: String) -> Bool {
-        ClipboardHistoryImageSupport.isImageFilePath(path)
+        guard ClipboardHistoryImageSupport.isImageFileName(path) else { return false }
+        return ClipboardFileReads.shared.answer("image", about: [path]) {
+            ClipboardHistoryImageSupport.isImageFilePath(path)
+        } ?? false
     }
 
     /// Downsampled preview for a copied image file on disk, cached.
@@ -2282,7 +2285,7 @@ enum ClipboardImageStore {
     }
 
     static func imageDimensions(atPath path: String) -> (width: Int, height: Int)? {
-        guard isImageFile(atPath: path) else { return nil }
+        guard ClipboardHistoryImageSupport.isImageFilePath(path) else { return nil }
         let url = URL(fileURLWithPath: path)
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
@@ -2299,13 +2302,22 @@ enum ClipboardImageStore {
     }
 
     static func imageDimensionsLabel(atPath path: String) -> String? {
-        guard let dim = imageDimensions(atPath: path) else { return nil }
-        return "\(dim.width)×\(dim.height)"
+        guard let size = pixelSize(atPath: path) else { return nil }
+        return "\(Int(size.width))×\(Int(size.height))"
+    }
+
+    /// The dimensions for a view that draws them.
+    static func pixelSize(atPath path: String) -> CGSize? {
+        ClipboardFileReads.shared.answer("pixels", about: [path]) {
+            imageDimensions(atPath: path).map { CGSize(width: $0.width, height: $0.height) }
+        }
     }
 
     static func fileSizeString(atPath path: String) -> String? {
-        guard let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.fileSizeKey]),
-              let bytes = values.fileSize, bytes >= 0 else { return nil }
+        let bytes = ClipboardFileReads.shared.answer("bytes", about: [path]) {
+            try? URL(fileURLWithPath: path).resourceValues(forKeys: [.fileSizeKey]).fileSize
+        }
+        guard let bytes, bytes >= 0 else { return nil }
         return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
 
