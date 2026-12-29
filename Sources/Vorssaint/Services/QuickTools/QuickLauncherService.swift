@@ -376,8 +376,8 @@ final class QuickLauncherService: ObservableObject {
         panel.contentViewController?.view.layoutSubtreeIfNeeded()
         let size = panel.contentViewController?.view.fittingSize ?? NSSize(width: 420, height: 380)
         let screen = NSScreen.pointerVisibleFrame
-        let x = (screen.midX - size.width / 2).rounded(.down)
-        let y = (screen.minY + (screen.height - size.height) * 0.62).rounded(.down)
+        let x = screen.midX - size.width / 2
+        let y = screen.minY + (screen.height - size.height) * 0.62
         // A plain setFrame would lose to a resize still running from before the panel closed.
         panelDestination = nil
         panel.glide(to: NSRect(x: max(screen.minX + 16, min(x, screen.maxX - size.width - 16)),
