@@ -2051,7 +2051,14 @@ final class AppSwitcher: ObservableObject {
             return
         }
 
-        let refreshed = WindowEnumerator.listWindows(for: pid, maximumCount: 64)
+        WindowEnumerator.readWindows(for: pid, maximumCount: 64) { [weak self] refreshed in
+            self?.applyCloseRead(refreshed, itemID: itemID, windowID: windowID, pid: pid,
+                                 attempt: attempt, generation: generation)
+        }
+    }
+
+    private func applyCloseRead(_ refreshed: [SwitcherItem], itemID: String, windowID: CGWindowID, pid: pid_t,
+                                attempt: Int, generation: UInt64) {
         guard routeLock.withLock({ routeHasInteractiveSession && !routeTapRecoveryPending && sessionStartGeneration == generation }),
               closingItemIDs.contains(itemID) else { return }
         guard !refreshed.contains(where: { $0.windowID == windowID }) else {

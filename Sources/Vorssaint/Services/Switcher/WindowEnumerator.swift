@@ -669,6 +669,26 @@ enum WindowEnumerator {
                     snapshot: snapshot).items
     }
 
+    private static let appReadQueue = DispatchQueue(label: "com.vorssaint.switcher.app-windows", qos: .userInitiated)
+
+    /// `listWindows(for:)` off main, where reading the running apps alone takes
+    /// a request to the system for each of them. Answers on main.
+    static func readWindows(for pid: pid_t, maximumCount: Int,
+                            currentSpaceOnly: Bool = false,
+                            marksHiddenSpaces: Bool = false,
+                            completion: @escaping ([SwitcherItem]) -> Void) {
+        let appKitSnapshot = snapshot(includingRunningApps: false)
+        appReadQueue.async {
+            var snapshot = appKitSnapshot
+            snapshot.runningApps = runningApplications()
+            let windows = listWindows(for: pid, maximumCount: maximumCount,
+                                      currentSpaceOnly: currentSpaceOnly,
+                                      marksHiddenSpaces: marksHiddenSpaces,
+                                      snapshot: snapshot)
+            DispatchQueue.main.async { completion(windows) }
+        }
+    }
+
     private static func listWindows(filterPID: pid_t?,
                                     maximumCount: Int,
                                     windowlessApps: SwitcherWindowlessApps,

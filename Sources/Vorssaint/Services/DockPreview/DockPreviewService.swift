@@ -756,11 +756,16 @@ final class DockPreviewService: ObservableObject {
             guard let self, self.pendingHover?.token == token,
                   let target = self.pendingHover?.target,
                   self.appFilter.allows(target.app.bundleIdentifier), target.isCurrent else { return }
-            let list = Self.previewableWindows(for: target.pid)
-            // The list took Accessibility round trips to read: the hover it was
-            // taken for can have been cancelled or handed on in the meantime.
-            guard self.pendingHover?.token == token, target.isCurrent else { return }
-            self.pendingHover?.windows = list
+            WindowEnumerator.readWindows(
+                for: target.pid, maximumCount: 12,
+                currentSpaceOnly: UserDefaults.standard.bool(forKey: DefaultsKey.dockPreviewCurrentSpaceOnly),
+                marksHiddenSpaces: true
+            ) { [weak self] list in
+                // The list took Accessibility round trips to read: the hover it was
+                // taken for can have been cancelled or handed on in the meantime.
+                guard let self, self.pendingHover?.token == token, target.isCurrent else { return }
+                self.pendingHover?.windows = Self.previewableWindows(in: list)
+            }
         }
         pendingHover?.prefetchWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + DockPreviewSupport.prefetchDelay(openDelay: delay),
@@ -768,8 +773,11 @@ final class DockPreviewService: ObservableObject {
     }
 
     private static func previewableWindows(for pid: pid_t) -> [SwitcherItem] {
-        let windows = WindowEnumerator.listWindowsForDockPreview(for: pid, maximumCount: 12)
-            .filter { $0.windowID != nil }
+        previewableWindows(in: WindowEnumerator.listWindowsForDockPreview(for: pid, maximumCount: 12))
+    }
+
+    private static func previewableWindows(in listed: [SwitcherItem]) -> [SwitcherItem] {
+        let windows = listed.filter { $0.windowID != nil }
         let order = DockPreviewWindowOrder.fromDefaults(
             orderByCreation: UserDefaults.standard.bool(forKey: DefaultsKey.dockPreviewOrderByCreation))
         return DockPreviewSupport.orderedWindows(windows, order: order)
@@ -977,8 +985,15 @@ final class DockPreviewService: ObservableObject {
               windows.contains(where: { $0.windowID == windowID })
         else { return }
 
-        let refreshed = WindowEnumerator.listWindows(for: item.pid, maximumCount: 12)
-        guard currentSession === session else { return }
+        WindowEnumerator.readWindows(for: item.pid, maximumCount: 12) { [weak self] in
+            self?.applyCloseRead($0, of: item, windowID: windowID, attempt: attempt, session: session)
+        }
+    }
+
+    private func applyCloseRead(_ refreshed: [SwitcherItem], of item: SwitcherItem, windowID: CGWindowID,
+                                attempt: Int, session: DockPreviewTarget) {
+        guard isVisible, currentSession === session, session.isCurrent,
+              windows.contains(where: { $0.windowID == windowID }) else { return }
         guard !refreshed.contains(where: { $0.windowID == windowID }) else {
             guard (0..<2).contains(attempt) else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
@@ -2021,8 +2036,14 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
     private func finishClosing(_ item: SwitcherItem, windowID: CGWindowID, attempt: Int) {
         guard canUseTarget(), windows.contains(where: { $0.windowID == windowID }) else { return }
 
-        let refreshed = WindowEnumerator.listWindows(for: item.pid, maximumCount: 12)
-        guard !invalidated else { return }
+        WindowEnumerator.readWindows(for: item.pid, maximumCount: 12) { [weak self] in
+            self?.applyCloseRead($0, of: item, windowID: windowID, attempt: attempt)
+        }
+    }
+
+    private func applyCloseRead(_ refreshed: [SwitcherItem], of item: SwitcherItem, windowID: CGWindowID,
+                                attempt: Int) {
+        guard canUseTarget(), windows.contains(where: { $0.windowID == windowID }) else { return }
         guard !refreshed.contains(where: { $0.windowID == windowID }) else {
             guard (0..<2).contains(attempt) else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
