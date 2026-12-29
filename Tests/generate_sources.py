@@ -2099,6 +2099,10 @@ def main():
               .replace("private func", "func", 1)
           + "}\n}\n")
     write("NotchNotice.swift", "import AppKit\n" + declaration(notch, "struct NotchNotice:"))
+    write("NotchDownloadRefresh.swift", "import Combine\nimport Foundation\n"
+          + "extension NotchDownloadProgressTests {\nfinal class Island: IslandState {\nfunc bind() {\n"
+          + declaration(notch, "            NotchDownloadService.shared.$items", closing="}.store(in: &subscriptions)")
+          + "}\n}\n}\n")
     agent_view = "Sources/Vorssaint/UI/Notch/NotchAgentsView.swift"
     write("NotchAgentLimitReading.swift", "import SwiftUI\nextension NotchAgentLimitReadingTests {\n"
           # Seed chart selection in the offscreen host without sending pointer events.

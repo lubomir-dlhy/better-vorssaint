@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Combine
 import Foundation
 
 /// Exercise the real native observer and filesystem reader against disposable
@@ -37,6 +38,7 @@ enum NotchDownloadProgressTests {
             try queuedSourceReplacement(folder: folder, suite: suite)
             cancellation(folder: folder, suite: suite)
             capacity(folder: folder, suite: suite)
+            islandRefresh(suite)
             try folderContents(folder: folder, suite: suite)
             try announcements(folder: folder, suite: suite)
             try NotchDownloadScanTests.run(suite, folder: folder)
@@ -372,5 +374,53 @@ enum NotchDownloadProgressTests {
         suite.expect(results.wait(), "bounded progress publications are read")
         suite.expect(results.snapshot.updates.last?.0.count == NotchDownloadSupport.maximumObservedFiles,
                "moving observation off-main preserves the limit on live publishers")
+    }
+
+    /// Stands in for the island around its production download subscription.
+    class IslandState {
+        enum NotchDownloadService { static let shared = Downloads() }
+        final class Downloads { @Published var items: [NotchDownloadItem] = [] }
+        final class Changes { var sends = 0; func send() { sends += 1 } }
+        let objectWillChange = Changes()
+        var subscriptions = Set<AnyCancellable>()
+        var menuReads = 0
+        var refreshes = 0
+        func syncMenuSpaceMonitoring() { menuReads += 1 }
+        func refreshPresentation() { refreshes += 1 }
+        /// How often the whole island is drawn again for these downloads.
+        func draws(_ items: [NotchDownloadItem]) -> Int {
+            let before = refreshes
+            NotchDownloadService.shared.items = items
+            var delivered = false
+            DispatchQueue.main.async { delivered = true }
+            while !delivered { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 1)) }
+            return refreshes - before
+        }
+    }
+
+    private static func islandRefresh(_ suite: TestSuite) {
+        func item(_ name: String, _ fraction: Double?, bytes: Int64 = 0, completed: Bool = false,
+                  active: Bool = true) -> NotchDownloadItem {
+            NotchDownloadItem(id: name, url: URL(fileURLWithPath: "/tmp/\(name)"), name: name, receivedBytes: bytes,
+                              fraction: fraction, completed: completed, active: active, date: .distantPast)
+        }
+        let island = Island()
+        island.bind()
+        _ = island.draws([])
+        suite.expect(island.draws([item("a.dmg", nil)]) == 1, "a download starting refreshes the island")
+        suite.expect(island.draws([item("a.dmg", nil, bytes: 9)]) == 0,
+                     "bytes arriving for a download without a total leave the island alone")
+        suite.expect(island.draws([item("a.dmg", 0)]) == 1, "a percentage appearing resizes the strip")
+        let ticks = (1...500).reduce(0) { $0 + island.draws([item("a.dmg", Double($1) / 1000, bytes: Int64($1))]) }
+        suite.expect(ticks == 0, "five hundred progress steps draw the whole island \(ticks) times instead of none")
+        suite.expect(island.draws([item("a.dmg", 0.6), item("b.zip", 0.1)]) == 0,
+                     "a second download behind the shown one changes nothing the island draws")
+        suite.expect(island.draws([item("a.dmg", 1, completed: true, active: false), item("b.zip", 0.2)]) == 1,
+                     "the next download taking the strip refreshes the island for its name")
+        suite.expect(island.draws([item("b.zip", 0.2, active: false)]) == 1, "a paused download leaves the strip")
+        suite.expect(island.draws([item("b.zip", 0.3)]) == 1, "a resumed download comes back to the strip")
+        suite.expect(island.draws([]) == 1 && island.menuReads == island.refreshes
+                     && island.objectWillChange.sends == island.refreshes,
+                     "the last download leaving refreshes the island, its menus and its views together")
     }
 }
