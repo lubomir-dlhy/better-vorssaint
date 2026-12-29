@@ -110,6 +110,7 @@ enum WindowDirectionalModifierRuntimeTests {
             if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
             if let port { CFMachPortInvalidate(port) }
         }
+        func passesUntouched(_ type: CGEventType, _ event: CGEvent, demand: WindowLayoutPointerDemand) -> Bool { false }
         func handlePointerTapEvent(proxy: CGEventTapProxy?, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
             pointerEvents.append(type)
             return Unmanaged.passUnretained(event)

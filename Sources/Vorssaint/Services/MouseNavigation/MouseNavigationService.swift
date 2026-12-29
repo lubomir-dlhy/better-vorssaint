@@ -92,6 +92,10 @@ final class MouseNavigationService: ObservableObject {
             mask: mask,
             creation: tapCreation,
             onRearmRefused: { [weak self] in self?.tapWasRefused($0) },
+            ignores: { _, event in
+                MouseNavigationSupport.direction(
+                    forButtonNumber: event.getIntegerValueField(.mouseEventButtonNumber)) == nil
+            },
             handler: { [weak self] type, event in
                 guard let self else { return Unmanaged.passUnretained(event) }
                 return self.handle(type: type, event: event)

@@ -27,9 +27,13 @@ final class QuitProtectionService: ObservableObject {
     private var activationObserver: NSObjectProtocol?
     private var holdTimer: Timer?
     private var pendingExpiry: DispatchWorkItem?
-    private var pending: Pending?
-    private var swallowShortcut: QuitProtectionShortcut?
-    private var nativeSwitcherSessionActive = false
+    private var pending: Pending? { didSet { updateWatchedKeys() } }
+    private var swallowShortcut: QuitProtectionShortcut? { didSet { updateWatchedKeys() } }
+    private var nativeSwitcherSessionActive = false { didSet { updateWatchedKeys() } }
+    private let watchLock = NSLock()
+    /// Whether keys without Command matter now. Under `watchLock`: the relay
+    /// thread reads it.
+    private var watchesPlainKeys = false
     private var frontmostBundleIdentifier: String?
     private var frontmostProcessIdentifier: pid_t?
     private let hud = QuitProtectionHUD()
@@ -146,6 +150,7 @@ final class QuitProtectionService: ObservableObject {
             mask: mask,
             creation: tapCreation,
             onRearmRefused: { [weak self] in self?.tapWasRefused($0) },
+            ignores: { [weak self] _, event in self?.ignores(event) ?? true },
             handler: { [weak self] type, event in
                 guard let self else { return Unmanaged.passUnretained(event) }
                 return self.handle(type: type, event: event)
@@ -186,6 +191,16 @@ final class QuitProtectionService: ObservableObject {
     }
 
     // MARK: Event routing
+
+    /// Runs on the relay thread, so typing never waits for the main thread.
+    private func ignores(_ event: CGEvent) -> Bool {
+        !event.flags.contains(.maskCommand) && !watchLock.withLock { watchesPlainKeys }
+    }
+
+    private func updateWatchedKeys() {
+        let watches = hasPressInFlight || nativeSwitcherSessionActive
+        watchLock.withLock { watchesPlainKeys = watches }
+    }
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         guard isRunning, !isSynthetic(event) else {

@@ -1518,6 +1518,7 @@ def main():
           + declaration(selection, "    static func isActiveLoupeWindow(")
           + "}\nextension SmoothScrollRoutingTests.Service {\n"
           + smooth_handler
+          + declaration(smooth, "    private static func passesUntouched(").replace("private static", "static", 1)
           + declaration(smooth, "    private func stopGlide()").replace("private func", "func", 1)
           + declaration(smooth, "    private func emitFrame(at timestamp:").replace("private func", "func", 1)
           + declaration(smooth, "    private static func pixelField(").replace("private static", "static", 1)
@@ -3719,7 +3720,13 @@ def main():
               "    private func gestureChord(",
               "    private func arm(",
               "    private func promote("])
-          + "}\n}\n")
+          + "}\n}\nextension WindowEdgeSnapRuntimeTests.Fixture {\n"
+          + "".join(declaration(window_directional, prefix).replace("private ", "", 1)
+                    for prefix in [
+              "    private func passesUntouched(",
+              "    private func publishGestureCustody()",
+              "    private func publishDragScreenFrames("])
+          + "}\n")
     write("WindowGestureTargetRuntime.swift", "import AppKit\nimport ApplicationServices\nimport CoreGraphics\nimport Foundation\n"
           + "extension WindowGestureTargetRuntimeTests {\n"
           + "".join(declaration(window_directional, prefix).replace("private ", "", 1)
@@ -3934,6 +3941,19 @@ def main():
               .replace("AXIsProcessTrusted()", "true")
           + "}\n" + f'#sourceLocation(file: {json.dumps(checks)}, line: 1)\n'
           + (ROOT / checks).read_text() + "\n#sourceLocation()\n")
+
+    dock_click = "Sources/Vorssaint/Services/DockClick/DockClickService.swift"
+    write("DockClickPassThrough.swift", "import AppKit\nimport ApplicationServices\n"
+          + "final class DockClickPassThroughFixture {\nvar commits = 0\n"
+          + "static let syntheticEventMarker: Int64 = 1\n"
+          + "let holdLock = NSLock()\nvar holdsClick = false\n"
+          + "struct PendingClick { let origin: CGPoint }\n"
+          + "func commit(_ pending: PendingClick) { commits += 1 }\n"
+          + "".join(declaration(dock_click, prefix).replace("    private ", "    ", 1)
+                    .replace("down.post(tap: .cghidEventTap)", "_ = down") for prefix in [
+              "    private var pendingClick:", "    private func ignores(",
+              "    private func handleDragged(", "    private func handleUp("])
+          + "}\n")
 
     # The mouse-navigation tap answers the same refusal: its resync has to
     # replace a tap that ended before the deferred teardown ran, and the

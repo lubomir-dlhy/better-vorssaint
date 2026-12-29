@@ -492,6 +492,7 @@ enum SmoothScrollRoutingTests {
         let unprotected = wheel(flags: .maskControl)
         suite.expect(tick(Service(), unprotected) === unprotected && unprotected.flags == .maskControl,
                      "a glide cannot claim Control speed while the shared target protection is down")
+        checkPassThrough(suite, notch: { wheel(pid: $0, flags: $1) })
         for path in ["Sources/Vorssaint/Services/SmoothScrollService.swift", "Sources/Vorssaint/Services/ScrollInverter.swift"] {
             let source = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
             suite.expect(source.contains("tap: ScrollWheelSupport.tapLocation"),
@@ -520,5 +521,92 @@ enum SmoothScrollRoutingTests {
                 && layout.contains("let deltaY = wheel.getDoubleValueField(.scrollWheelEventPointDeltaAxis1)")
                 && layout.contains("let fixedDeltaY = wheel.getIntegerValueField(.scrollWheelEventDeltaAxis1)"),
                      "the directional window gesture reads the wheel the way Scroll Direction turns it")
+    }
+
+    /// The same events through the handler alone and through the relay that
+    /// lets touch scrolling go first. Both have to give the same answers and
+    /// end in the same state, with the main thread keeping up and without.
+    private static func checkPassThrough(_ suite: TestSuite, notch: (Int64, CGEventFlags) -> CGEvent) {
+        let base = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        func event(_ index: Int, continuous: Bool = true, phase: Int64 = 0, momentum: Int64 = 0,
+                   count: Int64 = 0, source: Int64 = 0, target: Int64 = 41, flags: CGEventFlags = []) -> CGEvent {
+            let event = notch(target, flags)
+            event.setIntegerValueField(.scrollWheelEventIsContinuous, value: continuous ? 1 : 0)
+            event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+            event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+            event.setIntegerValueField(.scrollWheelEventScrollCount, value: count)
+            event.setIntegerValueField(.eventSourceUnixProcessID, value: source)
+            event.timestamp = base + UInt64(index) * 8_000_000
+            return event
+        }
+        func state(_ service: Service) -> String {
+            "\(service.engine) \(service.targetLatch) \(service.targetEvent == nil) \(service.currentFlags.rawValue) "
+                + "\(service.lastGesturePhaseTimestamp ?? 0) \(service.scheduled) \(service.glideFromContinuous) "
+                + "\(service.carryVertical) \(service.carryHorizontal)"
+        }
+        Exceptions.shared.exceptedTargetProcessIDs = [77]
+        defer { Exceptions.shared.exceptedTargetProcessIDs = [] }
+
+        /// Returns the first event that went differently.
+        func compare(_ events: [CGEvent], busy: Bool) -> (difference: Int?, waits: Int) {
+            let direct = Service(), relayed = Service()
+            let relay = MainHandledTapTests.HeldRelay(ignores: Service.passesUntouched) { _, type, event, _ in
+                relayed.handle(type: type, event: event)
+            }
+            for (index, event) in events.enumerated() {
+                let twin = event.copy()!
+                let expected = direct.handle(type: .scrollWheel, event: event)?.takeUnretainedValue()
+                let answer = relay.send(.scrollWheel, twin)
+                if (expected === event) != (answer === twin) || (expected == nil) != (answer == nil) { return (index, relay.waits) }
+                if busy, index % 23 != 0, index != events.count - 1 { continue }
+                relay.catchUp()
+                if state(direct) != state(relayed) { return (index, relay.waits) }
+                if index % 3 == 0 {
+                    direct.emitFrame(at: Double(index), firstElapsed: SmoothScrollSupport.frameInterval)
+                    relayed.emitFrame(at: Double(index), firstElapsed: SmoothScrollSupport.frameInterval)
+                }
+            }
+            return (nil, relay.waits)
+        }
+
+        // A notch, a swipe over its glide with its lift and momentum, another notch.
+        var swipe = [event(0, continuous: false), event(1, continuous: false), event(2, phase: 128), event(3, phase: 1, count: 1)]
+        swipe += (4..<60).map { event($0, phase: 2, count: 1) }
+        swipe += [event(60, phase: 4, count: 1), event(61, count: 1), event(62, momentum: 1, count: 1)]
+        swipe += (63..<160).map { event($0, momentum: 2, count: 1) }
+        swipe += [event(160, momentum: 3, count: 1), event(400, count: 1), event(401, continuous: false)]
+        for busy in [false, true] {
+            let result = compare(swipe, busy: busy)
+            suite.expect(result.difference == nil && result.waits == 5,
+                         "a swipe goes ahead of the main thread and ends in the same state (busy \(busy), \(result))")
+        }
+
+        var random = SystemRandomNumberGenerator()
+        var differences: [String] = [], waits = 0
+        for round in 0..<60 {
+            HIDStage.shared.passes = round % 6 != 1
+            Switcher.shared.scrollNavigationActive = round % 6 == 2
+            Capture.activeSession = round % 6 == 3 ? Capture(loupeEnabled: true, panels: []) : nil
+            let events = (0..<200).map { index -> CGEvent in
+                let touch = Int.random(in: 0..<10, using: &random) < 6
+                return event(index * Int.random(in: 1...3, using: &random), continuous: Int.random(in: 0..<10, using: &random) < (touch ? 9 : 5),
+                             phase: touch ? [0, 1, 2, 4, 8, 128].randomElement(using: &random)! : 0,
+                             momentum: touch ? [0, 1, 2, 3].randomElement(using: &random)! : 0,
+                             count: Int64.random(in: 0...1, using: &random),
+                             source: Int.random(in: 0..<20, using: &random) == 0 ? Service.ownProcessID : 0,
+                             target: [41, 41, 42, 77].randomElement(using: &random)!,
+                             flags: [[], [], .maskShift, .maskAlternate, .maskControl].randomElement(using: &random)!)
+            }
+            for busy in [false, true] {
+                let result = compare(events, busy: busy)
+                waits += result.waits
+                if let index = result.difference { differences.append("round \(round) busy \(busy) event \(index)") }
+            }
+        }
+        HIDStage.shared.passes = true
+        Switcher.shared.scrollNavigationActive = false
+        Capture.activeSession = nil
+        suite.expect(differences.isEmpty && waits > 1_000 && waits < 20_000,
+                     "random scrolling is answered and tracked the same through the relay (\(waits) waits, \(differences.prefix(3)))")
     }
 }

@@ -39,7 +39,15 @@ final class DockClickService {
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var dockPIDCache: pid_t?
-    private var pendingClick: PendingClick?
+    private var pendingClick: PendingClick? {
+        didSet {
+            let holds = pendingClick != nil
+            holdLock.withLock { holdsClick = holds }
+        }
+    }
+    private let holdLock = NSLock()
+    /// Whether `pendingClick` is set. Under `holdLock`: the relay thread reads it.
+    private var holdsClick = false
     /// Last handled click per app: follow-up clicks toggle from this record
     /// instead of re-deriving from ambiguous mid-animation AX state. The tap
     /// runs on the main run loop, so both dictionaries are main-thread-only.
@@ -104,6 +112,7 @@ final class DockClickService {
         self.tap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         runLoopSource = source
+        MainHandledTap.passThrough(tap) { [weak self] type, _ in self?.ignores(type) ?? true }
         MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
     }
@@ -120,6 +129,12 @@ final class DockClickService {
         lastAction = [:]
         minimizeZOrder = [:]
         pendingClick = nil
+    }
+
+    /// Runs on the relay thread: a drag or release only matters while a press
+    /// on a Dock icon is held back.
+    private func ignores(_ type: CGEventType) -> Bool {
+        type != .leftMouseDown && !holdLock.withLock { holdsClick }
     }
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {

@@ -63,6 +63,7 @@ final class EventTap {
     private let mask: CGEventMask
     private let creation: Creation
     private let handler: Handler
+    private let ignores: ((CGEventType, CGEvent) -> Bool)?
     private let lifetime: EventTapLifetime
     /// Called on the main thread with this tap after a disabling notice tore it
     /// down, so the owner can release it before syncing again.
@@ -73,12 +74,14 @@ final class EventTap {
 
     /// `rearm` is asked on every disabling notice while the tap is owned. It
     /// has to be cheap and thread-safe for the thread serving the tap.
+    /// `ignores` is asked there for every event: see `MainHandledTap.passThrough`.
     init(location: CGEventTapLocation = .cgSessionEventTap,
          place: CGEventTapPlacement = .headInsertEventTap,
          options: CGEventTapOptions = .defaultTap,
          mask: CGEventMask,
          creation: Creation = .live,
          onRearmRefused: ((EventTap) -> Void)? = nil,
+         ignores: ((CGEventType, CGEvent) -> Bool)? = nil,
          handler: @escaping Handler,
          rearm: @escaping () -> Bool) {
         self.location = location
@@ -88,6 +91,7 @@ final class EventTap {
         self.creation = creation
         self.onRearmRefused = onRearmRefused
         self.handler = handler
+        self.ignores = ignores
         lifetime = EventTapLifetime(rearm: rearm)
     }
 
@@ -124,6 +128,7 @@ final class EventTap {
             port = created
             source = createdSource
         }
+        if let ignores { MainHandledTap.passThrough(created, when: ignores) }
         MainHandledTap.serve(createdSource)
         creation.setEnabled(created, true)
         return true

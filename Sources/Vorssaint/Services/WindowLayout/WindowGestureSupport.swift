@@ -1228,6 +1228,29 @@ struct WindowLayoutPointerDemand: OptionSet {
         return mask
     }
 
+    /// Whether the tap's handler is sure to hand this event on as it came.
+    /// Every way it could take or change one needs a press the gesture holds,
+    /// a press with the gesture's modifiers, or a drag against the top edge.
+    /// Edge snapping reads a press while the window is still where it was
+    /// pressed, so that one waits too.
+    func passesUntouched(_ type: CGEventType, flags: CGEventFlags, location: CGPoint,
+                         gestureHoldsPress: Bool, screenFrames: [CGRect]) -> Bool {
+        guard !gestureHoldsPress else { return false }
+        switch type {
+        case .leftMouseDown:
+            return !contains(.edgeSnap) && !GlobalShortcutModifiers(cgFlags: flags).hasPrimaryModifier
+        case .rightMouseDown:
+            return !GlobalShortcutModifiers(cgFlags: flags).hasPrimaryModifier
+        case .leftMouseDragged:
+            return !contains(.edgeSnap) || !screenFrames.isEmpty && WindowEdgeSnapSupport
+                .locationAvoidingSystemTopDrag(location, screenFrames: screenFrames) == location
+        case .leftMouseUp, .rightMouseDragged, .rightMouseUp, .flagsChanged:
+            return true
+        default:
+            return false
+        }
+    }
+
     func observes(_ type: CGEventType) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             return !isEmpty
