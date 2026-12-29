@@ -40,6 +40,8 @@ final class ScreenshotQuickPreviewController {
     /// Writes the capture as it would be saved into a temporary file for the
     /// system share sheet.
     private let shareFile: () -> URL?
+    /// A drag carries the capture as it was taken, not the picture Copy and Save use.
+    private let dragPNG: ScreenshotPreparedPNG
     private let shareAnchor = ShelfSharePickerAnchor.Anchor()
     private var systemSharing = false
     private let onClose: () -> Void
@@ -78,6 +80,9 @@ final class ScreenshotQuickPreviewController {
         self.action = action
         self.share = share
         self.shareFile = shareFile
+        self.dragPNG = ScreenshotPreparedPNG {
+            ScreenshotRenderer.pngData(from: capture.image, scale: capture.scale)
+        }
         self.onClose = onClose
         model.disabledActions = Self.disabledActions(for: completedActions)
     }
@@ -180,13 +185,7 @@ final class ScreenshotQuickPreviewController {
             strings: strings,
             model: model,
             perform: { [weak self] action in self?.perform(action) },
-            dragItem: { [weak self] in
-                guard let self else { return NSItemProvider() }
-                return ScreenshotService.dragItemProvider(image: self.capture.image,
-                                                          scale: self.capture.scale,
-                                                          strings: self.strings)
-                    ?? NSItemProvider()
-            },
+            dragItem: { [weak self] in self?.dragItem() ?? NSItemProvider() },
             share: { [weak self] duration in self?.performShare(duration) },
             systemShare: { [weak self] in self?.performSystemShare() },
             shareAnchor: shareAnchor,
@@ -200,6 +199,11 @@ final class ScreenshotQuickPreviewController {
             embedded: embedded)
     }
 
+    private func dragItem() -> NSItemProvider? {
+        ScreenshotService.dragItemProvider(image: capture.image, scale: capture.scale, strings: strings,
+                                           encoded: dragPNG.data.map { ScreenshotImageFile(data: $0, format: .png) })
+    }
+
     /// Closing while a share link is being made would delete that link.
     private func dismissForClickElsewhere() {
         guard !model.sharing else { return }
@@ -210,7 +214,7 @@ final class ScreenshotQuickPreviewController {
         pointerInside = inside
         dismissWork?.cancel()
         dismissWork = nil
-        if !inside { scheduleAutoDismiss() }
+        if inside { dragPNG.start() } else { scheduleAutoDismiss() }
     }
 
     /// Scans the full resolution capture off the main thread and reveals the

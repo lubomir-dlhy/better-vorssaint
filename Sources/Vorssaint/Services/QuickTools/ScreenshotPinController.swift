@@ -72,6 +72,7 @@ final class ScreenshotPinController {
 private final class ScreenshotPinWindow: OverlayPanel {
     private let image: CGImage
     private let scale: CGFloat
+    private let preparedPNG: ScreenshotPreparedPNG
     private unowned let controller: ScreenshotPinController
     private var strings: ScreenshotFeatureStrings {
         FeatureStrings.screenshot(L10n.shared.language)
@@ -80,6 +81,7 @@ private final class ScreenshotPinWindow: OverlayPanel {
     init(image: CGImage, scale: CGFloat, controller: ScreenshotPinController) {
         self.image = image
         self.scale = scale
+        self.preparedPNG = ScreenshotPreparedPNG { ScreenshotRenderer.pngData(from: image, scale: scale) }
         self.controller = controller
 
         let screen = NSScreen.pointerVisibleFrame
@@ -117,10 +119,13 @@ private final class ScreenshotPinWindow: OverlayPanel {
 
     // MARK: Actions
 
+    /// A copy or save follows a click on the pin: ⌘C needs its focus, the menu a right click.
+    func prepareExport() { preparedPNG.start() }
+
     func copyImage() {
         guard ScreenshotEditorController.copyImage(
             ScreenshotRenderer.Export(image: image, scale: scale),
-            fileNamePrefix: strings.fileNamePrefix) else {
+            fileNamePrefix: strings.fileNamePrefix, png: preparedPNG.data) else {
             NSSound.beep()
             return
         }
@@ -135,7 +140,7 @@ private final class ScreenshotPinWindow: OverlayPanel {
         NSApp.activate(ignoringOtherApps: true)
         panel.begin { [weak self] response in
             guard let self, response == .OK, let url = panel.url,
-                  let data = ScreenshotRenderer.pngData(from: self.image, scale: self.scale)
+                  let data = self.preparedPNG.data
             else { return }
             do {
                 try data.write(to: url, options: .atomic)
@@ -217,12 +222,14 @@ private final class ScreenshotPinWindow: OverlayPanel {
                 pinWindow.closePin()
                 return
             }
+            pinWindow.prepareExport()
             pinWindow.makeKey()
             super.mouseDown(with: event)
         }
 
         override func menu(for event: NSEvent) -> NSMenu? {
             guard let pinWindow else { return nil }
+            pinWindow.prepareExport()
             let menu = NSMenu()
             menu.addItem(withTitle: strings.copyButton,
                          action: #selector(menuCopy), keyEquivalent: "").target = self

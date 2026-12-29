@@ -3015,7 +3015,7 @@ def main():
                     for prefix in ["    private func cancelPendingAutoCopy()",
                                    "    private func autoCopy("])
           + "}\n}\n")
-    write("ScreenshotPreviewEncode.swift", "import AppKit\nextension ScreenshotPreviewEncodeTests {\n"
+    write("ScreenshotPreviewEncode.swift", "import AppKit\nimport Carbon.HIToolbox\nimport UniformTypeIdentifiers\nextension ScreenshotPreviewEncodeTests {\n"
           + "enum ScreenshotSelectionController {\n"
           + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotSelectionController.swift",
                         "    struct Capture {")
@@ -3034,7 +3034,20 @@ def main():
                                    "    static func flatten(", "    static func saveDestination(",
                                    "    private static func fileName(", "    static func rewindNumberSequence("])
           .replace("private struct SaveOutcome", "struct SaveOutcome", 1)
-          + "}\n}\n")
+          + "}\nfinal class Drag: DragState {\n"
+          + "private lazy var dragPNG = ScreenshotPreparedPNG { [capture] in\n"
+          + "ScreenshotRenderer.pngData(from: capture.image, scale: capture.scale)\n}\n"
+          + "".join(declaration(preview, prefix).replace("private func", "func", 1)
+                    for prefix in ["    private func dragItem(", "    private func hoverChanged("])
+          + "}\n"
+          + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotPinController.swift",
+                        "private final class ScreenshotPinWindow:")
+          .replace("private final class ScreenshotPinWindow: OverlayPanel", "final class ScreenshotPinWindow: NSPanel", 1)
+          .replace("controller: ScreenshotPinController", "controller: ScreenshotPinController.Pins")
+          .replace("FeatureStrings.screenshot(L10n.shared.language)", "ScreenshotFeatureStrings.enUS")
+          .replace("L10n.shared.s.menuClose", '"Close"')
+          .replace("NSScreen.pointerVisibleFrame", "CGRect(x: 0, y: 0, width: 800, height: 600)")
+          + "}\n")
     write("ScreenshotShortcutCompletion.swift", "import Foundation\n"
           + "extension ScreenshotShareCompletionTests {\n@MainActor final class Uploader: UploadState {\n"
           + "".join(declaration(screenshot_service, prefix).replace("private func", "func", 1)
