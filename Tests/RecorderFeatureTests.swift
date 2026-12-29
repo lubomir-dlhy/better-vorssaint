@@ -440,6 +440,15 @@ enum RecorderFeatureTests {
         suite.expect(FileManager.default.fileExists(atPath: recoverableTake.videoURL.path),
                "a failed direct save keeps the take available for recovery")
 
+        try? Data("someone else's file".utf8).write(to: savedDestination)
+        suite.expect((try? RecorderTakeStore.shared.saveDirectly(recoverableTake, to: savedDestination)) == nil
+                     && (try? Data(contentsOf: savedDestination)) == Data("someone else's file".utf8)
+                     && FileManager.default.fileExists(atPath: recoverableTake.videoURL.path),
+               "a file that took the name during the copy is kept, and so is the take")
+        suite.expect((try? FileManager.default.contentsOfDirectory(atPath: directSaveRoot.path))?
+                        .contains { $0.hasPrefix(".vorssaint-partial-") } == false,
+               "a direct save leaves no unfinished copy behind")
+
         let importSource = directSaveRoot.appendingPathComponent("source.mp4")
         try? masterBytes.write(to: importSource)
         let importedID = UUID()
