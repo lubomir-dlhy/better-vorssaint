@@ -184,6 +184,8 @@ struct FanControlCardContent: View {
                    in: Double(FanControlPolicy.minimumCoolingLevel)...Double(FanControlPolicy.maximumCoolingLevel),
                    step: Double(FanControlPolicy.coolingLevelStep))
                 .controlSize(.small)
+                .accessibilityLabel(strings.coolingIntensity)
+                .accessibilityValue("\(selectedCoolingLevel)%")
                 .disabled(isWorking)
         }
     }
@@ -286,7 +288,7 @@ struct FanControlCardContent: View {
                                     .font(.system(size: 10.5))
                                 Text(sensor.key)
                                     .font(.system(size: 8.5).monospaced())
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(.secondary)
                             }
                             Spacer()
                             Text(MetricFormat.temperature(sensor.celsius, unit: temperatureUnit))
@@ -306,7 +308,7 @@ struct FanControlCardContent: View {
             return ("CPU proximity", proximity.celsius)
         }
         if let hottestSoC = snapshot.temperatures?.first(where: { $0.source == .hottestSoC }) {
-            return ("Hottest SoC", hottestSoC.celsius)
+            return (strings.hottestSoC, hottestSoC.celsius)
         }
         if let hottest = sensors.max(by: { $0.celsius < $1.celsius }) {
             return (hottest.name, hottest.celsius)
