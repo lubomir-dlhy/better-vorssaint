@@ -1039,7 +1039,7 @@ final class DockPreviewService: ObservableObject {
         activeDockPreferences = hit.preferences
         orientation = hit.preferences.orientation
 
-        panel.setFrame(frame, display: true, animate: false)
+        panel.glide(to: frame, animated: false)
         panel.contentViewController?.view.layoutSubtreeIfNeeded()
         panel.orderFrontRegardless()
         observePanelMenu()
@@ -1136,7 +1136,7 @@ final class DockPreviewService: ObservableObject {
             panelFrame: frame,
             orientation: preferences.orientation
         )
-        panel.setFrame(frame, display: true, animate: true)
+        panel.glide(to: frame, animated: true)
         panel.contentViewController?.view.layoutSubtreeIfNeeded()
     }
 
@@ -2029,7 +2029,7 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
                                                 isPinned: true)
         var frame = panel.frame
         frame.size = size
-        panel.setFrame(clampedPanelFrame(frame), display: true, animate: true)
+        panel.glide(to: clampedPanelFrame(frame), animated: true)
         panel.contentViewController?.view.layoutSubtreeIfNeeded()
     }
 

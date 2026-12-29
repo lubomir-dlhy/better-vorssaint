@@ -173,6 +173,7 @@ enum SwitcherSearchLayoutTests {
     }
 
     static func run(_ suite: TestSuite) {
+        SwitcherPanelResizeTests.run(suite)
         MainActor.assumeIsolated {
             let previousSize = UserDefaults.standard.object(forKey: DefaultsKey.switcherPreviewSize)
             defer {
