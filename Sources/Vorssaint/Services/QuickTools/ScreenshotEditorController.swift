@@ -1582,7 +1582,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     /// keep it waiting, and a large photo copied in Finder takes a while to
     /// decode. The paste lands only while this editor is still open.
     private func pasteImageFromClipboard() {
-        GeneralPasteboardAccess.shared.async({
+        GeneralPasteboardAccess.shared.async(qos: .userInitiated, {
             autoreleasepool {
                 ScreenshotService.clipboardImage(from: .general)
                     .flatMap { ScreenshotService.imageCapture(from: $0) }

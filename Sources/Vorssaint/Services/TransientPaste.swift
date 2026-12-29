@@ -45,7 +45,7 @@ final class TransientPaste {
 
         guard isCurrent() else { didFail(); return }
         isPerforming = true
-        GeneralPasteboardAccess.shared.async(timeout: 5, { expired -> [NSPasteboardItem]? in
+        GeneralPasteboardAccess.shared.async(timeout: 5, qos: .userInitiated, { expired -> [NSPasteboardItem]? in
             let board = NSPasteboard.general
             guard request.isValid, board.changeCount == expectedChangeCount,
                   Self.canReadForHistory(board) else { return nil }
@@ -81,7 +81,7 @@ final class TransientPaste {
                 self.isPerforming = false
             }
         }
-        GeneralPasteboardAccess.shared.async({ () -> ClipboardHistoryWriteResult? in
+        GeneralPasteboardAccess.shared.async(qos: .userInitiated, { () -> ClipboardHistoryWriteResult? in
             let result = Self.writeHistoryText(text, expected: expected, request: request, isCurrent: isCurrent)
             owned = result?.changeCount
             return result
@@ -108,7 +108,7 @@ final class TransientPaste {
             return
         }
         let deadline = DispatchTime.now() + historyPatience
-        GeneralPasteboardAccess.shared.async({
+        GeneralPasteboardAccess.shared.async(qos: .userInitiated, {
             let board = NSPasteboard.general
             guard request.isValid, DispatchTime.now() < deadline,
                   board.changeCount == changeCount,
@@ -192,7 +192,7 @@ final class TransientPaste {
                               didFail: (() -> Void)? = nil) -> Bool {
         guard Thread.isMainThread, !isPerforming else { return false }
         isPerforming = true
-        GeneralPasteboardAccess.shared.async({ NSPasteboard.general.changeCount }) { changeCount in
+        GeneralPasteboardAccess.shared.async(qos: .userInitiated, { NSPasteboard.general.changeCount }) { changeCount in
             Self.postPasteWhenModifiersReleased(attempt: 0,
                                                 expectedChangeCount: changeCount,
                                                 willPost: willPostShortcut,
@@ -222,7 +222,7 @@ final class TransientPaste {
         restoreWork?.cancel()
         restoreWork = nil
 
-        GeneralPasteboardAccess.shared.async {
+        GeneralPasteboardAccess.shared.async(qos: .userInitiated) {
             let pasteboard = NSPasteboard.general
             let originalChangeCount = pasteboard.changeCount
             let snapshot: [NSPasteboardItem]?
@@ -332,7 +332,7 @@ final class TransientPaste {
                 // A copy made while waiting belongs to the user, not this
                 // operation. Do not paste it or delete a snippet's trigger.
                 // Read on the shared lane: pboard can block even for its count.
-                GeneralPasteboardAccess.shared.async({
+                GeneralPasteboardAccess.shared.async(qos: .userInitiated, {
                     NSPasteboard.general.changeCount == expectedChangeCount
                 }) { isCurrent in
                     guard isCurrent else {

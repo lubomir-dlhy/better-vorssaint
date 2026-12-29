@@ -52,7 +52,7 @@ final class PastePlainService: ObservableObject {
         }
         // Promised content renders when read, so a busy source app would hold
         // the main thread here; the lane answers back on main when it can.
-        GeneralPasteboardAccess.shared.async({ Self.plainText(from: .general) }) { [weak self] plain in
+        GeneralPasteboardAccess.shared.async(qos: .userInitiated, { Self.plainText(from: .general) }) { [weak self] plain in
             self?.pastePlain(plain?.isEmpty == false ? plain : nil)
         }
     }
