@@ -136,7 +136,8 @@ enum URLCleaning {
 
     static func clean(_ text: String, rules: Rules = .none) -> Result? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.contains(where: \.isWhitespace),
+        guard trimmed.prefix(4).lowercased() == "http",
+              !trimmed.contains(where: \.isWhitespace),
               let components = URLComponents(string: trimmed),
               let scheme = components.scheme?.lowercased(),
               (scheme == "http" || scheme == "https"),

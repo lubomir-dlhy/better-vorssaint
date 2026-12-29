@@ -379,6 +379,16 @@ final class AgentUsageSummaryCache {
         changes[position] = Change(previous: previous)
     }
 
+    /// `positions` maps old positions to new ones. Totals stay when they never
+    /// counted a removed record and its agent has a later one.
+    func recordsRemoved(_ removed: [AgentUsageRecord], positions: [Int?]) {
+        guard let history, let first = starts.first, removed.allSatisfy({
+            $0.date < first && $0.date < history.lastActivity[$0.provider] ?? .distantPast
+        }) else { return invalidate() }
+        recentPositions = Set(recentPositions.compactMap { positions[$0] })
+        changes = Dictionary(uniqueKeysWithValues: changes.compactMap { old, change in positions[old].map { ($0, change) } })
+    }
+
     func snapshot(records: [AgentUsageRecord], limits: [AgentProvider: AgentLimits],
                   live: [AgentLiveSession], plans: [AgentProvider: AgentPlan],
                   providers: Set<AgentProvider>, now: Date,

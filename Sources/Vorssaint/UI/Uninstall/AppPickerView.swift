@@ -207,7 +207,7 @@ struct AppPickerView: View {
         usageCancellation.cancel()
         usageCancellation = CleanerSupport.ScanCancellation()
         let cancellation = usageCancellation
-        DispatchQueue.global(qos: .utility).async {
+        DispatchQueue.global(qos: .userInitiated).async {
             InstalledApps.measureUsage(of: loaded, cancel: cancellation) { batch in
                 DispatchQueue.main.async {
                     guard !cancellation.isCancelled else { return }

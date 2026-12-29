@@ -19,6 +19,7 @@ private final class SettingsDirectoryCache {
     private var searchKey: Key?
     private var searchState: SettingsSearchState?
     private var searchItems: [SettingsSearchItem] = []
+    private let searchMemo = SettingsSearchMemo()
 
     func navigation(strings: Strings, language: AppLanguage,
                     superKeySource: SuperKeySource, featureRevision: Int,
@@ -35,9 +36,10 @@ private final class SettingsDirectoryCache {
         return sections
     }
 
-    func search(strings: Strings, language: AppLanguage,
+    func search(_ query: String, strings: Strings, language: AppLanguage,
                 superKeySource: SuperKeySource, featureRevision: Int,
-                state: SettingsSearchState) -> [SettingsSearchItem] {
+                state: SettingsSearchState,
+                isAvailable: (AppFeature) -> Bool) -> [SettingsSearchGroup] {
         let key = Key(language: language, superKeySource: superKeySource,
                       featureRevision: featureRevision)
         if searchKey != key || searchState != state {
@@ -45,8 +47,27 @@ private final class SettingsDirectoryCache {
                 strings, language: language, superKeySource: superKeySource, state: state)
             searchKey = key
             searchState = state
+            searchMemo.reset()
         }
-        return searchItems
+        return searchMemo.groups(query: query, items: searchItems, isAvailable: isAvailable)
+    }
+}
+
+/// Keeps the open page as it is while only the search text or the window size changes.
+struct SettingsPageSlot<Page: View>: View, Equatable {
+    let destination: FeatureSettingsDestination
+    let requestID: UUID
+    let featureRevision: Int
+    let language: AppLanguage
+    let superKeySource: String
+    let page: Page
+
+    var body: some View { page }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.destination == rhs.destination && lhs.requestID == rhs.requestID
+            && lhs.featureRevision == rhs.featureRevision && lhs.language == rhs.language
+            && lhs.superKeySource == rhs.superKeySource
     }
 }
 
@@ -140,12 +161,10 @@ struct SettingsView: View {
             guard hasSearchQuery else { return SearchResultsSnapshot(query: searchQuery, groups: []) }
             return SearchResultsSnapshot(
                 query: searchQuery,
-                groups: SettingsSearchSupport.groupedMatchingItems(
-                    query: searchQuery,
-                    items: directoryCache.search(
-                        strings: l10n.s, language: l10n.language,
-                        superKeySource: SuperKeySource.sanitized(superKeySourceRaw),
-                        featureRevision: features.revision, state: searchState ?? .current),
+                groups: directoryCache.search(
+                    searchQuery, strings: l10n.s, language: l10n.language,
+                    superKeySource: SuperKeySource.sanitized(superKeySourceRaw),
+                    featureRevision: features.revision, state: searchState ?? .current,
                     isAvailable: { features.isAvailable($0) }))
         }()
 
@@ -163,7 +182,10 @@ struct SettingsView: View {
             // real space it was actually given for normal layout, and ~zero
             // when asked for an unconstrained ideal size, breaking the chain.
             GeometryReader { geometry in
-                detail
+                SettingsPageSlot(destination: router.destination, requestID: router.requestID,
+                                 featureRevision: features.revision, language: l10n.language,
+                                 superKeySource: superKeySourceRaw, page: detail)
+                    .equatable()
                     .settingsSectionFocus(for: router.page)
                     .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
             }
@@ -387,47 +409,21 @@ struct SettingsView: View {
         }
     }
 
-    @ViewBuilder
+    /// No `.id` on the rows: the list would then build every result, not only the visible ones.
     private func searchResultRows(_ searchResults: SearchResultsSnapshot) -> some View {
-        ForEach(searchResults.groups, id: \.parentSuggestion.id) { group in
-            searchPageRow(group, searchResults: searchResults)
-            ForEach(group.suggestions) { suggestion in
-                searchSuggestionRow(suggestion, searchResults: searchResults)
+        ForEach(SettingsSearchSupport.rows(of: searchResults.groups)) { row in
+            let isSelected = row.index == activeSearchIndex
+            Button {
+                requestSearchItem(row.suggestion)
+            } label: {
+                Label(row.suggestion.title, systemImage: row.suggestion.icon)
+                    .fontWeight(row.isPage ? .semibold : nil)
+                    .searchResultRowStyle(isSelected: isSelected)
+                    .padding(.leading, row.isPage ? 0 : 18)
             }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
-    }
-
-    private func searchPageRow(_ group: SettingsSearchGroup,
-                               searchResults: SearchResultsSnapshot) -> some View {
-        let suggestion = group.parentSuggestion
-        let selectionIndex = searchResults.items.firstIndex { $0.id == suggestion.id }
-        let isSelected = selectionIndex == activeSearchIndex
-        return Button {
-            requestSearchItem(suggestion)
-        } label: {
-            Label(group.pageItem.title, systemImage: group.pageItem.icon)
-                .fontWeight(.semibold)
-                .searchResultRowStyle(isSelected: isSelected)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .id(suggestion.id)
-    }
-
-    private func searchSuggestionRow(_ suggestion: SettingsSearchSuggestion,
-                                     searchResults: SearchResultsSnapshot) -> some View {
-        let selectionIndex = searchResults.items.firstIndex { $0.id == suggestion.id }
-        let isSelected = selectionIndex == activeSearchIndex
-        return Button {
-            requestSearchItem(suggestion)
-        } label: {
-            Label(suggestion.title, systemImage: suggestion.icon)
-                .searchResultRowStyle(isSelected: isSelected)
-                .padding(.leading, 18)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .id(suggestion.id)
     }
 
     private func handleSearchKey(_ keyCode: UInt16,

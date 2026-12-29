@@ -167,7 +167,9 @@ final class MediaWorkspaceSelection: ObservableObject {
     @Published var tool: MediaTool?
     @Published var trimStart = 0.0
     @Published var trimEnd = 0.0
+    /// While running, the fraction here is only the first; `progress` moves on.
     @Published fileprivate(set) var state: MediaServiceState = .idle
+    let progress = MediaExportProgress()
     var pendingDrop: UUID?
     var loadedInitialInputs = false
     var durationLoading = MediaDurationLoading()
@@ -182,10 +184,22 @@ final class MediaWorkspaceSelection: ObservableObject {
     }
 }
 
+/// A running export's progress, kept apart from its state so that a step
+/// redraws the progress card and not the whole workspace.
+final class MediaExportProgress: ObservableObject {
+    @Published fileprivate(set) var fraction = 0.0
+}
+
+/// Whether any workspace's export runs, announced without its steps.
+final class MediaServiceActivity: ObservableObject {
+    @Published fileprivate(set) var isRunning = false
+}
+
 final class MediaService: ObservableObject {
     static let shared = MediaService()
 
     @Published private(set) var state: MediaServiceState = .idle
+    let activity = MediaServiceActivity()
 
     private let queue = DispatchQueue(label: "com.vorssaint.media", qos: .userInitiated)
     private let lock = NSLock()
@@ -610,10 +624,13 @@ final class MediaService: ObservableObject {
             try checkCancellation(token)
             let inputBytes = fileSize(inputURL)
             do {
-                let prepared = try makeProcessedImage(inputURL: inputURL,
-                                                      options: options,
-                                                      watermarkLogo: watermarkLogo,
-                                                      token: token)
+                // Without a pool here every photo's pixels stay until the whole batch ends.
+                let prepared = try autoreleasepool {
+                    try makeProcessedImage(inputURL: inputURL,
+                                           options: options,
+                                           watermarkLogo: watermarkLogo,
+                                           token: token)
+                }
                 let outputURL = explicitOutputURL ?? MediaSupport.imageOutputURL(for: inputURL,
                                                                                  outputDirectory: outputDirectory,
                                                                                  options: options,
@@ -623,10 +640,12 @@ final class MediaService: ObservableObject {
                 reservedOutputPaths.insert(outputURL.standardizedFileURL.path)
                 let stagedOutputURL = try stagedOutput(inputURL: inputURL, outputURL: outputURL)
                 defer { MediaSupport.discardStagedOutput(stagedOutputURL) }
-                try writeImage(prepared.image,
-                               properties: prepared.properties,
-                               outputURL: stagedOutputURL,
-                               options: options)
+                try autoreleasepool {
+                    try writeImage(prepared.image,
+                                   properties: prepared.properties,
+                                   outputURL: stagedOutputURL,
+                                   options: options)
+                }
                 try commit(stagedOutputURL, at: outputURL, operationID: operationID, token: token)
                 MediaSupport.makeVisibleIfNeeded(outputURL)
                 preserveModificationDateIfNeeded(from: inputURL, to: outputURL, options: options)
@@ -1231,14 +1250,22 @@ final class MediaService: ObservableObject {
                 self.workspace = nil
             }
             self.lock.unlock()
-            owner?.state = state
+            if case let .running(progress, _) = state { owner?.progress.fraction = progress }
+            // After the first step only the progress moves.
+            if !(state.isRunning && owner?.state.isRunning == true) { owner?.state = state }
             self.state = state
+            if self.activity.isRunning != state.isRunning { self.activity.isRunning = state.isRunning }
         }
         if Thread.isMainThread { deliver() } else { DispatchQueue.main.async(execute: deliver) }
     }
 }
 
 private extension MediaServiceState {
+    var isRunning: Bool {
+        if case .running = self { return true }
+        return false
+    }
+
     var isTerminal: Bool {
         switch self {
         case .completed, .failed, .cancelled:

@@ -212,7 +212,7 @@ struct PlainTextEditor: NSViewRepresentable {
         if textView.font?.pointSize != fontSize {
             textView.font = .systemFont(ofSize: fontSize)
         }
-        guard !textView.hasMarkedText(), !context.coordinator.matches(textView.string, text) else { return }
+        guard !textView.hasMarkedText(), !context.coordinator.matches(Coordinator.nativeText(of: textView), text) else { return }
         // Setting .string posts a selection notification, and answering it
         // here would write state from inside a view update.
         context.coordinator.isApplyingExternalText = true
@@ -249,6 +249,14 @@ struct PlainTextEditor: NSViewRepresentable {
         fileprivate func matches(_ lhs: String, _ rhs: String) -> Bool {
             guard documentUndo != nil else { return lhs == rhs }
             return (lhs as NSString).isEqual(to: rhs)
+        }
+
+        /// A bridged string is compared one character at a time on every key.
+        /// Text that UTF-8 cannot hold, with half an emoji, stays bridged.
+        static func nativeText(of textView: NSTextView) -> String {
+            let bridged = textView.string
+            guard let utf8 = (bridged as NSString).data(using: String.Encoding.utf8.rawValue) else { return bridged }
+            return String(decoding: utf8, as: UTF8.self)
         }
 
         init(text: Binding<String>, selectedRange: Binding<Range<Int>?>?) {
@@ -373,7 +381,7 @@ struct PlainTextEditor: NSViewRepresentable {
 
         fileprivate func publishEdit(in textView: NSTextView) {
             guard !isApplyingExternalText else { return }
-            let current = textView.string
+            let current = Self.nativeText(of: textView)
             if !matches(current, text.wrappedValue) {
                 isPublishingEdit = true
                 text.wrappedValue = current

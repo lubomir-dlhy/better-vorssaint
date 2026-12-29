@@ -16,11 +16,16 @@ final class SnippetLibraryService: ObservableObject {
 
     @Published private(set) var shortcutRegistrationFailed = false
     @Published var query = "" {
-        didSet { resetSelectionForQueryChange() }
+        didSet {
+            cachedSections = nil
+            resetSelectionForQueryChange()
+        }
     }
     @Published private(set) var selectedID: UUID?
     @Published private(set) var presentationID = UUID()
-    @Published private(set) var snippets: [TextSnippet] = []
+    @Published private(set) var snippets: [TextSnippet] = [] {
+        didSet { cachedSections = nil }
+    }
 
     private let hotkey = QuickToolHotkey(id: 19)
     private var panel: NSPanel?
@@ -31,6 +36,7 @@ final class SnippetLibraryService: ObservableObject {
     /// The permission prompt fires at most once per launch; later attempts
     /// without Accessibility beep instead of nagging (PastePlain's pattern).
     private var promptedForAccessibility = false
+    private var cachedSections: [TextSnippetSupport.LibrarySection]?
 
     private init() {
         hotkey.onPress = { [weak self] in self?.toggle() }
@@ -67,7 +73,10 @@ final class SnippetLibraryService: ObservableObject {
     // MARK: - Content
 
     var sections: [TextSnippetSupport.LibrarySection] {
-        TextSnippetSupport.librarySections(snippets, query: query)
+        if let cachedSections { return cachedSections }
+        let sections = TextSnippetSupport.librarySections(snippets, query: query)
+        cachedSections = sections
+        return sections
     }
 
     var rows: [TextSnippet] {
@@ -175,12 +184,9 @@ final class SnippetLibraryService: ObservableObject {
         let text = TextSnippetSupport.expand(snippet.replacement,
                                              date: Date(),
                                              clipboard: clipboard)
-        // A beat for the panel to leave the screen; the target app kept focus
-        // (the panel never activates), so the caret is exactly where the user
-        // left it.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            self?.postWhenModifiersReleased(text: text, attempt: 0)
-        }
+        // The target app kept focus (the panel never activates), so the caret
+        // is exactly where the user left it. The command bar types the same way.
+        postWhenModifiersReleased(text: text, attempt: 0)
     }
 
     /// Typing while ⌘ (or any modifier of ⌘1/Enter) is still physically down

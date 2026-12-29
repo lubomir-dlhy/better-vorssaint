@@ -53,6 +53,7 @@ enum ShelfFilePromiseTests {
     }
 
     static func run(_ suite: TestSuite) {
+        ShelfPastedPNGTests.run(suite)
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("vorss-promise-tests-\(UUID())")
         defer { try? fm.removeItem(at: root) }

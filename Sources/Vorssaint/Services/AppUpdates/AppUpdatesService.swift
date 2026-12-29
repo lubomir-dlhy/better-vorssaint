@@ -71,7 +71,8 @@ final class AppUpdatesService: ObservableObject {
     var updateHandoffPending: Bool {
         !pendingUpdateHandoffs.isEmpty
     }
-    private var onlineCatalogCache: (loadedAt: Date, entries: [AppUpdatesSupport.CatalogEntry])?
+    private var onlineCatalogCache: (loadedAt: Date, entries: [AppUpdatesSupport.CatalogEntry],
+                                      validators: [String: String])?
     /// Alive only while an upgrade this service started is running, so the
     /// list refreshes itself even when no window is on screen to notice.
     private var upgradeObserver: AnyCancellable?
@@ -483,7 +484,7 @@ final class AppUpdatesService: ObservableObject {
 
     private func publisherFindings(for candidates: [AppUpdatesSupport.InstalledApp],
                                    mayQuery: @escaping () -> Bool = { true },
-                                   operatingSystemVersion: String,
+                                   operatingSystemVersion: String, patience: TimeInterval = 2,
                                    completion: @escaping (SourceResult) -> Void) {
         var grouped: [AppUpdateFeedSupport.Feed: [AppUpdatesSupport.InstalledApp]] = [:]
         for app in candidates {
@@ -507,26 +508,31 @@ final class AppUpdatesService: ObservableObject {
         #endif
 
         // Four at a time, coalesced by URL, with a ceiling for the whole pass.
+        // A server still silent after `patience` gives its place to the next
+        // feed; one already sending keeps it, so a slow link is not split further.
         // All accumulated results are confined to workQueue.
-        func checkBatch(_ start: Int) {
-            guard start < feeds.count, Date() < deadline, mayQuery() else {
-                // A feed the deadline cut off was not checked, so keep its apps named.
-                uncheckedPaths.formUnion(feeds[start...].flatMap { $0.value.map(\.path) })
-                completion(SourceResult(items: items, available: complete && start >= feeds.count,
-                                        checkedPaths: checkedPaths,
-                                        uncheckedApps: candidates.filter {
-                                            uncheckedPaths.contains($0.path)
-                                        }, catalogFallbackPaths: catalogFallbackPaths))
-                return
-            }
-            let end = min(start + 4, feeds.count)
-            let group = DispatchGroup()
-            for (feed, apps) in feeds[start..<end] {
-                guard mayQuery() else { break }
-                group.enter()
-                AppUpdateFeedLoader.load(feed.url) { loadResult in
+        var next = 0
+        var running = 0
+        var places = 4
+        func checkFeeds() {
+            while places > 0, next < feeds.count, Date() < deadline, mayQuery() {
+                let (feed, apps) = feeds[next]
+                next += 1
+                running += 1
+                places -= 1
+                var answered = false
+                var holdsPlace = true
+                func leavePlace() {
+                    if holdsPlace { places += 1 }
+                    holdsPlace = false
+                }
+                self.workQueue.asyncAfter(deadline: .now() + patience) {
+                    guard holdsPlace, !answered else { return }
+                    leavePlace()
+                    checkFeeds()
+                }
+                AppUpdateFeedLoader.load(feed.url, answered: { self.workQueue.async { answered = true } }) { loadResult in
                     self.workQueue.async {
-                        defer { group.leave() }
                         let findings = AppUpdateFeedSupport.findings(
                             loadResult: loadResult, format: feed.format, apps: apps,
                             operatingSystemVersion: operatingSystemVersion,
@@ -536,12 +542,22 @@ final class AppUpdatesService: ObservableObject {
                         uncheckedPaths.formUnion(findings.uncheckedPaths)
                         catalogFallbackPaths.formUnion(findings.catalogFallbackPaths)
                         complete = complete && findings.complete
+                        running -= 1
+                        leavePlace()
+                        checkFeeds()
                     }
                 }
             }
-            group.notify(queue: self.workQueue) { checkBatch(end) }
+            guard running == 0 else { return }
+            // A feed the deadline cut off was not checked, so keep its apps named.
+            uncheckedPaths.formUnion(feeds[next...].flatMap { $0.value.map(\.path) })
+            completion(SourceResult(items: items, available: complete && next >= feeds.count,
+                                    checkedPaths: checkedPaths,
+                                    uncheckedApps: candidates.filter {
+                                        uncheckedPaths.contains($0.path)
+                                    }, catalogFallbackPaths: catalogFallbackPaths))
         }
-        checkBatch(0)
+        checkFeeds()
     }
 
     private func onlineCatalogFindings(for candidates: [AppUpdatesSupport.InstalledApp],
@@ -555,7 +571,8 @@ final class AppUpdatesService: ObservableObject {
         }
 
         let now = Date()
-        if !forceRefresh, let cache = onlineCatalogCache {
+        let cached = onlineCatalogCache
+        if !forceRefresh, let cache = cached {
             let age = now.timeIntervalSince(cache.loadedAt)
             if age >= 0, age < Self.onlineCatalogCacheLifetime {
                 completion(onlineResult(candidates: candidates,
@@ -567,16 +584,19 @@ final class AppUpdatesService: ObservableObject {
 
         var request = URLRequest(url: AppUpdatesSupport.onlineCatalogURL)
         if forceRefresh { request.cachePolicy = .reloadIgnoringLocalCacheData }
+        cached?.validators.forEach { request.setValue($1, forHTTPHeaderField: $0) }
         catalogSession.dataTask(with: request) { [weak self] data, response, _ in
             guard let self else { return }
-            let statusCode = (response as? HTTPURLResponse)?.statusCode
+            let http = response as? HTTPURLResponse
             self.workQueue.async {
-                guard mayQuery(), let entries = AppUpdatesSupport.parseOnlineCatalogResponse(
-                    data, statusCode: statusCode) else {
+                let unchanged = http?.statusCode == 304 ? cached : nil
+                guard mayQuery(), let entries = unchanged?.entries ?? AppUpdatesSupport.parseOnlineCatalogResponse(
+                    data, statusCode: http?.statusCode) else {
                     completion(SourceResult(items: [], available: false, uncheckedApps: candidates))
                     return
                 }
-                self.onlineCatalogCache = (Date(), entries)
+                self.onlineCatalogCache = (Date(), entries,
+                                           unchanged?.validators ?? AppUpdatesSupport.catalogValidators(http))
                 completion(self.onlineResult(candidates: candidates,
                                              catalog: entries,
                                              operatingSystemVersion: operatingSystemVersion))
@@ -746,7 +766,7 @@ final class AppUpdatesService: ObservableObject {
     /// on its own instead of waiting for someone to press Check now. The
     /// observer lives only for that one operation.
     private func startUpgrade(_ tokens: [String]) {
-        upgradeObserver = HomebrewManager.shared.$operationStatus
+        upgradeObserver = HomebrewManager.shared.progress.$status
             .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in

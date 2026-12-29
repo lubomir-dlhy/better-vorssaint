@@ -40,6 +40,9 @@ final class QuickTogglesService: ObservableObject {
     @Published private(set) var shortcutRegistrationFailed = false
     @Published private(set) var othersShortcutRegistrationFailed = false
     @Published private(set) var quitAllExceptions: [String] = []
+    /// Nil until the first count lands.
+    @Published private(set) var ejectableVolumeCount: Int?
+    private var volumeCount = MixerRefreshCoordinator()
 
     private let workQueue = DispatchQueue(label: "com.vorssaint.utils.quick-toggles", qos: .userInitiated)
     private let hotkey = QuickToolHotkey(id: 63)
@@ -92,8 +95,18 @@ final class QuickTogglesService: ObservableObject {
         finderFlag(QuickTogglesSupport.createDesktopKey, default: true)
     }
 
-    func ejectableVolumeCount() -> Int {
-        Self.ejectableVolumeURLs().count
+    /// A sleeping disk or an unreachable share can hold this read for seconds,
+    /// so it stays off the main thread and off the queue that runs the actions.
+    func refreshEjectableVolumeCount() {
+        guard let pass = volumeCount.begin() else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let count = Self.ejectableVolumeURLs().count
+            DispatchQueue.main.async {
+                guard self.volumeCount.finish(pass) else { return }
+                if self.ejectableVolumeCount != count { self.ejectableVolumeCount = count }
+                if self.volumeCount.takeRepeatRequest() { self.refreshEjectableVolumeCount() }
+            }
+        }
     }
 
     // MARK: - Appearance (issue #205)
@@ -456,9 +469,7 @@ final class QuickTogglesService: ObservableObject {
             .volumeLocalizedNameKey,
             .volumeUUIDStringKey,
         ]
-        guard let urls = FileManager.default.mountedVolumeURLs(
-            includingResourceValuesForKeys: Array(keys),
-            options: [.skipHiddenVolumes]) else { return [] }
+        guard let urls = LocalVolumes.urls(for: keys) else { return [] }
         let excludedList = UserDefaults.standard.stringArray(forKey: DefaultsKey.diskEjectExcludedVolumes) ?? []
         let excludedSet = Set(excludedList.map { $0.lowercased() })
         return urls.filter { url in

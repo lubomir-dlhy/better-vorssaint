@@ -18,7 +18,7 @@ final class AgentUsageStore {
     private var cursorCopies: [Int: [String: AgentUsageRecord]] = [:]
     private var cursorUsageRevisions: [String: (count: Int, revision: UInt64)] = [:]
     private var cursorUsageGeneration: UInt64 = 0
-    private let summary = AgentUsageSummaryCache()
+    let summary = AgentUsageSummaryCache()
     private(set) var limits: [AgentProvider: AgentLimits] = [:]
     private(set) var codexPlan: String?
     private var codexPlanObserved = Date.distantPast
@@ -600,29 +600,37 @@ final class AgentUsageStore {
         Set(sources.joined()).union(turns.keys).union(waiting.keys)
     }
 
+    /// Works in place, since on a long history a tick may drop one record.
     private func keepRecords(where keep: (Int) -> Bool) {
-        summary.invalidate()
-        var kept: [AgentUsageRecord] = []
-        var keptBillables: [AgentBillable] = []
-        var keptSources: [[String]] = []
-        var positions: [Int: Int] = [:]
+        var positions = [Int?](repeating: nil, count: records.count)
+        var removed: [AgentUsageRecord] = []
         for offset in records.indices {
-            guard keep(offset) else {
+            if keep(offset) {
+                positions[offset] = offset - removed.count
+            } else {
                 if records[offset].provider == .cursor { cursorKeyCountChanged(for: records[offset].session, by: -1) }
-                continue
+                removed.append(records[offset])
             }
-            positions[offset] = kept.count
-            kept.append(records[offset])
-            keptBillables.append(billables[offset])
-            keptSources.append(sources[offset])
         }
+        guard !removed.isEmpty else { return }
+        summary.recordsRemoved(removed, positions: positions)
+        func compact<Element>(_ list: inout [Element]) {
+            for (old, new) in positions.enumerated() {
+                if let new, new != old { list.swapAt(new, old) }
+            }
+            list.removeLast(removed.count)
+        }
+        compact(&records)
+        compact(&billables)
+        compact(&sources)
         cursorCopies = Dictionary(uniqueKeysWithValues: cursorCopies.compactMap { old, copies in
             positions[old].map { ($0, copies) }
         })
-        index = index.compactMapValues { positions[$0] }
-        records = kept
-        billables = keptBillables
-        sources = keptSources
+        var gone: [String] = []
+        for slot in index.indices {
+            if let new = positions[index.values[slot]] { index.values[slot] = new } else { gone.append(index.keys[slot]) }
+        }
+        for key in gone { index[key] = nil }
     }
 }
 
@@ -1240,6 +1248,36 @@ enum AgentLogReader {
             }
             guard read else { break }
         }
+    }
+
+    /// One line's entries, with where the log's context stood after it.
+    typealias ParsedLine = (state: AgentLogState, entries: [AgentLogEntry])
+
+    /// Reads whole logs side by side without touching the store, so a first
+    /// read can apply them one after another in their own order.
+    static func parseTogether(_ files: [(path: String, provider: AgentProvider)], since horizon: Date, now: Date,
+                              width: Int = max(2, ProcessInfo.processInfo.activeProcessorCount / 2),
+                              shouldContinue: () -> Bool = { true }) -> [String: (cursor: AgentLogCursor, lines: [ParsedLine])] {
+        let lock = NSLock()
+        var parsed: [String: (cursor: AgentLogCursor, lines: [ParsedLine])] = [:]
+        var next = 0
+        DispatchQueue.concurrentPerform(iterations: min(width, files.count)) { _ in
+            while let file = lock.withLock({ () -> (path: String, provider: AgentProvider)? in
+                guard next < files.count else { return nil }
+                defer { next += 1 }
+                return files[next]
+            }) {
+                let cursor = AgentLogCursor(path: file.path, provider: file.provider)
+                let reader = file.provider.reader
+                var lines: [ParsedLine] = []
+                readAppended(cursor, since: horizon, shouldContinue: shouldContinue) { line in
+                    let entries = reader.parse(line, state: &cursor.state, now: now)
+                    if !entries.isEmpty { lines.append((cursor.state, entries)) }
+                }
+                lock.withLock { parsed[file.path] = (cursor, lines) }
+            }
+        }
+        return parsed
     }
 
     /// Skip unrelated payloads before copying a line. Only top-level event

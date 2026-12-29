@@ -83,6 +83,10 @@ struct QuickTogglesList: View {
     @AppStorage(DefaultsKey.panelToggleScreenSaver) private var showScreenSaver = true
     @AppStorage(DefaultsKey.panelToggleOrder) private var toggleOrderRaw = ""
 
+    private static let volumeChanges = NSWorkspace.shared.notificationCenter
+        .publisher(for: NSWorkspace.didMountNotification)
+        .merge(with: NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification))
+
     let editing: Bool
     @Binding var draggingItem: QuickToggleAction?
     /// Closes whatever surface hosts the list, so actions that take over the
@@ -244,6 +248,8 @@ struct QuickTogglesList: View {
                                 action: {
                                     QuickTogglesService.shared.ejectAllDisks()
                                 })
+                .onAppear { toggles.refreshEjectableVolumeCount() }
+                .onReceive(Self.volumeChanges) { _ in toggles.refreshEjectableVolumeCount() }
         case .hiddenFiles:
             UtilityActionButton(title: toggles.hiddenFilesShown ? strings.hiddenFilesHide : strings.hiddenFilesShow,
                                 caption: caption(for: item, idle: strings.finderRestartCaption),
@@ -343,7 +349,7 @@ struct QuickTogglesList: View {
         case .running: return l10n.s.diskEjecting
         case .failed: return l10n.s.diskEjectFailed
         case .needsPermission, .none:
-            return toggles.ejectableVolumeCount() > 0 ? strings.ejectCaption : l10n.s.diskNoExternal
+            return toggles.ejectableVolumeCount == 0 ? l10n.s.diskNoExternal : strings.ejectCaption
         }
     }
 

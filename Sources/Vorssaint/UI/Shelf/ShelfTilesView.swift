@@ -226,7 +226,7 @@ struct ShelfTilesView: NSViewRepresentable {
             let pinned = pinnedIDs.contains(item.id)
             let old = index < existing.count ? existing[index] : nil
             let view: ShelfTileView
-            if sameSelection, let tile = old as? ShelfTileView,
+            if let tile = old as? ShelfTileView, sameSelection || !tile.holdsGesture,
                tile.updateContent(item, isSelected: selected, isExpanded: expanded, isPinned: pinned) {
                 view = tile
             } else {
@@ -345,6 +345,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
     private var actionFiles: ShelfMenuFiles?
     private var handlingControlClick = false
     private var didDrag = false
+    private var isPressed = false
     private var draggedIDs: [UUID] = []
     private var isDropTargeted = false
     private var pendingRebuildAfterDrag = false
@@ -370,6 +371,8 @@ final class ShelfTileView: NSView, NSDraggingSource {
     required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
+
+    fileprivate var holdsGesture: Bool { isPressed || pendingDragID != nil }
 
     fileprivate func updateContent(_ item: ShelfService.Item, isSelected: Bool,
                                    isExpanded: Bool, isPinned: Bool) -> Bool {
@@ -658,6 +661,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
 
     override func mouseDown(with event: NSEvent) {
         cancelDragPreparation()
+        isPressed = true
         mouseDownModifiers = event.modifierFlags
         if event.clickCount != 2 || event.modifierFlags.contains(.control) {
             ShelfService.shared.firstFileClick = nil
@@ -686,6 +690,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
     }
 
     override func mouseUp(with event: NSEvent) {
+        isPressed = false
         if handlingControlClick {
             handlingControlClick = false
             return

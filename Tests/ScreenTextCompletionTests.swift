@@ -26,7 +26,12 @@ enum ScreenTextCompletionTests {
 
     final class Queue {
         var pending: [() -> Void] = []
+        var delayed = 0
         func async(execute work: @escaping () -> Void) { pending.append(work) }
+        func asyncAfter(deadline: DispatchTime, execute work: @escaping () -> Void) {
+            delayed += 1
+            pending.append(work)
+        }
         func drain() {
             let work = pending
             pending = []
@@ -34,10 +39,11 @@ enum ScreenTextCompletionTests {
         }
     }
     enum DispatchQueue {
-        enum QoS { case userInitiated }
+        enum QoS { case userInitiated, utility }
         static var main = Queue()
         static var background = Queue()
-        static func global(qos: QoS) -> Queue { background }
+        static var priorities: [QoS] = []
+        static func global(qos: QoS) -> Queue { priorities.append(qos); return background }
     }
     enum AppFeature {
         case screenOCR
@@ -48,6 +54,17 @@ enum ScreenTextCompletionTests {
         static let standard = Self()
         static var values: [String: Bool] = [:]
         func bool(forKey key: String) -> Bool { Self.values[key] ?? false }
+        static var strings: [String: String] = [:]
+        func string(forKey key: String) -> String? { Self.strings[key] }
+        func set(_ value: String, forKey key: String) { Self.strings[key] = value }
+    }
+    struct ProcessInfo {
+        static var processInfo = Self()
+        var isLowPowerModeEnabled = false
+    }
+    struct ScreenRecorderService {
+        static var shared = Self()
+        var hasActiveCapture = false
     }
     struct L10n {
         static let shared = Self()
@@ -105,6 +122,12 @@ enum ScreenTextCompletionTests {
     }
     class State {
         var recognitionGeneration = 0
+        var triedPreparingRecognition = false
+        static var build = "build 1"
+        static func systemBuild() -> String? { build }
+        static var sampleReads = 0
+        static var sampleIsRead = true
+        static func readsSample() -> Bool { sampleReads += 1; return sampleIsRead }
         static var outcomes: [Int: ScreenTextService.Outcome] = [:]
         static var requests: [(image: Int, qr: Bool, joinLines: Bool, languages: [String])] = []
         /// Stands in for the area bound: maps an oversized capture to the
@@ -145,6 +168,81 @@ enum ScreenTextCompletionTests {
         State.requests = []
         State.scaledImages = [:]
         State.boundedImages = []
+        State.sampleReads = 0
+        State.sampleIsRead = true
+        DispatchQueue.priorities = []
+        UserDefaults.strings = [:]
+        ProcessInfo.processInfo = ProcessInfo()
+        ScreenRecorderService.shared = ScreenRecorderService()
+        State.build = "build 1"
+    }
+
+    /// The model is compiled once per system build, only for people who can use it.
+    static func runPreparation(_ suite: TestSuite) {
+        let marker = DefaultsKey.screenOCRPreparedSystem
+        reset()
+        let service = ScreenTextService()
+        service.syncWithPreferences()
+        suite.expect(DispatchQueue.background.pending.isEmpty,
+                     "without the text shortcut, starting the app never prepares text recognition")
+        for _ in 0..<3 { service.prepareRecognition() }
+        suite.expect(DispatchQueue.background.pending.count == 1 && DispatchQueue.priorities == [.utility]
+                        && DispatchQueue.background.delayed == 1
+                        && UserDefaults.strings[marker] == nil,
+                     "captures opened while the text model is compiling share one preparation")
+        finish()
+        service.prepareRecognition()
+        ScreenTextService().prepareRecognition()
+        finish()
+        suite.expect(State.sampleReads == 1 && UserDefaults.strings[marker] == "build 1",
+                     "a prepared text model is never prepared again on the same system")
+        suite.expect(NSPasteboard.general.changeCount == 0 && QuickToolHUD.messages.isEmpty
+                        && State.requests.isEmpty,
+                     "preparing text recognition copies and shows nothing")
+
+        State.build = "build 2"
+        UserDefaults.values[DefaultsKey.screenOCRShortcutEnabled] = true
+        for lowPower in [true, false, false] {
+            ProcessInfo.processInfo.isLowPowerModeEnabled = lowPower
+            ScreenTextService().syncWithPreferences()
+            suite.expect(!lowPower || DispatchQueue.background.pending.isEmpty,
+                         "Low Power Mode puts off preparing text recognition in the background")
+            finish()
+        }
+        suite.expect(State.sampleReads == 2 && DispatchQueue.priorities.last == .utility
+                        && UserDefaults.strings[marker] == "build 2",
+                     "with the text shortcut on, a system update prepares the text model once, at low priority")
+
+        reset()
+        State.sampleIsRead = false
+        let failing = ScreenTextService()
+        ScreenRecorderService.shared.hasActiveCapture = true
+        failing.prepareRecognition()
+        suite.expect(DispatchQueue.background.pending.isEmpty, "a recording is never disturbed by preparing text")
+        ScreenRecorderService.shared.hasActiveCapture = false
+        for _ in 0..<3 { failing.prepareRecognition(); finish() }
+        suite.expect(State.sampleReads == 1 && UserDefaults.strings[marker] == nil,
+                     "a failed text preparation is not recorded as done, nor repeated at every capture")
+        State.sampleIsRead = true
+        let relaunched = ScreenTextService()
+        relaunched.prepareRecognition()
+        relaunched.copyText(from: 7)
+        finish()
+        suite.expect(State.sampleReads == 2 && UserDefaults.strings[marker] == "build 1"
+                        && NSPasteboard.general.value == "capture 7",
+                     "the next launch tries again, and preparing never cancels a real capture")
+
+        reset()
+        AppFeature.available = false
+        UserDefaults.values[DefaultsKey.screenOCRShortcutEnabled] = true
+        let disabled = ScreenTextService()
+        disabled.syncWithPreferences()
+        disabled.prepareRecognition()
+        suite.expect(DispatchQueue.background.pending.isEmpty,
+                     "with screen text switched off, nothing is prepared")
+        suite.expect(SettingsBackupSupport.machineStateKeys.contains(marker),
+                     "the prepared system stays on this Mac when settings are exported")
+        reset()
     }
 
     static func finish() {
@@ -154,6 +252,7 @@ enum ScreenTextCompletionTests {
 
     static func run(_ suite: TestSuite) {
         defer { reset() }
+        runPreparation(suite)
         reset()
         let normal = ScreenTextService()
         normal.copyText(from: 42)

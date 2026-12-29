@@ -61,10 +61,8 @@ final class PortManagerService: ObservableObject {
 
     private static func snapshot() -> [PortManagerEntry]? {
         let identities = startTimes()
-        let result = Shell.run("/usr/sbin/lsof", PortManagerSupport.lsofArguments)
-        // Negative status means Shell.run hit its own timeout — always bail.
-        guard result.status >= 0 else { return nil }
-        let parsed = PortManagerSupport.parseLsof(result.output).map { entry in
+        guard let ports = PortManagerSupport.openPorts(of: Array(identities.keys)) ?? lsofPorts() else { return nil }
+        return ports.map { entry in
             // Only the same process observed across the entire listing may
             // be terminated. New or reused PIDs remain visible without actions
             // until a subsequent refresh can establish their identity.
@@ -77,9 +75,15 @@ final class PortManagerService: ObservableObject {
                              processName: entry.processName,
                              startedAt: stable ? startedAt : nil)
         }
+    }
+
+    private static func lsofPorts() -> [PortManagerEntry]? {
+        let result = Shell.run("/usr/sbin/lsof", PortManagerSupport.lsofArguments)
+        // Negative status means Shell.run hit its own timeout — always bail.
+        guard result.status >= 0 else { return nil }
         // lsof exits 1 when no listening sockets are found or when it prints a
         // warning. Both cases yield a clean result: an empty list or the parsed rows.
         // A negative status code above (timeout) is the only infrastructure failure.
-        return parsed
+        return PortManagerSupport.parseLsof(result.output)
     }
 }

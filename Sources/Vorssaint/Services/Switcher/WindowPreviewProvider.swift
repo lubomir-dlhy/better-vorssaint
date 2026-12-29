@@ -94,24 +94,17 @@ final class WindowPreviewProvider {
             // keep the previous good thumbnail (or the app-icon fallback);
             // thumbnails heal as windows become active again. The SCK path
             // below is the fallback for when the private call is unavailable.
-            var pending: [PreviewTarget] = []
-            for target in targets {
-                guard !Task.isCancelled else { return }
-                let captureIsPaused = await MainActor.run { Self.captureIsPaused(excludedAppsKey: excludedAppsKey) }
-                guard !captureIsPaused else { return }
-                let capturedImage = await Self.captureViaWindowServer(target.id)
-                guard !Task.isCancelled else { return }
-                guard let image = capturedImage else {
-                    pending.append(target)
-                    continue
-                }
+            //
+            // Returns the targets the fallback should capture.
+            let process = { @Sendable (image: CGImage, target: PreviewTarget) async -> [PreviewTarget] in
+                async let copy = Downsampler.bitmapCopy(of: image, maxPixelSize: maxPixelSize)
                 if let grid = SwitcherSupport.alphaGrid(of: image),
                    SwitcherSupport.captureLooksTransformed(alphaGrid: grid) {
                     // Never show the tilted strip artwork. When nothing better
                     // is cached, an upright rectified version stands in until
                     // the window becomes active and a clean capture replaces it.
                     let needsPreview = await MainActor.run { !Task.isCancelled && !self.cache.contains(target.id) }
-                    guard needsPreview else { continue }
+                    guard needsPreview else { return [] }
                     if let rectified = Self.rectifiedStripCapture(image) {
                         let copy = Downsampler.bitmapCopy(of: rectified)
                         await MainActor.run {
@@ -120,7 +113,7 @@ final class WindowPreviewProvider {
                             onUpdate(target.id, copy.image)
                         }
                     }
-                    continue
+                    return []
                 }
                 if !target.isMinimized,
                    !SwitcherSupport.captureCoversWindow(imageWidth: image.width,
@@ -133,17 +126,36 @@ final class WindowPreviewProvider {
                     // window wherever it sits. Minimized windows are exempt:
                     // their listed size can be a placeholder, and their capture
                     // is the last full one the window server kept.
-                    pending.append(target)
-                    continue
+                    return [target]
                 }
-                let scaled = Downsampler.bitmapCopy(of: image, maxPixelSize: maxPixelSize)
+                let scaled = await copy
                 await MainActor.run {
                     guard !Task.isCancelled else { return }
                     self.store(scaled, for: target.id)
                     onUpdate(target.id, scaled.image)
                 }
+                return []
             }
-            guard !pending.isEmpty else { return }
+            // One picture is processed while the next is captured, so no more
+            // than two full-size captures are held.
+            let unfinished = await withTaskGroup(of: [PreviewTarget].self) { group -> [PreviewTarget]? in
+                var pending: [PreviewTarget] = []
+                for target in targets {
+                    guard !Task.isCancelled else { return nil }
+                    let captureIsPaused = await MainActor.run { Self.captureIsPaused(excludedAppsKey: excludedAppsKey) }
+                    guard !captureIsPaused else { return nil }
+                    let capturedImage = await Self.captureViaWindowServer(target.id)
+                    pending += await group.next() ?? []
+                    guard !Task.isCancelled else { return nil }
+                    guard let image = capturedImage else {
+                        pending.append(target)
+                        continue
+                    }
+                    group.addTask { await process(image, target) }
+                }
+                return await pending + (group.next() ?? [])
+            }
+            guard let pending = unfinished, !pending.isEmpty else { return }
 
             let captureIsPaused = await MainActor.run { Self.captureIsPaused(excludedAppsKey: excludedAppsKey) }
             guard !captureIsPaused else { return }
@@ -365,6 +377,8 @@ final class WindowPreviewProvider {
     }
 
     private static func existingWindowIDs() -> Set<CGWindowID>? {
+        // Also lists desktop elements, which are never cached.
+        if let ids = SpaceWindowBridge.allWindowIDs() { return ids }
         guard let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements],
                                                     kCGNullWindowID) as? [[String: Any]]
         else { return nil }

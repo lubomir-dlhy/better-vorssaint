@@ -4,6 +4,11 @@
 import AppKit
 import Foundation
 
+extension ScreenshotSupport {
+    static func regionImage(_ frame: ScreenshotSelectionRefreshContract.CGImage, in rect: CGRect)
+        -> ScreenshotSelectionRefreshContract.CGImage? { frame.cropping(to: rect) }
+}
+
 /// Real selection methods run with controlled capture replies and inert panels.
 /// Images carry exclusion identities; no desktop pixels or input events are used.
 enum ScreenshotSelectionRefreshContract {

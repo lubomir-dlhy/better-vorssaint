@@ -17,9 +17,27 @@ enum UninstallerTrashTests {
     static var fixtureSpotlightPaths: [String] = []
     static var afterMovingApp: (() throws -> Void)?
 
+    static var fixtureWalks: [String: Int] = [:]
+    static var fixtureValidations: [String: Int] = [:]
+
+    /// A folder walk reports the temporary folder through /private.
+    private static func groups(at url: URL) -> Set<String>? {
+        let path = url.path.hasPrefix("/private/") ? String(url.path.dropFirst("/private".count)) : url.path
+        return fixtureGroups[URL(fileURLWithPath: path, isDirectory: true)]
+    }
+
+    /// Code without fixture groups is unsigned: it never validates.
     static func fixtureSigningIdentity(at url: URL, requireValidSignature: Bool)
-        -> (teamIDs: Set<String>, groupIDs: Set<String>) {
-        ([], fixtureGroups[url] ?? [])
+        -> (teamIDs: Set<String>, groupIDs: Set<String>)? {
+        if requireValidSignature { fixtureValidations[url.path, default: 0] += 1 }
+        return groups(at: url).map { ([], $0) }
+    }
+
+    static func fixtureEnumerator(_ fm: FileManager, at url: URL, includingPropertiesForKeys keys: [URLResourceKey],
+                                  options: FileManager.DirectoryEnumerationOptions,
+                                  errorHandler: ((URL, Error) -> Bool)?) -> FileManager.DirectoryEnumerator? {
+        fixtureWalks[url.path, default: 0] += 1
+        return fm.enumerator(at: url, includingPropertiesForKeys: keys, options: options, errorHandler: errorHandler)
     }
 
     static func fixtureFolders(home: URL, darwinCache: URL?, darwinTemp: URL?) -> [UninstallerSupport.SearchFolder] {
@@ -136,6 +154,116 @@ enum UninstallerTrashTests {
         suite.expect(false, "the size fixture must exercise a populated directory following a symbolic link")
     }
 
+    /// What a separate walk per app claims: every embedded extension, service
+    /// and login item up to the 256th, with or without an identifier.
+    private static func claimedGroups(in app: URL) -> Set<String> {
+        var claimed = fixtureGroups[app] ?? []
+        var inspected = 0
+        let walk = FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+        for case let url as URL in walk! {
+            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            let isLoginItem = url.pathExtension == "app" && url.path.contains("/Contents/Library/LoginItems/")
+            guard values?.isSymbolicLink != true, values?.isDirectory == true,
+                  isLoginItem || ["appex", "xpc"].contains(url.pathExtension.lowercased()) else { continue }
+            inspected += 1
+            guard inspected <= 256 else { break }
+            claimed.formUnion(groups(at: url) ?? [])
+        }
+        return claimed
+    }
+
+    private static func checkGroupOwnership(_ suite: TestSuite, home: URL) throws {
+        let fm = FileManager.default
+        let model = AppUninstaller.shared
+        let apps = home.appendingPathComponent("Applications", isDirectory: true)
+        let containers = home.appendingPathComponent("Library/Group Containers", isDirectory: true)
+        var known = Set<String>()
+        func group(_ name: String) throws -> String {
+            let id = "group.org.fixture.\(name)"
+            known.insert(id)
+            try fm.createDirectory(at: containers.appendingPathComponent(id), withIntermediateDirectories: true)
+            return id
+        }
+        func code(_ path: String, id: String?, group name: String?) throws -> URL {
+            let url = apps.appendingPathComponent(path, isDirectory: true)
+            if let id { try writeBundle(at: url, id: id) } else {
+                try fm.createDirectory(at: url, withIntermediateDirectories: true)
+            }
+            if let name { fixtureGroups[url] = [try group(name)] }
+            return url
+        }
+        func scan(_ app: URL) -> Set<String> {
+            model.reset()
+            fixtureWalks = [:]
+            fixtureValidations = [:]
+            _ = model.select(appURL: app)
+            DispatchQueue.drain()
+            HomebrewManager.shared.callback?(.success(nil))
+            return Set(model.items.compactMap(\.ownerGroupID))
+        }
+
+        let picked = try code("Picked.app", id: "org.fixture.picked", group: "own")
+        let many = try code("Many.app", id: "org.fixture.many", group: "many")
+        for index in 0..<300 {
+            let id = index % 3 == 0 ? nil : index % 3 == 1 ? "com.apple.fixture\(index)" : "org.fixture.many.e\(index)"
+            _ = try code("Many.app/Contents/PlugIns/E\(index).appex", id: id, group: "many.e\(index)")
+        }
+        let odd = try code("Odd.app", id: "org.fixture.odd", group: nil)
+        _ = try code("Odd.app/Contents/PlugIns/.Hidden.appex", id: "org.fixture.odd.hidden", group: "hidden")
+        _ = try code("Odd.app/Contents/PlugIns/Unsigned.appex", id: "org.fixture.odd.unsigned", group: nil)
+        _ = try code("Odd.app/Contents/PlugIns/Outer.appex/Contents/XPCServices/Inner.xpc", id: nil, group: "nested")
+        _ = try code("Odd.app/Contents/Library/LoginItems/Login.app", id: "org.fixture.odd.login", group: "login")
+        _ = try code("Odd.app/Contents/Helpers/Helper.app", id: "org.fixture.odd.helper", group: "helper")
+        let outside = home.appendingPathComponent("Outside.appex", isDirectory: true)
+        try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+        let link = odd.appendingPathComponent("Contents/PlugIns/Link.appex", isDirectory: true)
+        try fm.createSymbolicLink(at: link, withDestinationURL: outside)
+        fixtureGroups[link] = [try group("link")]
+        let locked = odd.appendingPathComponent("Contents/Locked", isDirectory: true)
+        _ = try code("Odd.app/Contents/Locked/Lost.appex", id: "org.fixture.odd.lost", group: "locked")
+        _ = try code("Odd.app/Contents/Zeta/Sibling.appex", id: "org.fixture.odd.sibling", group: "sibling")
+        try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+        let twin = try code("Twin.app", id: "org.fixture.twin", group: "twin")
+        let otherTwin = try code("Twin Copy.app", id: "org.fixture.twin", group: "twin")
+        fixtureGroups[picked] = known
+
+        let others = [many, odd, twin, otherTwin]
+        let claimed = others.reduce(into: Set<String>()) { $0.formUnion(claimedGroups(in: $1)) }
+        let offered = scan(picked)
+        func isOffered(_ name: String) -> Bool { offered.contains("group.org.fixture.\(name)") }
+        suite.expect(offered == known.subtracting(claimed),
+                     "one walk per app finds the same shared groups as a separate signing walk")
+        suite.expect(isOffered("own") && ["many", "nested", "login", "sibling", "twin"].allSatisfy { !isOffered($0) },
+                     "groups of nested, unidentified and login code stay shared beside an unreadable folder and unsigned code")
+        suite.expect((0..<300).filter { !isOffered("many.e\($0)") }.count == 256,
+                     "the 256 limit counts embedded code, not only code with a usable identifier")
+        suite.expect(others.allSatisfy { fixtureWalks[$0.path] == 1 },
+                     "a scan walks each of the other installed apps once")
+        suite.expect(fixtureValidations[picked.path] == 1, "a scan validates the picked app once")
+
+        suite.expect(scan(twin).isEmpty, "a second copy of the picked app keeps its group")
+        fixtureGroups[picked] = nil
+        suite.expect(scan(picked).isEmpty, "an app without a valid signature claims no groups")
+
+        fixtureGroups[picked] = [try group("own"), try group("late")]
+        suite.expect(scan(picked).count == 2, "both groups start exclusive")
+        for row in model.items { model.setInclude(row.ownerGroupID != nil, for: row.id) }
+        model.removeSelected()
+        _ = try code("Odd.app/Contents/PlugIns/Late.appex", id: nil, group: "late")
+        fixtureWalks = [:]
+        DispatchQueue.drain()
+        suite.expect(fm.fileExists(atPath: containers.appendingPathComponent("group.org.fixture.late").path)
+                     && !fm.fileExists(atPath: containers.appendingPathComponent("group.org.fixture.own").path)
+                     && others.allSatisfy { fixtureWalks[$0.path] == 1 },
+                     "removal walks the apps again and keeps a group claimed after the scan")
+
+        model.reset()
+        fixtureGroups = [:]
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
+        for url in [apps, containers, outside, UninstallerSupport.trashURL(home: home)] { try fm.removeItem(at: url) }
+    }
+
     static func run(_ suite: TestSuite) {
         let fm = FileManager.default
         let home = fm.temporaryDirectory.resolvingSymlinksInPath()
@@ -162,6 +290,8 @@ enum UninstallerTrashTests {
         }
         do {
             try checkSizeBesideSymbolicLink(suite, home: home)
+            try fm.createDirectory(at: UninstallerSupport.trashURL(home: home), withIntermediateDirectories: true)
+            try checkGroupOwnership(suite, home: home)
             let id = "org.fixture.editor"
             let helperID = "org.fixture.editor.extension"
             let groupID = "group.org.fixture.editor"

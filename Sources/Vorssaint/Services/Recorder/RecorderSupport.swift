@@ -734,11 +734,33 @@ enum RecorderSupport {
     /// own extension, so nothing on the way writes a file of one kind under
     /// the name of another.
     static func stagingURL(for destination: URL) -> URL {
-        let name = ".vorssaint-partial-\(UUID().uuidString)"
+        let name = stagingPrefix + UUID().uuidString
         let staged = destination.deletingLastPathComponent().appendingPathComponent(name)
         return destination.pathExtension.isEmpty
             ? staged
             : staged.appendingPathExtension(destination.pathExtension)
+    }
+
+    private static let stagingPrefix = ".vorssaint-partial-"
+    static let abandonedStagingAge: TimeInterval = 7 * 24 * 3600
+
+    /// Quitting or crashing during an export leaves its hidden file behind.
+    static func removeAbandonedStaging(beside destination: URL, now: Date = Date()) {
+        let manager = FileManager.default
+        let folder = destination.deletingLastPathComponent()
+        guard let names = try? manager.contentsOfDirectory(atPath: folder.path) else { return }
+        for name in names where name.hasPrefix(stagingPrefix) {
+            let file = folder.appendingPathComponent(name)
+            let id = file.deletingPathExtension().lastPathComponent.dropFirst(stagingPrefix.count)
+            guard UUID(uuidString: String(id))?.uuidString == String(id),
+                  ["mp4", "gif"].contains(file.pathExtension),
+                  let values = try? file.resourceValues(
+                    forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]),
+                  values.isRegularFile == true, values.isSymbolicLink != true,
+                  let modified = values.contentModificationDate,
+                  now.timeIntervalSince(modified) > abandonedStagingAge else { continue }
+            try? manager.removeItem(at: file)
+        }
     }
 
     /// Puts the finished file where the person asked for it, replacing what

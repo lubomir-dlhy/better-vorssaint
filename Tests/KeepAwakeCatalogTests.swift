@@ -8,6 +8,7 @@ import Foundation
 /// every preset must stay reachable as a row of its own.
 enum KeepAwakeCatalogContract {
     static func run(_ suite: TestSuite) {
+        KeepAwakeCountdownTests.run(suite)
         let source = (try? String(contentsOfFile:
                 "Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift", encoding: .utf8)) ?? ""
         let code = source.components(separatedBy: "\n")

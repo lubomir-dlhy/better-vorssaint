@@ -237,6 +237,8 @@ final class BrightnessService: ObservableObject {
     private var audioLifetime: UInt64 = 0
     private var disabledSpeakerLifetime: UInt64?
     private var speakerLevelRevisions: [String: UInt64] = [:]
+    /// The level the current revision asked for.
+    private var newestSpeakerLevels: [String: Double] = [:]
     private var speakerSliderIntents: [String: SpeakerSliderFeedback.Request] = [:]
     /// Includes real external displays that have no controllable row in the panel.
     private var audioDisplayNames: [(id: UInt32, name: String)] = []
@@ -309,6 +311,9 @@ final class BrightnessService: ObservableObject {
         }
     }
     private var drainScheduled = false
+    /// The last request sent early per monitor. Set only while a scan of
+    /// unchanged monitors holds the DDC queue, and used only on that queue.
+    private var sentDuringScan: [CGDirectDisplayID: UInt64]?
     private var backlights = BrightnessSupport.BacklightMemory()
     /// Picture factors belong to the gamma table captured for this connection.
     private var lastApplied: [CGDirectDisplayID: Double] = [:]
@@ -724,6 +729,7 @@ final class BrightnessService: ObservableObject {
         routes = [:]
         pendingLevels = [:]
         speakerLevelRevisions.removeAll()
+        newestSpeakerLevels.removeAll()
         scannedAudio = false
         audioScanQueued = nil
         writeSequence = 0
@@ -2551,6 +2557,8 @@ final class BrightnessService: ObservableObject {
         // remaining displays and read each matched monitor's brightness.
         // Whatever ends up without a live DDC channel falls back to gamma
         // dimming, so every real display keeps a working slider.
+        if !topologyChanged { sentDuringScan = [:] }
+        defer { sentDuringScan = nil }
         let speakerCandidates = probesAudio ? externalDisplays : []
         let services = BrightnessBridge.ddcAvailable && (!ddcCandidates.isEmpty || !speakerCandidates.isEmpty)
             ? Self.externalServices() : []
@@ -2917,6 +2925,24 @@ final class BrightnessService: ObservableObject {
     }
 
     // MARK: - Writes (work queue)
+
+    /// A slider moved during a scan would wait until every monitor has answered.
+    /// The request stays queued, so the scan's result is settled as before.
+    private func sendLevelsDuringScan(except probed: CGDirectDisplayID? = nil) {
+        guard let sent = sentDuringScan else { return }
+        let waiting = stateLock.withLock {
+            pendingLevels.compactMap { id, pending in
+                routes[id].map { (id: id, pending: pending, route: $0) }
+            }
+        }
+        for (id, pending, route) in waiting where id != probed && sent[id] != pending.sequence {
+            guard route.target == pending.target, route.method == .ddc, !route.extendedDimming,
+                  let service = route.service else { continue }
+            sentDuringScan?[id] = pending.sequence
+            _ = writeDDCLuminance(BrightnessSupport.deviceValue(for: pending.value, maximum: route.maximum),
+                                  to: id, route: route, service: service)
+        }
+    }
 
     private func drainPendingLevels() {
         while true {
@@ -3291,6 +3317,7 @@ final class BrightnessService: ObservableObject {
                           whileCurrent: () -> Bool = { true }) -> DDCProbe {
         guard let write = BrightnessBridge.writeI2C,
               let read = BrightnessBridge.readI2C else { return .dead }
+        sendLevelsDuringScan()
         paceDDCCommand(for: id)
         defer { recordDDCCommandEnd(for: id) }
         var request = BrightnessSupport.readRequestPacket(code: code)
@@ -3319,6 +3346,7 @@ final class BrightnessService: ObservableObject {
                 return .replied(current: parsed.current, maximum: parsed.maximum)
             }
             if attempt + 1 < attempts {
+                sendLevelsDuringScan(except: id)
                 usleep(BrightnessSupport.retryPauseMicroseconds)
             }
         }
@@ -3493,8 +3521,9 @@ final class BrightnessService: ObservableObject {
             }
             speakerSliderIntents[target.path] = sliderFeedback
             switch change {
-            case .set(.some, nil):
+            case let .set(.some(volume), nil):
                 speakerLevelRevisions[target.path, default: 0] &+= 1
+                newestSpeakerLevels[target.path] = volume
             case .step:
                 break
             default:
@@ -3593,12 +3622,13 @@ final class BrightnessService: ObservableObject {
         }
     }
 
-    private func isCurrentSpeakerChange(_ pending: PendingAudio) -> Bool {
+    private func isCurrentSpeakerChange(_ pending: PendingAudio, orNewerAudibleLevel: Bool = false) -> Bool {
         let target = pending.target
         return stateLock.withLock {
             audioLifetime == target.connectionGeneration && audioRoutes[target.displayID]?.path == target.path
                 && (target.deviceID == nil || target.outputGeneration == audioOutputGeneration)
-                && (pending.levelRevision == nil || pending.levelRevision == speakerLevelRevisions[target.path, default: 0])
+                && (pending.levelRevision == nil || pending.levelRevision == speakerLevelRevisions[target.path, default: 0]
+                    || (orNewerAudibleLevel && pendingLevels.isEmpty && newestSpeakerLevels[target.path, default: 0] > 0))
         }
     }
 
@@ -3612,6 +3642,7 @@ final class BrightnessService: ObservableObject {
         let sliderWrites = pending.sliderFeedback?.writes
         var wrote = false
         var volumeMaximum: UInt16 = 0
+        var startedAtZero: Bool?
         var sentUnmute = false
         let knownZeroUnmute = confirmsZeroUnmute(path: target.path, registryEntryID: route.registryEntryID,
                                                  chip: route.chipAddress)
@@ -3631,10 +3662,14 @@ final class BrightnessService: ObservableObject {
             return connected && Self.restorationDisplayFingerprint(id) == route.fingerprint
                 && CGDisplayIsActive(id) != 0 && CGDisplayIsAsleep(id) == 0
         }
-        func current() -> Bool {
+        // A drag moves on faster than a monitor answers. If every step cancelled
+        // the change under way, nothing would be heard until the drag rests.
+        let followsSlider = if case let .set(.some(volume), nil) = pending.change { volume > 0 } else { false }
+        func current(newestOnly: Bool = false) -> Bool {
             guard wantsMonitorVolume,
                   !pending.requiresKeys || UserDefaults.standard.bool(forKey: DefaultsKey.displayVolumeKeysEnabled),
-                  isCurrentSpeakerChange(pending), originalMonitorIsConnected() else { return false }
+                  isCurrentSpeakerChange(pending, orNewerAudibleLevel: followsSlider && !newestOnly),
+                  originalMonitorIsConnected() else { return false }
             guard let device = target.deviceID else { return true }
             guard let output = Self.defaultOutputDevice(), output.id == device,
                   let name = output.monitorName else { return false }
@@ -3657,12 +3692,19 @@ final class BrightnessService: ObservableObject {
             hasEndpointID: (route.registryEntryID ?? 0) != 0,
             keySettings: keySettings, unmuteCeiling: unmuteCeiling,
             canVerifyUnmute: endpointIsConnected, needsUnmute: &needsUnmute,
-            confirmedZeroUnmute: &confirmedZeroUnmute, read: { code in
-                guard sentUnmute || current() else { return nil }
+            confirmedZeroUnmute: &confirmedZeroUnmute, newestLevel: {
+                followsSlider && !sentUnmute ? self.stateLock.withLock { self.newestSpeakerLevels[target.path] } : nil
+            }, read: { code in
+                // From zero the unmute still has to follow. Any other level is out,
+                // and a newer one need not wait for its readback.
+                guard sentUnmute || current(newestOnly: wrote && startedAtZero != true) else { return nil }
                 let reply = self.ddcProbe(code, for: id, service: route.service, chip: route.chipAddress,
                                           whileCurrent: originalMonitorIsConnected)
                 guard case let .replied(value, maximum) = reply else { return nil }
-                if code == BrightnessSupport.audioVolumeCode { volumeMaximum = maximum }
+                if code == BrightnessSupport.audioVolumeCode {
+                    volumeMaximum = maximum
+                    startedAtZero = startedAtZero ?? (value == 0)
+                }
                 return (value, maximum)
             }, write: { code, value in
                 let unmutes = code == BrightnessSupport.audioMuteCode && value == BrightnessSupport.audioUnmutedValue
@@ -3690,7 +3732,7 @@ final class BrightnessService: ObservableObject {
                     // Both directions need a verifiable endpoint. A zero volume
                     // write can also latch mute until a separate unmute command.
                     if (mutes || unmutes || canLatchAtZero) && !endpointIsConnected() { return false }
-                    return current() && (!pending.requiresKeys || mutes || self.monitorVolumeKeySettings == keySettings)
+                    return current(newestOnly: mutes) && (!pending.requiresKeys || mutes || self.monitorVolumeKeySettings == keySettings)
                 }
                 guard accepted else { return nil }
                 wrote = true

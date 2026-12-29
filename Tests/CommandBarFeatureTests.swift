@@ -9,9 +9,48 @@ import CoreGraphics
 import Darwin
 import Foundation
 import ImageIO
+import SwiftUI
 import VMStatisticsCompat
 
 enum CommandBarFeatureTests {
+    enum HighlightHost {
+        /// Stands in for Foundation's type inside the view's code, to count
+        /// the styled pieces it builds.
+        struct AttributedString {
+            static var pieces = 0
+            var value = Foundation.AttributedString()
+            init() {}
+            init(_ text: String) {
+                Self.pieces += 1
+                value = Foundation.AttributedString(text)
+            }
+            var foregroundColor: Color? {
+                get { value.foregroundColor }
+                set { value.foregroundColor = newValue }
+            }
+            var font: Font? {
+                get { value.font }
+                set { value.font = newValue }
+            }
+            mutating func append(_ other: AttributedString) { value.append(other.value) }
+        }
+
+        static func characterByCharacter(_ title: String, offsets: Set<Int>) -> Foundation.AttributedString {
+            var result = Foundation.AttributedString()
+            for (index, character) in title.enumerated() {
+                var piece = Foundation.AttributedString(String(character))
+                if offsets.contains(index) {
+                    piece.foregroundColor = Color.accentColor
+                    piece.font = .system(size: 13, weight: .bold)
+                } else {
+                    piece.foregroundColor = .primary
+                }
+                result.append(piece)
+            }
+            return result
+        }
+    }
+
     enum CatalogBuildHost {
         final class L10n {
             static let shared = L10n()
@@ -207,11 +246,13 @@ enum CommandBarFeatureTests {
     static func run(_ suite: TestSuite) {
         checkPowerActions(suite)
         checkConfirmationKeys(suite)
+        CommandBarMenusContract.run(suite)
         CommandBarMicMuteTests.run(suite)
         CommandBarInputSourceContract.run(suite)
         CommandBarTerminationContract.run(suite)
         CommandBarAppSortContract.run(suite)
         CommandBarKillProcessOrderContract.run(suite)
+        CommandBarAppLoadContract.run(suite)
         CommandBarDropletContract.run(suite)
         let isCodeLine: (String) -> Bool = {
             !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//")
@@ -1091,6 +1132,12 @@ enum CommandBarFeatureTests {
             patterns: ["node_modules"],
             isPackage: { _ in false }) == ["/x/a.md", "/x/c.md"],
                "one path is one row, and what is filtered stays filtered")
+        let buildsRows = ((try? String(
+            contentsOfFile: "Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift", encoding: .utf8)) ?? "")
+            .components(separatedBy: "static func fileEntries(").dropFirst().first?
+            .components(separatedBy: "run: {").first ?? ""
+        suite.expect(buildsRows.contains("lastPathComponent") && !buildsRows.contains("URL(fileURLWithPath"),
+               "naming up to 200 found files asks nothing of the disk they are on")
         suite.expect(CommandBarFileSearchSupport.shouldPublishResult(for: "new", currentQuery: "new")
                 && !CommandBarFileSearchSupport.shouldPublishResult(
                     for: "old", currentQuery: "new")
@@ -2064,6 +2111,40 @@ enum CommandBarFeatureTests {
                "the mark lands on the word, not on the first letters that repeat")
         suite.expect(CommandBarSearch.highlightOffsets(title: "Anything", query: "").isEmpty,
                "nothing typed, nothing marked")
+
+        func matchesCharacterByCharacter(_ title: String, _ offsets: Set<Int>) -> Bool {
+            let built = HighlightHost.highlighted(title, offsets: offsets).value
+            let expected = HighlightHost.characterByCharacter(title, offsets: offsets)
+            return built == expected
+                && Array(built.unicodeScalars) == Array(title.unicodeScalars)
+                && built.runs.map { built[$0.range] } == expected.runs.map { expected[$0.range] }
+        }
+        let longTitle = String(repeating: "word ", count: 400)
+        HighlightHost.AttributedString.pieces = 0
+        _ = HighlightHost.highlighted(longTitle, offsets: Set(500..<504))
+        suite.expect(HighlightHost.AttributedString.pieces == 3,
+               "a long title is styled per stretch of letters, not per letter")
+        let awkward = ["a", "B", " ", "é", "e\u{301}", "\u{301}", "👨‍👩‍👧", "👍🏽", "🇸🇰", "🇨", "1️⃣", "\r\n", "\t",
+                       "ש", "לָ", "م", "لا", "\u{202E}", "\u{200D}", "한", "ᄒ", "ᅡ", "नि", "ﬁ", "…"]
+        var generator = SystemRandomNumberGenerator()
+        let highlightsAgree = (0..<400).allSatisfy { round in
+            let title = (0..<Int.random(in: 0...24, using: &generator))
+                .map { _ in awkward.randomElement(using: &generator)! }.joined()
+            let count = title.count
+            let offsets: Set<Int>
+            switch round % 5 {
+            case 0: offsets = []
+            case 1: offsets = Set(0..<count)
+            case 2: offsets = Set(stride(from: 0, to: count, by: 2))
+            case 3: offsets = Set(count / 2..<count + 3)
+            default: offsets = Set((0..<count).filter { _ in Bool.random(using: &generator) })
+            }
+            guard !matchesCharacterByCharacter(title, offsets) else { return true }
+            print("highlight differs for \(title.unicodeScalars.map { String($0.value, radix: 16) }) at \(offsets.sorted())")
+            return false
+        }
+        suite.expect(highlightsAgree,
+               "grouping matched letters leaves the styled title exactly as it was, whatever the script")
 
         // MARK: Command bar wiring
 
@@ -3789,6 +3870,125 @@ enum CommandBarAppSortContract {
     }
 }
 
+/// Runs the production app load with a Spotlight that answers when told to.
+enum CommandBarAppLoadContract {
+    enum Preferences {
+        static var standard: Preferences.Type { Self.self }
+        static func bool(forKey: String) -> Bool { true }
+    }
+    enum Feature {
+        case commandBar, uninstaller
+        var isAvailable: Bool { true }
+    }
+    enum Apps {
+        typealias InstalledApp = String
+        static let lock = NSLock()
+        static var folder: [String] = []
+        static var scans = 0
+        static func installedApplications(includeSystemApplications: Bool, includeBundledApplications: Bool,
+                                          spotlightPaths: [String]) -> [String] {
+            lock.withLock {
+                scans += 1
+                return folder + spotlightPaths
+            }
+        }
+    }
+    enum Names { static func enriching(_ apps: [String]) -> [String] { apps } }
+    enum Uninstaller { static func acceptedApplicationIDs(_ apps: [String]) -> Set<String> { Set(apps) } }
+    struct Lifecycle {
+        func acceptsSharedCacheCompletion(startedBy: UUID, currentID: UUID, isVisible: Bool) -> Bool { isVisible }
+    }
+    struct PendingLaunch {
+        var asked = 0
+        mutating func take(in shortcuts: [String: String], isAvailable: Bool) -> String? {
+            asked += 1
+            return nil
+        }
+    }
+    class Fixture {
+        typealias UserDefaults = Preferences
+        typealias AppFeature = Feature
+        typealias InstalledApps = Apps
+        typealias SpotlightNames = Names
+        typealias UninstallerSupport = Uninstaller
+        static var answer = DispatchSemaphore(value: 0)
+        static var paths: [String] = []
+        static func spotlightApplicationPaths() -> [String] {
+            _ = answer.wait(timeout: .now() + 5)
+            return paths
+        }
+        var appsLoading = false
+        var cachedApps: [String] = []
+        var uninstallableAppIDs: Set<String> = []
+        var pendingAppShortcut = PendingLaunch()
+        var rowShortcuts: [String: String] = [:]
+        var presentationLifecycle = Lifecycle()
+        var presentationID = UUID()
+        var isVisible = true
+        var shown: [[String]] = []
+        func rebuildRunningEntries() {}
+        func refreshResults() { shown.append(cachedApps) }
+        func runRow(withStableKey key: String, refreshAppsIfMissing: Bool) {}
+    }
+    static func run(_ suite: TestSuite) {
+        func wait(_ seconds: Double = 2, until done: () -> Bool) {
+            let end = Date(timeIntervalSinceNow: seconds)
+            while !done(), Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.005)) }
+        }
+        func open(_ service: Service, spotlight: [String]) {
+            Fixture.answer = DispatchSemaphore(value: 0)
+            Fixture.paths = spotlight
+            service.loadAppsIfNeeded(for: service.presentationID)
+        }
+        Apps.folder = ["Mail", "Notes"]
+        let service = Service()
+        open(service, spotlight: ["Tool"])
+        wait { !service.shown.isEmpty }
+        suite.expect(service.shown == [["Mail", "Notes"]] && service.uninstallableAppIDs == ["Mail", "Notes"],
+                     "the first opening lists the folder apps while Spotlight is still looking, found \(service.shown)")
+        suite.expect(service.appsLoading && service.pendingAppShortcut.asked == 0,
+                     "an app shortcut waits for the full list, where its app may be")
+        Fixture.answer.signal()
+        wait { !service.appsLoading }
+        suite.expect(service.shown == [["Mail", "Notes"], ["Mail", "Notes", "Tool"]]
+                        && service.pendingAppShortcut.asked == 1,
+                     "apps only Spotlight knows join once it answers, found \(service.shown)")
+
+        Apps.folder = ["Mail"]
+        Apps.scans = 0
+        open(service, spotlight: ["Tool"])
+        wait(0.1) { service.shown.count > 2 }
+        suite.expect(service.shown.count == 2 && service.cachedApps == ["Mail", "Notes", "Tool"],
+                     "a later opening never drops the apps only Spotlight knows")
+        Fixture.answer.signal()
+        wait { !service.appsLoading }
+        suite.expect(service.shown.last == ["Mail", "Tool"] && Apps.scans == 1,
+                     "a later opening still picks up changes, in one scan")
+
+        let quiet = Service()
+        open(quiet, spotlight: [])
+        wait { !quiet.shown.isEmpty }
+        Fixture.answer.signal()
+        wait { !quiet.appsLoading }
+        suite.expect(quiet.shown == [["Mail"]], "a Spotlight with nothing to add does not redraw the list")
+
+        let removing = Service()
+        open(removing, spotlight: [])
+        wait { !removing.shown.isEmpty }
+        Apps.lock.withLock { Apps.folder = [] }
+        removing.cachedApps = []
+        Fixture.answer.signal()
+        wait { !removing.appsLoading }
+        suite.expect(removing.cachedApps.isEmpty, "an app removed from the early list does not come back")
+
+        var early = 0
+        let found = CommandBarAppScan.run(waitsForSpotlight: false, spotlight: { ["Tool"] },
+                                          scan: { ["Mail"] + $0 }, showFolderApps: { _ in early += 1 },
+                                          start: { $0() })
+        suite.expect(found == ["Mail", "Tool"] && early == 0, "a quick Spotlight answer fills the list in one go")
+    }
+}
+
 /// Runs the production Command Bar process load against a process list whose
 /// raw order matches none of the Kill Process page's sorts.
 enum CommandBarKillProcessOrderContract {
@@ -3927,5 +4127,98 @@ enum CommandBarDropletContract {
         let fade = reveal.range(of: "self.fadeOut(current)")
         suite.expect(shown != nil && fade != nil && shown!.lowerBound < fade!.lowerBound,
                      "a landed drop hands over to the bar as is, then fades off it")
+    }
+}
+
+/// Runs the production menu walk over a scripted app, counting its requests.
+enum CommandBarMenusContract {
+    final class Element: NSObject {
+        var values: [String: Any]
+        var stalled = false
+        init(_ values: [String: Any]) { self.values = values }
+    }
+    typealias AXUIElement = Element
+
+    static var app = Element([:])
+    static var requests = 0
+    static var answersSeveral = true
+
+    static func AXIsProcessTrusted() -> Bool { true }
+    static func AXUIElementCreateApplication(_ pid: pid_t) -> Element { app }
+    static func AXUIElementGetTypeID() -> CFTypeID { CFGetTypeID(app) }
+    static func AXUIElementSetMessagingTimeout(_ element: Element, _ timeout: Float) {}
+    static func AXUIElementPerformAction(_ element: Element, _ action: CFString) -> AXError { .success }
+    static func AXUIElementCopyAttributeValue(_ element: Element, _ attribute: CFString,
+                                              _ value: inout CFTypeRef?) -> AXError {
+        requests += 1
+        guard !element.stalled else { return .cannotComplete }
+        guard let answer = element.values[attribute as String] else { return .noValue }
+        value = answer as CFTypeRef
+        return .success
+    }
+    static func AXUIElementCopyMultipleAttributeValues(_ element: Element, _ attributes: CFArray,
+                                                       _ options: AXCopyMultipleAttributeOptions,
+                                                       _ values: inout CFArray?) -> AXError {
+        requests += 1
+        guard !element.stalled else { return .cannotComplete }
+        guard answersSeveral else { return .notImplemented }
+        values = (attributes as! [String]).map { name -> CFTypeRef in
+            if let value = element.values[name] { return value as CFTypeRef }
+            var missing = AXError.noValue
+            return AXValueCreate(.axError, &missing)!
+        } as CFArray
+        return .success
+    }
+
+    static func item(_ title: String?, key: Any? = nil, modifiers: Any? = nil, enabled: Any? = true,
+                     role: String = kAXMenuItemRole, children: Any? = [Element]()) -> Element {
+        var values: [String: Any] = [kAXRoleAttribute: role]
+        values[kAXTitleAttribute] = title
+        values[kAXEnabledAttribute] = enabled
+        values[kAXChildrenAttribute] = children
+        values["AXMenuItemCmdChar"] = key
+        values["AXMenuItemCmdModifiers"] = modifiers
+        return Element(values)
+    }
+
+    static func menu(_ title: String, _ items: [Element]) -> Element {
+        item(title, role: kAXMenuBarItemRole, children: [item(nil, role: kAXMenuRole, children: items)])
+    }
+
+    static func walk(_ menus: [Element], several: Bool) -> (rows: [String], requests: Int) {
+        answersSeveral = several
+        requests = 0
+        app = Element([kAXMenuBarAttribute: Element([kAXChildrenAttribute: menus])])
+        let rows = CommandBarMenus.items(for: 9).map {
+            "\($0.path.joined(separator: "/"))|\($0.title)|\($0.shortcut ?? "-")|\(ObjectIdentifier($0.element).hashValue)"
+        }
+        return (rows, requests)
+    }
+
+    static func run(_ suite: TestSuite) {
+        let silent = item("Silent", key: "z")
+        silent.stalled = true
+        let font = item("Font", children: [item(nil, role: kAXMenuRole, children: [
+            item(" Bold ", key: "b", modifiers: 0), item("Bigger", key: "+", modifiers: 1), item("Plain")])])
+        let awkward = [
+            item("Copy", key: "c", modifiers: 0), item(nil), item(""), item("Gone", enabled: false),
+            item("No state", key: "", enabled: nil), item("No modifiers", key: "k"),
+            item("Wrong types", key: 5, modifiers: "x", enabled: "yes", children: "none"),
+            item("No children", children: nil), item("All", key: "a", modifiers: 15),
+            item("Button", role: kAXButtonRole), silent, font,
+        ]
+        let menus = [menu("Apple", [item("About")]), menu("Edit", awkward), Element([:]),
+                     menu("Help", [item("Search")])]
+        let batched = walk(menus, several: true), single = walk(menus, several: false)
+        suite.expect(batched.rows == single.rows && batched.rows.count == 9,
+                     "one request per item lists the same commands as one per attribute: \(batched.rows)")
+
+        let full = (0..<8).map { index in
+            menu("Menu \(index)", (0..<60).map { item("Command \($0)", key: "k", modifiers: 0) })
+        }
+        let many = walk(full, several: true), old = walk(full, several: false)
+        suite.expect(many.rows == old.rows && many.rows.count == 400, "the walk still stops at its limit")
+        suite.expect(many.requests < 430 && old.requests > 2_400,
+                     "a full menu bar costs one request per item, \(many.requests) instead of \(old.requests)")
     }
 }

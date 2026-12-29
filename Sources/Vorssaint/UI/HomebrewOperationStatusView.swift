@@ -38,13 +38,23 @@ struct HomebrewOperationOutputView: View {
     }
 
     private func card(_ status: HomebrewOperationStatus, archived: Bool) -> some View {
-        HomebrewOperationStatusView(status: status, log: homebrew.log,
-                                    terminalFallbackCommand: homebrew.terminalFallbackCommand,
-                                    compact: compact, archived: archived,
-                                    onCancel: homebrew.cancelOperation, onClear: homebrew.clearLog,
-                                    onOpenTerminal: homebrew.openTerminalFallback)
-            .id(status.startedAt)
+        HomebrewProgressReader(progress: homebrew.progress) { progress in
+            HomebrewOperationStatusView(status: archived ? status : progress.status ?? status, log: progress.log,
+                                        terminalFallbackCommand: homebrew.terminalFallbackCommand,
+                                        compact: compact, archived: archived,
+                                        onCancel: homebrew.cancelOperation, onClear: homebrew.clearLog,
+                                        onOpenTerminal: homebrew.openTerminalFallback)
+        }
+        .id(status.startedAt)
     }
+}
+
+/// Follows a running command's output for its content alone.
+private struct HomebrewProgressReader<Content: View>: View {
+    @ObservedObject var progress: HomebrewOperationProgress
+    @ViewBuilder let content: (HomebrewOperationProgress) -> Content
+
+    var body: some View { content(progress) }
 }
 
 private struct HomebrewOperationStatusView: View {

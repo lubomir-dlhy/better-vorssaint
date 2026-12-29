@@ -55,7 +55,8 @@ private enum MediaCompressionLevel: String, CaseIterable, Identifiable {
 
 struct MediaWorkspaceView: View {
     @ObservedObject private var l10n = L10n.shared
-    @ObservedObject private var media: MediaService
+    private let media: MediaService
+    @ObservedObject private var activity: MediaServiceActivity
     @ObservedObject private var featureRuntime = FeatureRuntime.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.notchPresentation) private var inNotch
@@ -126,6 +127,7 @@ struct MediaWorkspaceView: View {
     /// logo from disk on every redraw, so dragging the opacity slider was
     /// re-reading a file for each frame.
     @State private var watermarkLogo: NSImage?
+    @State private var inputPreview: (source: InputPreviewSource, image: NSImage?)?
 
     var compact: Bool
     var onClose: (() -> Void)?
@@ -149,6 +151,7 @@ struct MediaWorkspaceView: View {
         self.compact = compact
         self.onClose = onClose
         self.media = media
+        activity = media.activity
         self.acceptsDirectDrops = acceptsDirectDrops
         self.initialInputs = initialInputs
         self.initialTool = initialTool
@@ -200,8 +203,7 @@ struct MediaWorkspaceView: View {
     }
 
     private var serviceIsRunning: Bool {
-        if case .running = media.state { return true }
-        return false
+        activity.isRunning
     }
 
     var body: some View {
@@ -534,17 +536,19 @@ struct MediaWorkspaceView: View {
             if let localMessage {
                 messageCard(localMessage, systemImage: "exclamationmark.triangle.fill", color: .orange)
             }
-        case let .running(progress, _):
+        case .running:
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Label(l10n.s.mediaRunning, systemImage: "gearshape.2")
                         .font(.system(size: compact ? 10.5 : 11.5, weight: .semibold))
                     Spacer()
-                    Text("\(Int((progress * 100).rounded()))%")
-                        .font(.system(size: compact ? 10 : 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                    MediaProgressReader(progress: workspace.progress) { fraction in
+                        Text("\(Int((fraction * 100).rounded()))%")
+                            .font(.system(size: compact ? 10 : 11, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                ProgressView(value: progress)
+                MediaProgressReader(progress: workspace.progress) { ProgressView(value: $0) }
             }
             .panelCard()
         case let .completed(result):
@@ -755,12 +759,24 @@ struct MediaWorkspaceView: View {
         .controlSize(.small)
     }
 
+    /// What a decoded preview depends on, so a photo edited in place reloads.
+    private struct InputPreviewSource: Equatable {
+        let url: URL
+        let modified: Date?
+        let scale = ImageThumbnailer.backingScale
+
+        init(url: URL) {
+            self.url = url
+            modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        }
+    }
+
     private var imagePreviewSection: some View {
         HStack(spacing: 10) {
             ZStack {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(previewBackgroundColor)
-                if let thumbnail = inputURL.flatMap({ ImageThumbnailer.thumbnail(for: $0, pointSize: compact ? 96 : 128) }) {
+                if let inputPreview, inputPreview.source.url == inputURL, let thumbnail = inputPreview.image {
                     previewImage(thumbnail)
                         .frame(width: previewFrameSize.width,
                                height: previewFrameSize.height,
@@ -771,6 +787,16 @@ struct MediaWorkspaceView: View {
                         .font(.system(size: compact ? 26 : 32))
                         .foregroundStyle(.secondary)
                 }
+            }
+            .task(id: inputURL.map(InputPreviewSource.init)) {
+                guard let source = inputURL.map(InputPreviewSource.init) else {
+                    inputPreview = nil
+                    return
+                }
+                // macOS 15 can restart this task for the same photo.
+                guard inputPreview?.source != source else { return }
+                let image = await ImageThumbnailer.thumbnail(for: source.url, pointSize: compact ? 96 : 128)
+                if !Task.isCancelled { inputPreview = (source, image) }
             }
             .task(id: currentWatermark.usesLogo ? imageWatermarkLogoPath : "") {
                 watermarkLogo = currentWatermark.usesLogo
@@ -1767,4 +1793,12 @@ struct MediaWorkspaceView: View {
         formatter.minimum = 0
         return formatter
     }()
+}
+
+/// Follows a running export for its content alone.
+private struct MediaProgressReader<Content: View>: View {
+    @ObservedObject var progress: MediaExportProgress
+    @ViewBuilder let content: (Double) -> Content
+
+    var body: some View { content(progress.fraction) }
 }

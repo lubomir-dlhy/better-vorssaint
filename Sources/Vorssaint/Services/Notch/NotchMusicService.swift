@@ -737,14 +737,18 @@ private final class NotchMusicPipeReader {
         // Backpressure keeps native metadata bursts from queuing unbounded
         // buffers. The pipe invokes this off-main and delivery never waits on UI.
         queue.sync {
+            // What an earlier call left behind has no line ending.
+            let searched = self.buffer.count
             self.buffer.append(data)
             if self.buffer.count > RadialNowPlayingSupport.maximumAdapterReplyBytes {
                 self.buffer.removeAll(keepingCapacity: false)
                 return
             }
-            while let end = self.buffer.firstIndex(of: 0x0A) {
+            var unread = self.buffer.startIndex + searched
+            while let end = self.buffer[unread...].firstIndex(of: 0x0A) {
                 let line = Data(self.buffer[..<end])
                 self.buffer.removeSubrange(...end)
+                unread = self.buffer.startIndex
                 self.receive(line)
             }
         }

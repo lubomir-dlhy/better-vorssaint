@@ -61,6 +61,8 @@ enum WindowServerCaptureContract {
         static var results: [UInt32: Bool] = [:]
         static var heldIDs: Set<UInt32> = []
         static var mode = 4
+        /// Pictures to return in place of `image`.
+        static var images: [UInt32: CGImage] = [:]
         static var argumentsValid = true
         static var usedMainThread = false
         /// Stands still unless a case moves it, so real delays never read as slow.
@@ -130,7 +132,7 @@ enum WindowServerCaptureContract {
             case 1: return Unmanaged.passRetained([] as CFArray)
             case 2: return Unmanaged.passRetained(["not an image"] as CFArray)
             case 3: return Unmanaged.passRetained([tinyImage] as CFArray)
-            default: return Unmanaged.passRetained([image] as CFArray)
+            default: return Unmanaged.passRetained([lock.withLock { images[id] } ?? image] as CFArray)
             }
         }
 
@@ -141,6 +143,7 @@ enum WindowServerCaptureContract {
                 calls = []
                 results = [:]
                 heldIDs = ids
+                images = [:]
                 self.mode = mode
                 argumentsValid = true
                 usedMainThread = false
@@ -274,7 +277,87 @@ enum WindowServerCaptureContract {
 
         runStallGuards(suite, finished: finished)
         runScreenCaptureKitTurns(suite, finished: finished)
+        runPictureOverlap(suite)
         runProductionWiring(suite)
+    }
+
+    /// A picture whose pixels cannot be read until `gate` opens, so its
+    /// processing is under way for exactly as long as a case needs.
+    private static func gatedPicture(size: Int, gate: DispatchSemaphore) -> CGImage {
+        var callbacks = CGDataProviderDirectCallbacks(version: 0, getBytePointer: nil, releaseBytePointer: nil,
+            getBytesAtPosition: { info, buffer, _, count in
+                let gate = Unmanaged<DispatchSemaphore>.fromOpaque(info!).takeUnretainedValue()
+                _ = gate.wait(timeout: .now() + 10)
+                gate.signal()
+                memset(buffer, 255, count)
+                return count
+            }, releaseInfo: { Unmanaged<DispatchSemaphore>.fromOpaque($0!).release() })
+        let provider = CGDataProvider(directInfo: Unmanaged.passRetained(gate).toOpaque(),
+                                      size: off_t(size * size * 4), callbacks: &callbacks)!
+        return CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: size * 4,
+                       space: CGColorSpaceCreateDeviceRGB(),
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+    }
+
+    /// One picture is processed while the next is captured, and never more.
+    private static func runPictureOverlap(_ suite: TestSuite) {
+        let provider = Provider.shared
+        var updates: [CGWindowID] = []
+        func pump(_ seconds: TimeInterval = 5, until done: () -> Bool) -> Bool {
+            let deadline = Date(timeIntervalSinceNow: seconds)
+            while !done() {
+                guard Date() < deadline else { return false }
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.005))
+            }
+            return true
+        }
+        func calls() -> [UInt32] { Fake.lock.withLock { Fake.calls } }
+        func refresh(_ ids: ClosedRange<UInt32>) -> Task<Void, Never>? {
+            updates = []
+            let items = ids.map { SwitcherItem.window(id: $0, title: "", appName: "App", pid: 1, isOnScreen: true, frame: .zero) }
+            return provider.refreshPreviews(for: items, maxPixelSize: 4, excludedAppsKey: "") { id, _ in updates.append(id) }
+        }
+        func finishes(_ task: Task<Void, Never>?) -> Bool {
+            let done = Fake.Flag()
+            Task.detached { await task?.value; done.set() }
+            return pump { done.isSet }
+        }
+
+        Fake.reset()
+        var gate = DispatchSemaphore(value: 0)
+        Fake.images = [1: gatedPicture(size: 8, gate: gate)]
+        var task = refresh(1...5)
+        suite.expect(pump { calls() == [1, 2] }, "the next window is captured while a picture is processed")
+        suite.expect(!pump(0.2) { calls().count > 2 } && updates.isEmpty,
+                     "no third capture starts and no later picture overtakes the one being processed")
+        gate.signal()
+        suite.expect(finishes(task) && updates == [1, 2, 3, 4, 5] && calls() == [1, 2, 3, 4, 5]
+                     && Fake.lock.withLock { Fake.maximumInFlight } == 1,
+                     "every picture is published in capture order from one capture at a time")
+        let expected = Downsampler.bitmapCopy(of: gatedPicture(size: 8, gate: gate), maxPixelSize: 4)
+        suite.expect(provider.cache.value(for: 1)?.dataProvider?.data == expected.image.dataProvider?.data
+                     && provider.cache.cost(for: 1) == expected.cost,
+                     "the cached picture has the pixels and the cost of a plain scaled copy")
+
+        Fake.reset()
+        gate = DispatchSemaphore(value: 0)
+        Fake.images = [1: gatedPicture(size: 8, gate: gate)]
+        task = refresh(1...5)
+        suite.expect(pump { calls() == [1, 2] }, "a second capture runs before the panel closes")
+        task?.cancel()
+        gate.signal()
+        suite.expect(finishes(task) && updates.isEmpty && calls() == [1, 2] && provider.cache.count == 0,
+                     "closing drops the picture being processed and the one waiting behind it")
+
+        Fake.reset(holding: [2])
+        task = refresh(1...3)
+        suite.expect(pump { updates == [1] && calls() == [1, 2] },
+                     "a hanging capture does not hold back the picture before it")
+        Fake.release.signal()
+        suite.expect(finishes(task) && updates == [1, 2, 3], "the pictures after a hanging capture still arrive in order")
+        _ = Fake.entered.wait(timeout: .now())
+        Fake.reset()
     }
 
     /// The app's own queue asks tccd first, and the switcher captures only

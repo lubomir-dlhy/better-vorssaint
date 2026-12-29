@@ -78,7 +78,9 @@ final class FanControlService: ObservableObject {
     }
 
     private init() {
-        refreshAccessState()
+        // The menu panel builds this at every launch, and Service Management
+        // can stall while answering.
+        if AppFeature.fanControl.isAvailable { refreshAccessState() }
     }
 
     deinit {

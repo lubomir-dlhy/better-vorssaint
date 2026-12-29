@@ -1825,12 +1825,22 @@ final class AppSwitcher: ObservableObject {
         }
         guard sessionIsCurrent() else { return }
         closingItemIDs.insert(item.id)
+        let requestedAt = ProcessInfo.processInfo.systemUptime
         WindowActivator.closeWindowIncludingHiddenState(item, isCurrent: isCurrent, claim: claim) { [weak self] didClose in
             guard let self, sessionIsCurrent() else { return }
             guard didClose else {
                 self.closingItemIDs.remove(item.id)
                 self.resumePendingCommitAfterClose()
                 return
+            }
+            if SwitcherSupport.readsCloseEarly(requestedAt: requestedAt) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + SwitcherSupport.earlyCloseReadDelay) { [weak self] in
+                    self?.finishClosingWindow(itemID: item.id,
+                                              windowID: windowID,
+                                              pid: item.pid,
+                                              attempt: -1,
+                                              generation: generation)
+                }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
                 self?.finishClosingWindow(itemID: item.id,
@@ -2043,6 +2053,7 @@ final class AppSwitcher: ObservableObject {
         guard routeLock.withLock({ routeHasInteractiveSession && !routeTapRecoveryPending && sessionStartGeneration == generation }),
               closingItemIDs.contains(itemID) else { return }
         guard !refreshed.contains(where: { $0.windowID == windowID }) else {
+            guard attempt >= 0 else { return }
             // Still there after the retries: the app kept it, so it is a
             // normal entry again and the release may raise it.
             guard attempt < 2 else {

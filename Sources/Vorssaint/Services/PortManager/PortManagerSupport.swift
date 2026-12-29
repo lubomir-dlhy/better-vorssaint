@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Darwin
 import Foundation
 
 struct PortManagerEntry: Identifiable, Equatable {
@@ -82,6 +83,95 @@ enum PortManagerSupport {
             default: continue
             }
         }
-        return rows.sorted { $0.port == $1.port ? $0.processName < $1.processName : $0.port < $1.port }
+        return sorted(rows)
+    }
+
+    private static func sorted(_ rows: [PortManagerEntry]) -> [PortManagerEntry] {
+        rows.sorted { $0.port == $1.port ? $0.processName < $1.processName : $0.port < $1.port }
+    }
+
+    /// The rows lsof gives, from the sockets alone. lsof also looks up every
+    /// open file, which waits for the server when one is on a network drive.
+    /// Nil when no process could be read.
+    static func openPorts(of pids: [pid_t]) -> [PortManagerEntry]? {
+        var rows: [PortManagerEntry] = []
+        var seen = Set<String>()
+        var readAny = false
+        for pid in pids.sorted() {
+            guard let sockets = sockets(of: pid) else { continue }
+            readAny = true
+            var name: String?
+            for socket in sockets {
+                guard let port = openPort(of: socket) else { continue }
+                let processName = name ?? self.processName(of: pid)
+                name = processName
+                let entry = PortManagerEntry(port: port.port, protocolName: port.protocolName, address: port.address,
+                                             pid: pid, processName: processName, startedAt: nil)
+                if seen.insert(entry.id).inserted { rows.append(entry) }
+            }
+        }
+        return readAny ? sorted(rows) : nil
+    }
+
+    private static func openPort(of socket: socket_info) -> (port: Int, protocolName: String, address: String)? {
+        guard socket.soi_family == AF_INET || socket.soi_family == AF_INET6 else { return nil }
+        let info: in_sockinfo
+        let protocolName: String
+        switch (Int(socket.soi_kind), socket.soi_protocol) {
+        case (SOCKINFO_TCP, _):
+            guard socket.soi_proto.pri_tcp.tcpsi_state == TSI_S_LISTEN else { return nil }
+            info = socket.soi_proto.pri_tcp.tcpsi_ini
+            protocolName = "TCP"
+        case (SOCKINFO_IN, IPPROTO_UDP):
+            info = socket.soi_proto.pri_in
+            protocolName = "UDP"
+        default:
+            return nil
+        }
+        let port = Int(UInt16(bigEndian: UInt16(truncatingIfNeeded: info.insi_lport)))
+        guard port > 0, info.insi_fport == 0 else { return nil }
+        // An IPv6 socket bound to an IPv4 address keeps it in the last four bytes.
+        let isIPv4 = socket.soi_family == AF_INET || info.insi_vflag == UInt8(INI_IPV4)
+        let local = withUnsafeBytes(of: info.insi_laddr.ina_6) { Array($0.suffix(isIPv4 ? 4 : 16)) }
+        var host = "*"
+        if local.contains(where: { $0 != 0 }) {
+            var text = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+            inet_ntop(isIPv4 ? AF_INET : AF_INET6, local, &text, socklen_t(text.count))
+            host = isIPv4 ? String(cString: text) : "[\(String(cString: text))]"
+        }
+        return (port, protocolName, "\(host):\(port)")
+    }
+
+    private static func sockets(of pid: pid_t) -> [socket_info]? {
+        let stride = MemoryLayout<proc_fdinfo>.stride
+        var descriptors: [proc_fdinfo] = []
+        var used = 0
+        var capacity = Int(proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)) / stride + 32
+        while true {
+            descriptors = [proc_fdinfo](repeating: proc_fdinfo(), count: capacity)
+            used = Int(proc_pidinfo(pid, PROC_PIDLISTFDS, 0, &descriptors, Int32(capacity * stride))) / stride
+            // A full buffer may have cut the list short.
+            guard used == capacity else { break }
+            capacity *= 2
+        }
+        guard used > 0 else { return nil }
+        let size = Int32(MemoryLayout<socket_fdinfo>.size)
+        return descriptors.prefix(used).compactMap { descriptor in
+            guard descriptor.proc_fdtype == UInt32(PROX_FDTYPE_SOCKET) else { return nil }
+            var info = socket_fdinfo()
+            guard proc_pidfdinfo(pid, descriptor.proc_fd, PROC_PIDFDSOCKETINFO, &info, size) == size else { return nil }
+            return info.psi
+        }
+    }
+
+    private static func processName(of pid: pid_t) -> String {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return "" }
+        func text<T>(_ value: T) -> String {
+            withUnsafeBytes(of: value) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        }
+        let name = text(info.pbi_name)
+        return name.isEmpty ? text(info.pbi_comm) : name
     }
 }

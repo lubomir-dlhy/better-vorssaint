@@ -67,6 +67,7 @@ enum MediaWorkspaceLayoutTests {
     }
 
     static func run(_ suite: TestSuite) {
+        MediaImagePreviewTests.run(suite)
         func settle(_ condition: () -> Bool) -> Bool {
             let deadline = Date().addingTimeInterval(2)
             while !condition(), Date() < deadline {
@@ -74,6 +75,7 @@ enum MediaWorkspaceLayoutTests {
             }
             return condition()
         }
+        MediaProgressTests.run(suite)
         let fixture = Fixture()
         let fileView = FileView()
         _ = fileView.archives.openMedia(.videoCompressor, inputs: [])

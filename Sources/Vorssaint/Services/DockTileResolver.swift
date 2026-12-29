@@ -100,7 +100,11 @@ enum DockTileResolver {
     /// Every live, regular process running this exact bundle. Only regular apps
     /// get a tile, so this filter matches the tile set the ordinal counts.
     private static func runningInstances(bundlePath: String) -> [NSRunningApplication] {
-        NSWorkspace.shared.runningApplications.filter {
+        let identifier = Bundle(path: bundlePath)?.bundleIdentifier
+        return DockClickSupport.instances(
+            among: NSWorkspace.shared.runningApplications,
+            likely: identifier.map(NSRunningApplication.runningApplications(withBundleIdentifier:)) ?? []
+        ) {
             $0.activationPolicy == .regular && !$0.isTerminated
                 && $0.bundleURL?.standardizedFileURL.path == bundlePath
                 && !ParallShortcutResolver.isLaunchedByShortcut($0)

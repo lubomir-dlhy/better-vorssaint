@@ -586,10 +586,15 @@ final class AppVolumeMixer: ObservableObject {
 
     private func removeOutputControlListeners() {
         if let device = outputControlListenerDevice {
-            for var address in outputControlListenerAddresses {
-                AudioObjectRemovePropertyListener(device, &address,
-                                                  Self.outputControlListenerCallback,
-                                                  listenerClient)
+            // The audio daemon can be slow to answer after a wake. A pass already
+            // reading would subscribe before this runs and lose its listeners.
+            refresh.discardInFlight()
+            halQueue.async { [addresses = outputControlListenerAddresses, client = listenerClient] in
+                for var address in addresses {
+                    AudioObjectRemovePropertyListener(device, &address,
+                                                      Self.outputControlListenerCallback,
+                                                      client)
+                }
             }
         }
         outputControlDeviceID = nil

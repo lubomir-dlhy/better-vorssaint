@@ -15,6 +15,25 @@ enum ClipboardHistoryMoveDirection {
     case down
 }
 
+/// What the history window redraws for: every change of the history, except the
+/// ones held back while the window is closed.
+final class ClipboardHistoryWindowChanges: ObservableObject {
+    private var holds = 0
+    private var relay: AnyCancellable?
+
+    init<Source: Publisher>(_ source: Source) where Source.Output == Void, Source.Failure == Never {
+        relay = source.sink { [weak self] _ in
+            guard let self, self.holds == 0 else { return }
+            self.objectWillChange.send()
+        }
+    }
+
+    func hold() -> () -> Void {
+        holds += 1
+        return { self.holds -= 1 }
+    }
+}
+
 /// Opt-in clipboard history. It records plain text and, optionally, copied
 /// images and files; keeps a small local history. Confidential pasteboard
 /// content is excluded; guessing sensitive text is a separate opt-in.
@@ -103,6 +122,14 @@ final class ClipboardHistoryService: ObservableObject {
     private static let pasteboardTimeout: TimeInterval = 5
     private var panel: NSPanel?
     var historyWindow: NSWindow? { panel }
+    private(set) lazy var windowChanges = ClipboardHistoryWindowChanges(objectWillChange)
+
+    /// The closed window keeps its whole list, and every opening redraws it
+    /// anyway, so a copy does not have to.
+    private func holdClosedWindow() -> () -> Void {
+        panel?.isVisible == true ? {} : windowChanges.hold()
+    }
+
     private var panelResizeObserver: NSObjectProtocol?
     private var panelMoveObserver: NSObjectProtocol?
     private var adjustingPanelFrame = false
@@ -179,6 +206,8 @@ final class ClipboardHistoryService: ObservableObject {
             return
         }
         writeToPasteboard(selectedEntries) { [weak self] changeCount in
+            let release = self?.holdClosedWindow()
+            defer { release?() }
             if changeCount != nil {
                 self?.touch(selectedEntries.map(\.id))
                 self?.latestPasteboardEntry = selectedEntries.count == 1 ? selectedEntries[0] : nil
@@ -625,7 +654,7 @@ final class ClipboardHistoryService: ObservableObject {
                                         onDeferredResults: (() -> Void)?) {
         guard candidates.contains(where: \.isIndexTruncated) else { return }
         let snapshot = entries
-        deferredSearchWork[surface] = Task.detached(priority: .utility) { [weak self] in
+        deferredSearchWork[surface] = Task.detached(priority: .userInitiated) { [weak self] in
             do { try await Task.sleep(nanoseconds: 150_000_000) } catch { return }
             let complete = ClipboardHistorySearch.rankedIndexes(candidates: candidates, matching: query,
                 completeText: { snapshot[$0].searchableText(imageLabel: imageLabel) },
@@ -866,6 +895,8 @@ final class ClipboardHistoryService: ObservableObject {
                 return
             }
             guard self.isRunning, self.captureState.accepts(generation) else { return }
+            let release = self.holdClosedWindow()
+            defer { release() }
             let content: CapturedContent? = result.content.flatMap { content in
                 if case .image(_, true) = content,
                    UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryFilterSensitiveText) {
@@ -986,7 +1017,7 @@ final class ClipboardHistoryService: ObservableObject {
             return .files(paths)
         }
         let cells = ClipboardHistoryPasteboardText.cellText(from: pasteboard, types: types)
-        if let cells, cells.count <= ClipboardHistoryEditing.maxCharacters {
+        if let cells, ClipboardHistoryEditing.fits(cells) {
             return .text(cells)
         }
         if includeImagesFiles, let image = copiedPNGImage(from: pasteboard) {
@@ -1116,7 +1147,7 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     private func promote(_ text: String, source: String?, keepsSource: Bool) {
-        guard text.count <= ClipboardHistoryEditing.maxCharacters else { return }
+        guard ClipboardHistoryEditing.fits(text) else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         if UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryFilterSensitiveText),

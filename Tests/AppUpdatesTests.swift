@@ -25,20 +25,23 @@ enum AppUpdatesContract {
     }
 
     final class ResponseProtocol: URLProtocol {
+        static var active = 0, mostAtOnce = 0
         struct Response {
             var status = 200
             var body = Data()
             var error: URLError?
             var delay: TimeInterval = 0
             var declaredLength: Int?
+            var headers: [String: String] = [:]
         }
         static let lock = NSLock()
         static var responses: [String: Response] = [:]
         static var requests: [String] = []
+        static var bodyBytes = 0
         private var delivery: DispatchWorkItem?
 
         static func reset(_ values: [String: Response]) {
-            lock.withLock { responses = values; requests = [] }
+            lock.withLock { responses = values; requests = []; bodyBytes = 0 }
         }
         static var requestCount: Int { lock.withLock { requests.count } }
         override class func canInit(with request: URLRequest) -> Bool { true }
@@ -47,6 +50,8 @@ enum AppUpdatesContract {
             let response = Self.lock.withLock { () -> Response in
                 let url = request.url!.absoluteString
                 Self.requests.append(url)
+                Self.active += 1
+                Self.mostAtOnce = max(Self.mostAtOnce, Self.active)
                 return Self.responses[url] ?? Response(error: URLError(.resourceUnavailable))
             }
             let delivery = DispatchWorkItem { [weak self] in
@@ -55,17 +60,27 @@ enum AppUpdatesContract {
                     client?.urlProtocol(self, didFailWithError: error)
                     return
                 }
-                let headers = ["Content-Length": "\(response.declaredLength ?? response.body.count)"]
-                let http = HTTPURLResponse(url: request.url!, statusCode: response.status,
+                // An unchanged file is a 304 without a body, as a real server answers.
+                let unchanged = [("If-None-Match", "ETag"), ("If-Modified-Since", "Last-Modified")].first {
+                    self.request.value(forHTTPHeaderField: $0.0) != nil
+                }.map { self.request.value(forHTTPHeaderField: $0.0) == response.headers[$0.1] } == true
+                let body = unchanged ? Data() : response.body
+                Self.lock.withLock { Self.bodyBytes += body.count }
+                var headers = response.headers
+                headers["Content-Length"] = "\(response.declaredLength ?? body.count)"
+                let http = HTTPURLResponse(url: request.url!, statusCode: unchanged ? 304 : response.status,
                                            httpVersion: "HTTP/1.1", headerFields: headers)!
                 client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
-                client?.urlProtocol(self, didLoad: response.body)
+                client?.urlProtocol(self, didLoad: body)
                 client?.urlProtocolDidFinishLoading(self)
             }
             self.delivery = delivery
             DispatchQueue.global().asyncAfter(deadline: .now() + response.delay, execute: delivery)
         }
-        override func stopLoading() { delivery?.cancel() }
+        override func stopLoading() {
+            Self.lock.withLock { Self.active -= 1 }
+            delivery?.cancel()
+        }
     }
 
     final class Reply {
@@ -224,7 +239,7 @@ enum AppUpdatesContract {
         suite.expect(!resolvedMixed.available && Set(resolvedMixed.uncheckedApps.map(\.path)) == Set(batch.enumerated().filter { !$0.offset.isMultiple(of: 2) }.map { $0.element.path }),
                      "out-of-order batches keep real failures separate from covered absent feeds")
         suite.expect(ResponseProtocol.requestCount == 6, "every distinct feed is visited once across batches")
-        for cutoff in [1, 2] {
+        for cutoff in [1, 5] {
             let service = Service()
             service.clock.expireAfterReads = cutoff
             ResponseProtocol.reset(Dictionary(uniqueKeysWithValues: batch.map { ($0.updateFeed!.url.absoluteString, .init(status: 404)) }))
@@ -232,8 +247,42 @@ enum AppUpdatesContract {
             let resolved = stopped.resolvingCatalogFallback(checkedPaths: Set(batch.map(\.path)), candidates: batch)
             suite.expect(!resolved.available && resolved.uncheckedApps.count == (cutoff == 1 ? 6 : 2),
                          "deadline-cut feeds stay named even with complete catalog coverage")
-            suite.expect(ResponseProtocol.requestCount == (cutoff == 1 ? 0 : 4), "deadline stops new batches")
+            suite.expect(ResponseProtocol.requestCount == cutoff - 1, "deadline stops new requests")
         }
+        // One more silent server than there are places.
+        let many = (0..<20).map { index in
+            AppUpdatesSupport.InstalledApp(name: "Many \(index)", bundleID: "com.example.many\(index)",
+                path: "/Applications/Many\(index).app", version: "1.0", isFromAppStore: false,
+                updateFeed: .init(url: URL(string: "https://updates.example.com/many/\(index)")!, format: .manifest))
+        }
+        ResponseProtocol.reset(Dictionary(uniqueKeysWithValues: many.enumerated().map { index, item in
+            (item.updateFeed!.url.absoluteString,
+             index < 5 ? .init(error: URLError(.timedOut), delay: 3) : .init(body: manifest))
+        }))
+        ResponseProtocol.lock.withLock { ResponseProtocol.mostAtOnce = 0 }
+        let pending = Reply()
+        let checking = Service()
+        checking.workQueue.async {
+            checking.publisherFindings(for: many, operatingSystemVersion: "15.7", patience: 0.1) {
+                pending.value = $0
+                pending.semaphore.signal()
+            }
+        }
+        while ResponseProtocol.requestCount < many.count, pending.semaphore.wait(timeout: .now() + 0.005) == .timedOut {}
+        suite.expect(ResponseProtocol.requestCount == many.count && ResponseProtocol.mostAtOnce >= 5 && pending.value == nil,
+                     "every feed is asked while all five silent servers are still being waited for")
+        _ = pending.semaphore.wait(timeout: .now() + 20)
+        suite.expect(pending.value?.items.count == 15 && pending.value?.available == false
+                     && pending.value?.uncheckedApps == Array(many.prefix(5)),
+                     "silent servers leave only their own apps unchecked")
+        // Unlike silent ones, feeds still being answered keep others waiting their turn.
+        ResponseProtocol.reset(Dictionary(uniqueKeysWithValues: many.map {
+            ($0.updateFeed!.url.absoluteString, .init(body: manifest, delay: 0.05))
+        }))
+        ResponseProtocol.lock.withLock { ResponseProtocol.mostAtOnce = 0 }
+        let healthy = publisher(many, suite: suite)
+        suite.expect(healthy.available && healthy.items.count == 20 && ResponseProtocol.mostAtOnce <= 4,
+                     "servers that answer are asked four at a time")
         ResponseProtocol.reset([:])
         let empty = publisher([], suite: suite)
         let noFeed = publisher([app], suite: suite)
@@ -266,5 +315,36 @@ enum AppUpdatesContract {
         let malformed = catalog([shared], service: service, refresh: true, suite: suite)
         suite.expect(!malformed.available && malformed.uncheckedApps == [shared],
                      "an unreadable catalog cannot establish fallback coverage")
+
+        let update = Data(String(decoding: body, as: UTF8.self).replacingOccurrences(of: "1.0", with: "9.0").utf8)
+        for headers in [["ETag": "W/\"a\""], ["Last-Modified": "Fri, 25 Dec 2026 10:00:00 GMT"],
+                        ["ETag": "W/\"a\"", "Last-Modified": "Fri, 25 Dec 2026 10:00:00 GMT"]] {
+            let service = Service()
+            ResponseProtocol.reset([catalogURL: .init(body: body, headers: headers)])
+            let checks = (0..<5).map { _ in catalog([shared], service: service, refresh: true, suite: suite) }
+            suite.expect(checks.allSatisfy { $0.available && $0.items.isEmpty && $0.checkedPaths == [shared.path] },
+                         "an unchanged catalog gives every check the same findings")
+            suite.expect(ResponseProtocol.requestCount == 5 && ResponseProtocol.bodyBytes == body.count,
+                         "every manual check asks the server, but an unchanged catalog is downloaded once")
+            service.clock.value = service.clock.value.addingTimeInterval(3601)
+            _ = catalog([shared], service: service, refresh: false, suite: suite)
+            _ = catalog([shared], service: service, refresh: false, suite: suite)
+            suite.expect(ResponseProtocol.requestCount == 6 && ResponseProtocol.bodyBytes == body.count,
+                         "an unchanged answer renews an expired cache")
+            ResponseProtocol.reset([catalogURL: .init(error: URLError(.notConnectedToInternet))])
+            let offline = catalog([shared], service: service, refresh: true, suite: suite)
+            suite.expect(!offline.available && offline.uncheckedApps == [shared],
+                         "an offline check still reports the catalog as unavailable")
+            ResponseProtocol.reset([catalogURL: .init(body: update, headers: headers.mapValues { $0 + "2" })])
+            let changed = catalog([shared], service: service, refresh: true, suite: suite)
+            suite.expect(changed.items.map(\.latestVersion) == ["9.0"] && ResponseProtocol.bodyBytes == update.count,
+                         "a changed catalog is downloaded and replaces the old one")
+            _ = catalog([shared], service: service, refresh: true, suite: suite)
+            suite.expect(ResponseProtocol.bodyBytes == update.count, "the next check asks about the new catalog")
+        }
+        let unmatched = Service()
+        ResponseProtocol.reset([catalogURL: .init(status: 304)])
+        suite.expect(!catalog([shared], service: unmatched, refresh: true, suite: suite).available,
+                     "a 304 without a catalog in memory cannot establish coverage")
     }
 }

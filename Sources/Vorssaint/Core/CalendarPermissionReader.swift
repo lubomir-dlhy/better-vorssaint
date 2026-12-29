@@ -4,20 +4,23 @@
 import EventKit
 import Foundation
 
-/// EventKit can wait for calaccessd. Keep that wait off the main thread and
-/// collapse refreshes during a stalled read into one fresh status check.
-final class CalendarPermissionReader {
-    private let queue = DispatchQueue(label: "com.vorssaint.calendar-permission", qos: .utility)
-    private let readStatus: () -> EKAuthorizationStatus
-    private var reading = false
-    private var pending: ((EKAuthorizationStatus) -> Void)?
+typealias CalendarPermissionReader = PermissionReader<EKAuthorizationStatus>
 
-    init(readStatus: @escaping () -> EKAuthorizationStatus = { EKEventStore.authorizationStatus(for: .event) }) {
+/// A status check can wait for calaccessd or tccd. Keep that wait off the main
+/// thread and collapse refreshes during a stalled read into one fresh check.
+final class PermissionReader<Status> {
+    private let queue: DispatchQueue
+    private let readStatus: () -> Status
+    private var reading = false
+    private var pending: ((Status) -> Void)?
+
+    init(qos: DispatchQoS = .utility, readStatus: @escaping () -> Status) {
+        queue = DispatchQueue(label: "com.vorssaint.permission-status", qos: qos)
         self.readStatus = readStatus
     }
 
     /// Called on the main thread. Only the latest requested result is published.
-    func refresh(_ publish: @escaping (EKAuthorizationStatus) -> Void) {
+    func refresh(_ publish: @escaping (Status) -> Void) {
         guard !reading else { pending = publish; return }
         reading = true
         queue.async {
@@ -32,5 +35,11 @@ final class CalendarPermissionReader {
                 }
             }
         }
+    }
+}
+
+extension PermissionReader where Status == EKAuthorizationStatus {
+    convenience init() {
+        self.init { EKEventStore.authorizationStatus(for: .event) }
     }
 }

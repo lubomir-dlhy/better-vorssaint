@@ -14,6 +14,15 @@ enum SwitcherFullscreenScopeTests {
         typealias UserDefaults = SwitcherFullscreenScopeTests.Preferences
         typealias AXWindowResolver = SwitcherFullscreenScopeTests.Resolver
         typealias ProcessInfo = SwitcherFullscreenScopeTests.Clock
+        struct SwitcherHostIndex {
+            static var builds = 0
+            let index: VorssaintTests.SwitcherHostIndex
+            init(_ regularBundlePaths: [pid_t: String]) {
+                Self.builds += 1
+                index = .init(regularBundlePaths)
+            }
+            func hostPID(ofHelper bundlePath: String) -> pid_t? { index.hostPID(ofHelper: bundlePath) }
+        }
         static let minimumSize = CGSize(width: 80, height: 60)
         static let maximumCount = 48
         static let messagingTimeout: Float = 0.1

@@ -831,6 +831,16 @@ enum SwitcherSupport {
             && !displaysAsleep
     }
 
+    /// An app that closes a window drops it from its Accessibility list in the
+    /// same turn, long before the window has faded from the screen.
+    static let earlyCloseReadDelay: TimeInterval = 0.02
+
+    /// An app slow to take the request would also hold up an extra read.
+    static func readsCloseEarly(requestedAt: TimeInterval,
+                                now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        now - requestedAt < 0.1
+    }
+
     /// How long the shortcut must be held before the panel appears. A quick
     /// press can still switch directly without flashing the panel, while zero
     /// gives users who prefer immediate visual feedback an instant surface.
@@ -1298,14 +1308,7 @@ enum SwitcherSupport {
     /// Finds the regular app that contains an accessory helper bundle.
     static func embeddedHostPID(helperBundlePath: String,
                                 regularBundlePaths: [pid_t: String]) -> pid_t? {
-        let helperPath = URL(fileURLWithPath: helperBundlePath).standardizedFileURL.path
-        return regularBundlePaths
-            .filter { _, hostPath in
-                let normalizedHost = URL(fileURLWithPath: hostPath).standardizedFileURL.path
-                return helperPath.hasPrefix(normalizedHost + "/")
-            }
-            .max { lhs, rhs in lhs.value.count < rhs.value.count }?
-            .key
+        SwitcherHostIndex(regularBundlePaths).hostPID(ofHelper: helperBundlePath)
     }
 
     /// Picks Accessibility candidates before the enumerator checks activation
@@ -2560,5 +2563,29 @@ enum SwitcherSupport {
         parts.joined(separator: " ")
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// Regular apps by normalized bundle path, for looking up many helpers.
+struct SwitcherHostIndex {
+    private var hosts: [String: (pid: pid_t, pathLength: Int)] = [:]
+
+    init(_ regularBundlePaths: [pid_t: String]) {
+        for (pid, rawPath) in regularBundlePaths {
+            let path = URL(fileURLWithPath: rawPath).standardizedFileURL.path
+            let length = rawPath.count
+            // Two copies of one app share a path: the lowest pid keeps the answer stable.
+            if let known = hosts[path], (known.pathLength, -known.pid) > (length, -pid) { continue }
+            hosts[path] = (pid, length)
+        }
+    }
+
+    func hostPID(ofHelper bundlePath: String) -> pid_t? {
+        let path = URL(fileURLWithPath: bundlePath).standardizedFileURL.path
+        var best: (pid: pid_t, pathLength: Int)?
+        for slash in path.indices.dropFirst() where path[slash] == "/" {
+            if let host = hosts[String(path[..<slash])], host.pathLength >= best?.pathLength ?? 0 { best = host }
+        }
+        return best?.pid
     }
 }

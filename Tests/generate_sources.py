@@ -60,6 +60,10 @@ def main():
           + "extension NotchCalendarRestartTests {\n"
           + declaration("Sources/Vorssaint/Services/Notch/NotchCalendarService.swift", "final class NotchCalendarService:")
           + "}\n")
+    write("WhatsAppOrganizerHash.swift", "import CryptoKit\nimport Foundation\nextension WhatsAppOrganizerHashTests {\n"
+          + declaration("Sources/Vorssaint/Services/ManagedDownloads/WhatsAppDownloadOrganizer.swift",
+                        "    private static func sha256(of", "final class WhatsAppDownloadOrganizer:")
+              .replace("private ", "", 1) + "}\n")
     shortcut_row = "Sources/Vorssaint/UI/ShortcutRecorderButton.swift"
     # Keep the registrars, takeover ownership and recording lifecycle intact.
     # Only the existing preference-reader arguments point at the isolated suite;
@@ -345,6 +349,15 @@ def main():
           + declaration("Sources/Vorssaint/Services/Snippets/TextSnippetService.swift",
                         "    static func postExpansion(")
           + "}\n")
+    library = "Sources/Vorssaint/Services/Snippets/SnippetLibraryService.swift"
+    write("SnippetLibraryContent.swift", "import Combine\nimport Foundation\n"
+          + "extension TextSnippetExpansionTests {\nfinal class Library: LibraryState {\n"
+          + "private var cachedSections: [TextSnippetSupport.LibrarySection]?\n"
+          + declaration(library, "    @Published private(set) var snippets:").replace("private(set) var", "var", 1)
+          + "".join(declaration(library, prefix) for prefix in [
+              "    @Published var query =", "    var sections:", "    var rows:",
+              "    func moveSelection(", "    private func resetSelectionForQueryChange()"])
+          + "}\n}\n")
     general = "Sources/Vorssaint/UI/Settings/GeneralSettings.swift"
     write("LaunchAtLoginSettings.swift", "import Foundation\n"
           + "extension LaunchAtLoginSettingsTests.View {\n"
@@ -461,6 +474,12 @@ def main():
                   "    func remove(", "    func reload()", "    private func pruneMissingEntries()",
                   "    private func entryExists("])
           + "}\n}\n")
+    write("ScreenshotEditorReads.swift", "import AppKit\nimport SwiftUI\nextension ScreenshotEditorReadsTests {\n"
+          + "final class Editor: State {\n"
+          + "".join(line for line in (ROOT / editor).read_text().splitlines(keepends=True)
+                    if line.startswith(("    private let textQueue =", "    private let qrQueue =")))
+          + declaration(editor, "    func recognizeText()") + declaration(editor, "    func recognizeQRCodes()")
+          + "}\n}\n")
     write("ScreenshotCanvasModel.swift",
           "import AppKit\nextension ScreenshotCanvasModelTests {\nfinal class Host: Fixture {\n"
           + declaration(editor, "    @Published var editingTextID:").replace("@Published ", "", 1)
@@ -481,6 +500,12 @@ def main():
           + "}\n}\nextension ScreenshotCanvasModelTests.CloseController {\n"
           + declaration(editor, "    func windowShouldClose(")
           + "}\n")
+    write("ScreenshotRegionPixels.swift",
+          "import AppKit\nextension ScreenshotCanvasModelTests {\n@MainActor final class RegionHost: RegionFixture {\n"
+          + "".join(declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotSelectionController.swift", prefix)
+                    .replace("private func", "func", 1)
+                    for prefix in ["    private func finishFrozenCrop(", "    private func captureLive("])
+          + "}\n}\n")
     write("ScreenshotEditorPaste.swift",
           "import AppKit\nextension ScreenshotCanvasModelTests.Paste {\nfinal class Host: Fixture {\n"
           + declaration(editor, "    private func pasteImageFromClipboard()").replace("private func", "func", 1)
@@ -594,6 +619,7 @@ def main():
               "    private func rebuild(",
               "    private func displaysWillSleep(", "    private func step(", "    private func commitStep(",
               "    func setBrightness(_ value: Double,", "    private func drainPendingLevels(",
+              "    private func sendLevelsDuringScan(",
               "    private func writeExtendedBrightness(", "    private func writeDDCLuminance(",
               "    private func applySoftwareDim(", "    private func captureGammaBaselineIfNeeded(",
               "    private func readGammaTable("])
@@ -669,6 +695,10 @@ def main():
                                    "    private static func restoreWindowBeforeFocus(",
                                    "    static func focusWindow(",
                                    "    private static func stageSourceBehindTargetIfNeeded("])
+          + "}\nextension SwitcherActivationTests.FrontPreparation {\n"
+          + "".join(declaration(activator, prefix).replace("private static", "static", 1)
+                    for prefix in ["    private static func answersInTime(",
+                                   "    private static func installLateMinimizeWatch("])
           + "}\nextension SwitcherActivationTests.Bridge {\n"
           + declaration("Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift", "    private enum FocusAttempt")
           .replace("private enum", "enum", 1)
@@ -715,6 +745,12 @@ def main():
               "    private struct PreviewTarget {",
               "    private static func bestWindowMatch(", "    private static func titlesMatch(",
               "    private static func frameDistance("])
+          + "}\nextension WindowPreviewPruneTests.Provider {\n"
+          + "".join(declaration(preview_provider, prefix).replace("private ", "", 1) for prefix in [
+              "    private func pruneCache(", "    private static func existingWindowIDs("])
+          + "}\nextension WindowPreviewPruneTests.Bridge {\n"
+          + declaration("Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift",
+                        "    static func allWindowIDs(")
           + "}\n")
     write("ScreenshotAttachedCapture.swift", "import AppKit\nimport ScreenCaptureKit\n"
           + "extension ScreenshotAttachedCaptureTests {\nenum Engine {\n"
@@ -800,6 +836,7 @@ def main():
           .replace("applyConfiguration(configuration, resuming:", "sendConfiguration(configuration, resuming:", 1)
           + declaration(fan_control, "    private func applyConfiguration(_ configuration:")
           .replace("private func applyConfiguration", "func sendConfiguration", 1)
+          + declaration(fan_control, "    private init()").replace("private init()", "func openedByMenuPanel()", 1)
           + "".join(declaration(fan_control, prefix, closing="}()").replace("@Published ", "", 1)
                     for prefix in ["    @Published private(set) var awaitingSystemControl:",
                                    "    @Published private(set) var interruption:"])
@@ -876,6 +913,7 @@ def main():
     if len(capture_limits) != 3:
         raise ValueError("Expected three clipboard capture limits")
     write("ClipboardCaptureRestore.swift", "import AppKit\nimport Foundation\nimport Combine\n"
+          + declaration(clipboard, "final class ClipboardHistoryWindowChanges:")
           + "extension ClipboardCaptureRestoreTests {\nfinal class Service: Fixture {\n"
           + pending_restore[0].replace("private ", "", 1)
           + "".join(capture_limits)
@@ -891,6 +929,7 @@ def main():
               "    private func promote(", "    private func touch(",
               "    private var firstRecentIndex:", "    private func normalizeEntryOrder(",
               "    private func insertPromoted("])
+          + declaration(clipboard, "    private func holdClosedWindow(").replace("private", "override", 1)
           + "func setEntries(_ values: [ClipboardHistoryEntry]) { entries = values }\n"
           + "}\n}\n")
     write("ClipboardCommandBarUpdates.swift", "import Combine\nimport Foundation\nextension ClipboardPreviewContract {\n"
@@ -936,6 +975,12 @@ def main():
                     .replace("    private ", "    ", 1) for prefix in [
                         "    func noteOwnInputSourceSwitch(", "    private func inputSourceChanged("])
           + "}\n")
+    menus = "Sources/Vorssaint/Services/CommandBar/CommandBarMenus.swift"
+    write("CommandBarMenusReading.swift", "import ApplicationServices\nimport Foundation\n"
+          + "extension CommandBarMenusContract {\n"
+          + declaration(menus, "struct CommandBarMenuItem {")
+          + declaration(menus, "enum CommandBarMenus {")
+          + "}\n")
     write("CommandBarKillProcessOrder.swift", "import Foundation\n"
           + "extension CommandBarKillProcessOrderContract {\nfinal class Service: Fixture {\n"
           + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarService.swift",
@@ -944,6 +989,10 @@ def main():
           + declaration("Sources/Vorssaint/Services/KillProcess/KillProcessService.swift",
                         "    var sortedEntries:")
           + "}\n")
+    write("CommandBarAppLoad.swift", "import Foundation\n"
+          + "extension CommandBarAppLoadContract {\nfinal class Service: Fixture {\n"
+          + declaration(bar, "    private func loadAppsIfNeeded(").replace("private func", "func", 1)
+          + "}\n}\n")
     write("CommandBarTermination.swift", "import AppKit\nimport Foundation\n"
           + "extension CommandBarTerminationContract {\nfinal class Host: Fixture {\n"
           + declaration("Sources/Vorssaint/App/AppDelegate.swift", "    func applicationShouldTerminate(")
@@ -960,6 +1009,7 @@ def main():
           + declaration(ports, "    func refresh(")
           + declaration(ports, "    private static func snapshot(").replace("private static", "static", 1)
           + declaration(ports, "    private static func startTimes(").replace("private static", "static", 1)
+          + declaration(ports, "    private static func lsofPorts(").replace("private static", "static", 1)
           + "}\n}\n")
     write("URLCleanerPoll.swift", "import Foundation\n"
           + "extension RepositoryFeatureTests.URLCleanerPollHost {\n"
@@ -981,9 +1031,11 @@ def main():
                     for prefix in ["    private struct DiskMetadata {", "    private struct MountedVolume {",
                                    "    func sample(", "    private static func bestCounter(",
                                    "    private func metadata(", "    private func sortVolumes(",
-                                   "    private static func mountedVolumes(", "    private static func importantFree(",
+                                   "    private func mountedVolumes(", "    private func importantFree(",
+                                   "    private static func importantFree(",
                                    "    private static func positiveUInt(_ value: Int?)",
-                                   "    private static func positiveUInt(_ value: Int64?)"])
+                                   "    private static func positiveUInt(_ value: Int64?)",
+                                   "    private func lookUpMetadata("])
           + "}\n}\n"
           + declaration(disk_alerts, "struct DiskAlertGate")
           + "extension DiskCapacityTests.Delivery {\n"
@@ -1108,6 +1160,11 @@ def main():
           + declaration(feature_hub, "    func hubTitle(")
           + declaration(feature_hub, "    func hubDescription(")
           + "}\n")
+    write("CommandBarHighlight.swift", "import SwiftUI\n"
+          + "extension CommandBarFeatureTests.HighlightHost {\n"
+          + declaration("Sources/Vorssaint/UI/CommandBar/CommandBarView.swift", "    private func highlighted(")
+              .replace("private func", "static func", 1)
+          + "}\n")
     write("CommandBarCatalogBuild.swift", "import Foundation\n"
           + "extension CommandBarFeatureTests.CatalogBuildHost {\n"
           + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
@@ -1155,6 +1212,21 @@ def main():
           + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
                         "    static func selectionEntries(")
           + "}\n}\n")
+    write("CommandBarSoundMute.swift", "import AppKit\n"
+          + "extension CommandBarSoundMuteTests.CommandBarCatalog {\n"
+          + "static func build() -> [CommandBarEntry] {\n"
+          + "let bar = FeatureStrings.commandBar(.enUS)\nvar entries: [CommandBarEntry] = []\n"
+          + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
+                        "        if AppFeature.mixer.isAvailable, let muted")
+          + "return entries\n}\n"
+          + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
+                        "    static func readSoundMuted(")
+          + "}\nextension CommandBarSoundMuteTests.Bar {\n"
+          + "".join(declaration(bar, prefix).replace("private ", "", 1) for prefix in [
+              "    private func refreshSoundMute(", "    private func scheduleAnswerRefresh(",
+              "    private func beginPresentation(", "    private func freshFullEntry(",
+              "    func noteHubChange(", "    private func ensureCatalogIndexed("])
+          + "}\n")
     write("CommandBarBrightness.swift", "import AppKit\n"
           + "extension CommandBarFeatureTests.BrightnessHost {\n"
           + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
@@ -1209,8 +1281,8 @@ def main():
         ("NSHomeDirectory()", "fixtureHome.path"),
         ("UninstallerSupport.searchFolders(", "fixtureFolders("),
         ("roots: spotlightRoots(home: home)", "roots: []"),
-        ("!codeSignatureIsValid(at: appURL)", "fixtureGroups[appURL] == nil"),
-        ("= codeSigningIdentity(at:", "= fixtureSigningIdentity(at:"),
+        ("fm.enumerator(at: appURL", "fixtureEnumerator(fm, at: appURL"),
+        ("codeSigningIdentity(at:", "fixtureSigningIdentity(at:"),
         ("fm.trashItem(at: item.url, resultingItemURL: nil)", "moveToFixtureTrash(item.url)"),
     ]:
         if system not in trash_model:
@@ -1561,6 +1633,7 @@ def main():
           + "                           _ callback: AudioObjectPropertyListenerProc, _ client: UnsafeMutableRawPointer?) {}\n"
           + "private var pendingOutputAdjustment: OutputAdjustment?\nprivate var outputWriteInFlight: OutputAdjustment?\n"
           + "let outputControlLock = NSLock()\nvar outputControlLifetime = UUID()\nvar outputKeyGeneration = 0\nvar nativeOutputKeyLifetime: UUID?\nlet halQueue = Queue()\n"
+          + "var refresh = MixerRefreshCoordinator()\n"
           + "var controlRefreshes: [AudioObjectID] = []\nvar listenerRefreshes = 0\n"
           + "static let outputControlListenerCallback: AudioObjectPropertyListenerProc = { _, _, _, _ in noErr }\n"
           + "var listenerClient: UnsafeMutableRawPointer? { nil }\n"
@@ -1580,7 +1653,7 @@ def main():
             .replace("guard AudioObjectHasProperty(device, &address) else { continue }", "")
             .replace("AudioObjectAddPropertyListener(", "addControlListener(")
           + declaration(mixer, "    private func removeOutputControlListeners(")
-            .replace("AudioObjectRemovePropertyListener(", "removeControlListener(")
+            .replace("AudioObjectRemovePropertyListener(", "self.removeControlListener(")
           + "func selectOutput(_ device: AudioObjectID?, volume: Double?, muted: Bool?, uid: String = UUID().uuidString) {\n"
           + "currentOutputDeviceUID = device == nil ? nil : uid\n"
           + "applyOutputControlSnapshot(device: device, nativeVolumeSteps: Self.volumeStepsNeedNativeKeys(for: device),\n"
@@ -1610,6 +1683,14 @@ def main():
           + declaration("Sources/Vorssaint/UI/MenuPanel/MixerSection.swift", "    private func setSystemOutputVolume(")
             .replace("private func", "func", 1)
           + "}\n")
+    wake = "".join(declaration(mixer, prefix).replace("private ", "", 1) for prefix in [
+        "    private var outputControlListenerDevice:", "    private func subscribeToOutputControls(",
+        "    private func removeOutputControlListeners(", "    private func applyOutputControlSnapshot("])
+    wake += declaration(mixer, "    private static let outputVolumeSelectors:", closing="]").replace("private ", "", 1)
+    for operation in ("HasProperty", "AddPropertyListener", "RemovePropertyListener"):
+        wake = wake.replace("AudioObject" + operation + "(", "HAL." + operation + "(")
+    write("MixerWakeListeners.swift", "import AudioToolbox\nimport Foundation\n"
+          + "extension MixerWakeListenerTests {\nfinal class Mixer: Fixture {\n" + wake + "}\n}\n")
     write("MixerHeadphonesDisconnect.swift", "import CoreAudio\nimport Foundation\n"
           + "extension MixerHeadphonesDisconnectContract.Mixer {\n"
           + "".join(declaration(mixer, prefix).replace("private ", "", 1) for prefix in [
@@ -1793,7 +1874,7 @@ def main():
           + "final class Service {\nlet workQueue = DispatchQueue(label: \"app-updates.contract\")\n"
           + "let clock = Clock()\nstatic let ownPackageTokens: Set<String> = [\"vorssaint\", \"vorssaint@beta\", \"vorssaint-beta\"]\n"
           + "static let onlineCatalogCacheLifetime: TimeInterval = 60 * 60\n"
-          + "var onlineCatalogCache: (loadedAt: Foundation.Date, entries: [AppUpdatesSupport.CatalogEntry])?\n"
+          + "var onlineCatalogCache: (loadedAt: Foundation.Date, entries: [AppUpdatesSupport.CatalogEntry], validators: [String: String])?\n"
           + "lazy var catalogSession = URLSession(configuration: URLSessionConfiguration.ephemeral)\n"
           + declaration(updates, "    private struct SourceResult {").replace("private struct", "struct", 1)
           + declaration(updates, "    private func publisherFindings(").replace("private func", "func", 1).replace("Date()", "self.clock.now()")
@@ -1858,6 +1939,15 @@ def main():
     write("QuickTogglesAlert.swift", "import AppKit\nextension QuickTogglesAlertTests {\nfinal class Host: Fixture {\n"
           + declaration("Sources/Vorssaint/Services/QuickTools/QuickTogglesService.swift", "    func emptyTrash()")
           + "}\n}\n")
+    toggles = "Sources/Vorssaint/Services/QuickTools/QuickTogglesService.swift"
+    write("EjectCaption.swift", "import Combine\nimport Foundation\nextension EjectCaptionTests {\n"
+          + "final class Service: ServiceState {\n"
+          + "@Published var ejectableVolumeCount: Int?\nvar volumeCount = MixerRefreshCoordinator()\n"
+          + declaration(toggles, "    func refreshEjectableVolumeCount()")
+          + "}\nstruct Row {\nlet toggles: Service\nlet l10n = Localized()\n"
+          + "var caption: String { ejectCaption(QuickToggleFeatureStrings()) }\n"
+          + declaration("Sources/Vorssaint/UI/MenuPanel/QuickTogglesSection.swift", "    private func ejectCaption(")
+          + "}\n}\n")
     quit_panel = "Sources/Vorssaint/Services/QuickTools/QuitAppsPanelController.swift"
     quit_service = "Sources/Vorssaint/Services/QuickTools/QuickTogglesService.swift"
     write("QuitAppsRuntime.swift", "import AppKit\nimport Carbon.HIToolbox\nimport Combine\nimport SwiftUI\n"
@@ -1881,6 +1971,12 @@ def main():
           + declaration("Sources/Vorssaint/UI/OverlayPanel.swift", "class OverlayPanel:"))
     shelf = "Sources/Vorssaint/Services/Shelf/ShelfService.swift"
     shelf_tiles = "Sources/Vorssaint/UI/Shelf/ShelfTilesView.swift"
+    write("ShelfPastedPNG.swift", "import AppKit\n\nextension ShelfPastedPNGTests {\nfinal class Service: State {\n"
+          + "static let contentThumbnailPointSize: CGFloat = 64\n"
+          + "".join(declaration(shelf, prefix).replace("private func", "func", 1)
+                    for prefix in ["    struct Item:", "    private func imageItem(", "    private func pngItem(",
+                                   "    private func singlePasteboardItems("])
+          + "}\n}\n")
     write("ShelfDragCompletion.swift", "import AppKit\n\nextension ShelfDragCompletionContract {\n"
           + "final class Service {\nstatic var shared = Service()\n"
           + declaration(shelf, "    struct Item:")
@@ -1933,6 +2029,8 @@ def main():
           + declaration(shelf_tiles, "    private static func revealIfNeeded(")
           + declaration(shelf_tiles, "    static func rebuildTiles(")
           + "}\nfinal class Tile: TileState {\n"
+          + next(line for line in (ROOT / shelf_tiles).read_text().splitlines(keepends=True)
+                 if line.startswith("    fileprivate var holdsGesture:"))
           + declaration(shelf_tiles, "    fileprivate func updateContent(")
           + declaration(shelf_tiles, "    override func mouseDown(", scope="final class ShelfTileView:")
               .replace("override func", "func", 1)
@@ -1985,6 +2083,17 @@ def main():
               "    func setSelectedZoomFocus(", "    private func applyDuringInteraction(",
               "    func beginPickingBlurArea(", "    func endPickingBlurArea("])
           + "}\n}\n")
+    editor_view = "Sources/Vorssaint/UI/Recorder/RecorderEditorView.swift"
+    write("RecorderPlayheadViews.swift", "import AppKit\nimport SwiftUI\nextension RecorderPlayheadTests {\n"
+          + declaration(recorder, "final class RecorderPlayhead:").replace("fileprivate(set) ", "", 1)
+          + "final class RecorderEditorModel: EditorState {\nlet playhead = RecorderPlayhead()\n"
+          + "override var currentPosition: Double { currentTime }\nfunc tick(_ time: Double) { currentTime = time }\n"
+          + declaration(recorder, "    private(set) var currentTime:")
+          + declaration(recorder, "    func commitZoomEdit(")
+          + "}\n"
+          + "".join(declaration(editor_view, "private struct " + name).replace("private struct", "struct", 1)
+                    for name in ["PlayheadTimeLabel:", "PlayheadLine<", "Filmstrip:", "ClickRuler:"])
+          + "}\n")
     write("NotchVolumeFeedback.swift", "import Foundation\nimport Combine\n"
           + "extension NotchVolumeFeedbackTests {\nfinal class Service: State {\n"
           + declaration(notch, "    private struct NativeVolumeKey {")
@@ -2047,9 +2156,8 @@ def main():
           + "final class UpdateService: ObservableObject {\nstatic let shared = UpdateService()\n"
           + declaration(update, "    enum State:")
           + "@Published var state: State = .idle\n}\n"
-          + "final class L10n: ObservableObject {\nstatic let shared = L10n()\n@Published var language = AppLanguage.enUS\n"
-          + declaration("Sources/Vorssaint/Core/Localization.swift", "    var s: Strings")
-          + "}\nfinal class Service: State {\n"
+          + declaration("Sources/Vorssaint/Core/Localization.swift", "final class L10n:")
+          + "final class Service: State {\n"
           + declaration(notch, "    func showUpdate()")
           + "}\n"
           + declaration(update_view, "struct NotchUpdateControl:")
@@ -2404,6 +2512,21 @@ def main():
           + declaration(notch, "    private func syncShortcut()").replace("private func", "func", 1)
               .replace("NotchSupport.holdsShortcut()", "NotchSupport.holdsShortcut(in: ReviewDefaults.current)")
           + "}\n}\n")
+    write("ShelfDropThumbnails.swift", "import AppKit\nimport UniformTypeIdentifiers\n\nextension ShelfDropThumbnailTests {\n"
+          + "final class Service: State {\nstatic let contentThumbnailPointSize: CGFloat = 64\n"
+          + "".join(declaration(shelf, prefix) for prefix in [
+              "    struct Item:", "    private enum ContentThumbnailKind", "    private func fileItem(",
+              "    private static func contentThumbnailKind(", "    private static func decodesCheaplyInline(",
+              "    private func items(from item:", "    private func singlePasteboardItems(",
+              "    func fileURLs(from", "    private func unique("])
+          + declaration(shelf, "    private func items(from pasteboard:").replace("private func", "func", 1)
+          + declaration(shelf, "    private func startContentThumbnails(").replace("private func", "func", 1)
+          + "private func patchContentThumbnail(for url: URL, id: UUID, kind: ContentThumbnailKind) { patched.append(url) }\n"
+          + "func gifData(from pasteboard: NSPasteboard) -> Data? { nil }\nfunc gifItem(for data: Data) -> Item? { nil }\n"
+          + "func pngItem(for data: Data) -> Item? { nil }\n"
+          + "func imageItem(for image: NSImage) -> Item? { nil }\nfunc linkItem(for url: URL) -> Item { textItem(for: url.host ?? \"\")! }\n"
+          + "func textItem(for string: String) -> Item? { Item(payload: .text(string), title: string, icon: NSImage(), isImage: false) }\n"
+          + "}\n}\n")
     write("ShelfDropRouting.swift", "import AppKit\n\nextension ShelfDropRoutingContract {\n"
           + declaration(canvas, "struct NotchFileDropActions {")
           + declaration("Sources/Vorssaint/Services/Notch/NotchFileToolsService.swift", "struct NotchMediaSession:")
@@ -2574,6 +2697,25 @@ def main():
           + "}\nfinal class FileView: HeightState {\n"
           + declaration("Sources/Vorssaint/UI/Notch/NotchFilesView.swift", "    private func mediaHeightChanged(").replace("private func", "func", 1)
           + "}\n}\n")
+    media_service = "Sources/Vorssaint/Services/Media/MediaService.swift"
+    write("MediaProgress.swift", "import AppKit\nimport SwiftUI\n\nextension MediaProgressTests {\n"
+          + "".join(declaration(media_service, prefix).replace("fileprivate(set) ", "") for prefix in [
+              "struct MediaImageBatchItemResult:", "struct MediaResult:", "enum MediaFailure:",
+              "enum MediaServiceState:", "final class MediaExportProgress:", "final class MediaServiceActivity:",
+              "final class MediaWorkspaceSelection:"])
+          + "final class Service: ServiceState, ObservableObject {\n@Published var state = MediaServiceState.idle\n"
+          + "var workspace: MediaWorkspaceSelection?\nlet activity = MediaServiceActivity()\n"
+          + declaration(media_service, "    private func publish(").replace("private func", "func", 1)
+          + "}\nstruct Status: View, StatusFixtures {\n@ObservedObject var workspace: MediaWorkspaceSelection\n"
+          + "let compact = false\nlet localMessage: String? = nil\nlet l10n = Strings()\nlet redraw: () -> Void\n"
+          + "var body: some View {\nlet _ = redraw()\nstatusCard\n}\n"
+          + declaration(media_workspace, "    private var statusCard:").replace("private var", "@ViewBuilder var", 1)
+          + "}\n"
+          + declaration(media_workspace, "private struct MediaProgressReader<")
+          + "}\n"
+          + declaration(media_service, "private extension MediaServiceState {")
+              .replace("extension MediaServiceState", "extension MediaProgressTests.MediaServiceState", 1)
+          + "private extension View { func panelCard() -> some View { self } }\n")
     write("MediaDialogHost.swift", "import AppKit\n\nextension MediaDialogHostContract {\nstruct Dialogs {\n"
           + "let workspace: DialogState\nvar selectedTool: MediaTool { workspace.tool }\n"
           + "var inputURLs: [URL] { workspace.inputs }\nvar isRunning: Bool { workspace.running }\n"
@@ -2581,11 +2723,24 @@ def main():
           + declaration(media_workspace, "    private func pickFile(").replace("private func", "func", 1)
           + declaration(media_workspace, "    private static func runPanelModal(").replace("private static", "static", 1)
           + "}\n}\n")
+    write("MediaImagePreview.swift", "import AppKit\nimport SwiftUI\n\nextension MediaImagePreviewTests {\n"
+          + "struct Preview: View, PreviewFixtures {\n@ObservedObject var fixture: Fixture\nlet compact = false\n"
+          + "@State private var watermarkLogo: NSImage?\n@State private var inputPreview: (source: InputPreviewSource, image: NSImage?)?\n"
+          + "var inputURL: URL? { fixture.inputURL }\n"
+          + "var body: some View { imagePreviewSection }\n"
+          + declaration(media_workspace, "    private struct InputPreviewSource:")
+          + declaration(media_workspace, "    private var imagePreviewSection:")
+          + "}\n}\n")
     write("RecorderExportChip.swift", "import AppKit\nimport SwiftUI\n\nextension RecorderExportChipTests {\n"
           + "struct Chip: View {\n@ObservedObject var model: Model\nlet strings = Strings()\n"
           + "var exportProgressLabel: String { strings.exportingLabel }\n"
           + "var body: some View { exportProgressChip }\n"
           + declaration("Sources/Vorssaint/UI/Recorder/RecorderEditorView.swift", "    private var exportProgressChip:")
+          + "}\n"
+          + declaration("Sources/Vorssaint/UI/Recorder/RecorderEditorView.swift", "private struct ExportProgressBar:")
+          + declaration(recorder, "final class RecorderExportProgress:").replace("fileprivate(set) ", "", 1)
+          + "final class Model: ExportState {\nlet exportSteps = RecorderExportProgress()\n"
+          + declaration(recorder, "    private(set) var exportProgress:").replace("private(set) ", "", 1)
           + "}\n}\n")
     switcher = "Sources/Vorssaint/UI/Switcher/SwitcherView.swift"
     switcher_service = "Sources/Vorssaint/Services/Switcher/AppSwitcher.swift"
@@ -2713,6 +2868,14 @@ def main():
           + declaration(switcher_service, "    private var selectedItemID:")
           + declaration(switcher_service, "    private func applySearchFilter(")
           + "}\n")
+    write("SwitcherCardMotion.swift", "import AppKit\nimport SwiftUI\n"
+          + "extension SwitcherCardMotionTests {\n"
+          + "".join(declaration(switcher, "private " + prefix).replace("private ", "", 1)
+                    for prefix in ["enum SwitcherIconStyle {", "struct SwitcherHiddenAppBadge:",
+                                   "struct SwitcherIconTile:", "struct WindowCard:"])
+          + declaration("Sources/Vorssaint/UI/Switcher/ScrollingTitle.swift", "struct ScrollingTitle:")
+          + "}\n" + declaration(switcher, "private extension View {")
+            .replace("modifier(SwitcherHiddenAppBadge(", "modifier(SwitcherCardMotionTests.SwitcherHiddenAppBadge("))
     write("SwitcherSearchLayout.swift", "import AppKit\nimport SwiftUI\n"
           + "extension SwitcherSearchLayoutTests {\n"
           + declaration(switcher_service, "struct SwitcherGrid:")
@@ -2763,14 +2926,24 @@ def main():
     # The panel's tabs and the rows they hold, as shipped. PanelOrderItem is
     # declared once, in QuickLauncherBodies.swift above.
     menu_panel = "Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift"
+    write("MenuPanelClosedLists.swift", "import SwiftUI\nextension MenuPanelClosedListContract {\nfinal class Panel: Fixture {\n"
+          + declaration(menu_panel, "    private var metricPanel:").replace("private var", "var", 1)
+          + declaration(menu_panel, "    private func section(for id:").replace("private func", "@ViewBuilder func", 1)
+          + "}\n}\n")
     write("MenuPanelSectionGates.swift", "import Foundation\n\nextension MenuPanelSectionGateContract {\n"
           + declaration("Sources/Vorssaint/UI/MenuPanel/PanelLayout.swift", "enum PanelSectionID:")
           + "".join(declaration(menu_panel, prefix).replace("private enum", "enum", 1)
                     for prefix in ["private enum UtilityPanelItem:", "private enum ControlPanelItem:",
                                    "private enum ControlCategory:"])
           + declaration("Sources/Vorssaint/Services/QuickTools/QuickTogglesService.swift", "enum QuickToggleAction:")
+          + "}\nextension MenuPanelSectionGateContract.FanSymbol {\n"
+          + declaration(menu_panel, "    private var animates: Bool", scope="private struct FanCoolingSymbol:").replace("private var", "var", 1)
           + "}\n")
 
+    write("NotchSystemValue.swift", "import SwiftUI\nextension NotchSystemValueTests {\n"
+          + next(line for line in (ROOT / "Sources/Vorssaint/UI/Notch/NotchSystemView.swift").read_text().splitlines(keepends=True)
+                 if line.startswith("    private static let valueTransition =")).replace("private ", "", 1)
+          + "}\n")
     # The Developer probe's modes and argument check, outside its development-only file.
     probe = "Sources/Vorssaint/Support/NotchPresentationProbe.swift"
     write("NotchPresentationProbeArguments.swift", "import Foundation\n\nextension NotchPresentationProbeArgumentTests {\n"
@@ -2802,7 +2975,7 @@ def main():
                                    "    static func copyRecognizedText(",
                                    "    func receiveQRCapture(",
                                    "    private func recognize(", "    private func recognizeQR(",
-                                   "    func syncWithPreferences()",
+                                   "    func syncWithPreferences()", "    func prepareRecognition(",
                                    "    func suspend()", "    private func cancelSession()",
                                    "    enum Outcome:"])
           + declaration(screen_text, "    static func copyAndConfirm(")
@@ -2816,6 +2989,12 @@ def main():
           + declaration("Sources/Vorssaint/UI/MenuPanel/ClipboardEntryPreviewSidebar.swift", "    private func finishCopyText(")
               .replace("private func", "func", 1)
           + "}\n}\n")
+    entry_preview = "Sources/Vorssaint/UI/MenuPanel/ClipboardEntryPreviewSidebar.swift"
+    write("ClipboardFilesPreview.swift", "import AppKit\nimport SwiftUI\nextension ClipboardFilesPreviewTests.Sidebar {\n"
+          + declaration(entry_preview, "    private func contentScrollView(").replace("private func", "func", 1)
+          + declaration(entry_preview, "    private func multipleFilesPreview(")
+              .replace("    private func", "    @ViewBuilder\n    func", 1)
+          + "}\n")
     write("ScreenshotShareCompletion.swift", "import Foundation\n"
           + "extension ScreenshotShareCompletionTests {\nfinal class Controller: State {\n"
           + "".join(declaration(preview, prefix).replace("private func", "func", 1)
@@ -2865,6 +3044,8 @@ def main():
           + "}\n}\n")
     editor = "Sources/Vorssaint/Services/QuickTools/ScreenshotEditorController.swift"
     editor_view = "Sources/Vorssaint/UI/Screenshot/ScreenshotEditorView.swift"
+    write("ScreenshotEditorFooter.swift", "import SwiftUI\nextension ScreenshotEditorFooterTests {\n"
+          + declaration(editor_view, "struct ScreenshotEditorFooterLayout:") + "}\n")
     write("ScreenshotSpotlightEditing.swift", "import CoreGraphics\nimport Foundation\nimport SwiftUI\n"
           + "extension ScreenshotSpotlightEditingTests {\nfinal class Model: State {\n"
           + declaration(editor, "    @Published var spotlightDimStrength: CGFloat {")
@@ -3067,6 +3248,9 @@ def main():
           + "var cachedTint: NotchArtworkTint?\n"
           + declaration(music, "        let reader = NotchMusicPipeReader {")
           + "return reader\n}\n}\n}\n")
+    write("NotchMusicPipeReader.swift", "import Foundation\nextension NotchMusicPipeReaderTests {\n"
+          + declaration(music, "private final class NotchMusicPipeReader {").replace("private final", "final", 1)
+          + "}\n")
     write("NotchMusicControls.swift", "import AppKit\n\nextension NotchMusicCommandContract {\n"
           + "final class Service {\ntypealias Command = NotchPlaybackCommand\n"
           + "var playback: NotchPlayback?\nvar generation = UUID()\nvar queueRequest: UUID?\n"
@@ -3211,6 +3395,8 @@ def main():
           + declaration(brightness, "    private func writeExtendedBrightness(").replace("private func", "func", 1)
           + "}\n}\n")
 
+    write("KeepAwakeCountdown.swift", "import SwiftUI\n"
+          + declaration("Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift", "struct KeepAwakeCountdown<"))
     keep_awake = "Sources/Vorssaint/Services/KeepAwakeManager.swift"
     keep_awake_methods = [
         "    func refreshPasswordlessStatus(",
@@ -3591,7 +3777,7 @@ def main():
           + "".join(declaration("Sources/Vorssaint/Services/AgentUsage/AgentUsageService.swift", prefix)
                     .replace("private func", "func", 1)
                     .replace("func read(", "@discardableResult func read(", 1)
-                    for prefix in ["    private func start(", "    private func read(", "    private func filesChanged(",
+                    for prefix in ["    private func start(", "    private func apply(", "    private func read(", "    private func filesChanged(",
                                    "    private func pollOpenLogs("])
           + "}\n}\n")
 
@@ -3604,6 +3790,19 @@ def main():
                                    "    private func noteClaudeCheck(", "    private func networkChanged("])
           + "}\n}\n")
 
+    write("PanelActionDelays.swift", "import AppKit\nextension PanelActionDelayTests {\nfinal class Service {\nstatic var isInstalled: Bool { true }\n"
+          + "static func openSettings(at page: SettingsPage) { record(\"settings.\\(page)\") }\n"
+          + "".join(declaration("Sources/Vorssaint/Services/RadialMenu/RadialMenuService.swift", prefix)
+                    .replace("private func", "func", 1)
+                    .replace("tool.isRunnable()", "Self.isInstalled")
+                    .replace("action.feature.isAvailable", "Self.isInstalled")
+                    for prefix in ["    private func run(_ tool:",
+                                   "    private func run(_ action: RadialMenuQuickToggle)"])
+          + "}\nfinal class SnippetLibrary {\nvar promptedForAccessibility = true\n"
+          + "func hide() { record(\"hidden\") }\n"
+          + "".join(declaration("Sources/Vorssaint/Services/Snippets/SnippetLibraryService.swift", prefix)
+                    for prefix in ["    func insert(_ snippet:", "    private func postWhenModifiersReleased("])
+          + "}\n}\n")
     write("AgentUsagePolling.swift", "import Foundation\n"
           + "extension AgentUsagePollingTests {\nfinal class Host: Fixture {\n"
           + declaration("Sources/Vorssaint/Services/AgentUsage/AgentUsageService.swift",
@@ -3692,6 +3891,19 @@ def main():
           + mouse_refused.replace("private func tapWasRefused(", "func tapWasRefused(", 1)
           + "}\n}\n" + f'#sourceLocation(file: {json.dumps(checks)}, line: 1)\n'
           + (ROOT / checks).read_text() + "\n#sourceLocation()\n")
+    permissions = "Sources/Vorssaint/Core/Permissions.swift"
+    readers = [line.replace("private let", "let", 1)
+               for line in (ROOT / permissions).read_text().splitlines(keepends=True)
+               if line.startswith("    private let ") and "= PermissionReader(" in line]
+    if len(readers) != 3:
+        raise ValueError("Expected Screen Recording, camera and microphone readers in Permissions")
+    write("PermissionReads.swift", "import AVFoundation\n"
+          + "extension PermissionReadsTests {\nfinal class Service: Fixture {\n"
+          + "".join(readers)
+          + "".join(declaration(permissions, prefix).replace("private func", "func", 1) for prefix in [
+              "    private func refreshCameraPermission()", "    private func refreshMicrophonePermission()",
+              "    private func refreshActivePermissions()", "    func requestMicrophone("])
+          + "}\n}\n")
     hud = "Sources/Vorssaint/UI/QuitProtection/QuitProtectionHUD.swift"
     checks = "Tests/Fixtures/QuitProtectionHUDChecks.swift"
     write("QuitProtectionHUDBodies.swift",
@@ -3699,6 +3911,23 @@ def main():
           + (ROOT / hud).read_text() + "\n"
           + f'#sourceLocation(file: {json.dumps(checks)}, line: 1)\n'
           + (ROOT / checks).read_text() + "\n#sourceLocation()\n")
+
+    organizer = "Sources/Vorssaint/Services/ManagedDownloads/WhatsAppDownloadOrganizer.swift"
+    scope = "final class WhatsAppDownloadOrganizer:"
+    write("WhatsAppOrganizerUndo.swift", "import Foundation\nextension WhatsAppOrganizerUndoTests {\n"
+          + "enum UserDefaults {\n"
+          + 'static let standard = Foundation.UserDefaults(suiteName: "vorss.tests.whatsapp-undo")!\n}\n'
+          + declaration(organizer, "    struct Record:", scope)
+          + "".join(declaration(organizer, prefix, scope).replace("private ", "", 1) for prefix in (
+              "    private struct UndoTransaction:",
+              "    private static func loadUndoTransactions()",
+              "    private static func saveUndoTransactions(",
+              "    private static func recordMap(",
+              "    private static func affectedRecordPaths(",
+              "    private static func keepingAffectedRecords(",
+              "    private static func recordsAllowUndo(",
+              "    private static func recordsAfterUndo("))
+          + "}\n")
 
 
 if __name__ == "__main__":

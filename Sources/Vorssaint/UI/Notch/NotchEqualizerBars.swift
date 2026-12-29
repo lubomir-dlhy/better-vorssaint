@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import Combine
 import SwiftUI
 
 /// Decorative motion is stepped on the bars' own layers at a limited rate,
@@ -12,16 +13,16 @@ struct NotchEqualizerBars: View {
     var barWidth: CGFloat = 2.5
     var height: CGFloat = 14
     var tint: Color = .white
-    /// Band levels from 0 to 1 read from the player's audio. When present the
-    /// bars follow them instead of the stepped synthetic motion.
-    var live: [Double]? = nil
+    /// Band levels from 0 to 1 read from the player's audio. While they arrive
+    /// the bars follow them instead of the stepped synthetic motion.
+    var live: AnyPublisher<[Double]?, Never>? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let count = max(1, bars)
         NotchEqualizerBridge(animates: isPlaying && !reduceMotion, bars: count,
                              barWidth: barWidth, height: height, tint: NSColor(tint),
-                             levels: isPlaying && !reduceMotion ? live : nil)
+                             live: isPlaying && !reduceMotion ? live : nil)
             .frame(width: CGFloat(count) * barWidth + CGFloat(count - 1) * barWidth * 0.85,
                    height: height)
             // A hosted view has no baseline of its own, so beside text it
@@ -40,13 +41,13 @@ private struct NotchEqualizerBridge: NSViewRepresentable {
     let barWidth: CGFloat
     let height: CGFloat
     let tint: NSColor
-    let levels: [Double]?
+    let live: AnyPublisher<[Double]?, Never>?
 
     func makeNSView(context: Context) -> NotchEqualizerView { NotchEqualizerView() }
 
     func updateNSView(_ view: NotchEqualizerView, context: Context) {
         view.configure(animates: animates, bars: bars, barWidth: barWidth, height: height,
-                       tint: tint, levels: levels)
+                       tint: tint, levels: view.follow(live))
     }
 
     static func dismantleNSView(_ view: NotchEqualizerView, coordinator: ()) { view.stop() }
@@ -58,6 +59,7 @@ final class NotchEqualizerView: NSView {
     private var height: CGFloat = 0
     private var animates = false
     private var levels: [Double]?
+    private var liveLevels: AnyCancellable?
     private var visibilityObservers: [NSObjectProtocol] = []
     /// Each bar's swing: its lowest and highest height, how long it takes
     /// to rise, and how far into its swing it starts.
@@ -113,7 +115,25 @@ final class NotchEqualizerView: NSView {
         updateBars()
     }
 
+    /// Sets each reading straight onto the layers. Thirty a second through
+    /// SwiftUI cost several times what drawing the bars does.
+    func follow(_ live: AnyPublisher<[Double]?, Never>?) -> [Double]? {
+        guard let live else {
+            liveLevels = nil
+            return nil
+        }
+        if liveLevels == nil {
+            levels = nil
+            liveLevels = live.sink { [weak self] next in
+                self?.levels = next
+                self?.updateBars()
+            }
+        }
+        return levels
+    }
+
     func stop() {
+        liveLevels = nil
         animates = false
         levels = nil
         updateBars()

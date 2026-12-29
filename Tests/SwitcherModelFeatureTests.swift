@@ -511,6 +511,9 @@ enum SwitcherModelFeatureTests {
     }
 
     static func run(_ suite: TestSuite) {
+        let waited = (try? String(contentsOfFile: "Sources/Vorssaint/Services/Switcher/SwitcherWindowInventory.swift", encoding: .utf8)) ?? ""
+        suite.expect(waited.components(separatedBy: #""com.vorssaint.switcher.discovery", qos: .userInitiated"#).count == 2,
+                     "a window just opened reaches the switcher ahead of background work")
         SwitcherAccessibilitySnapshotTests.run(suite)
         SwitcherWindowTitleTests.run(suite)
         SwitcherFullscreenScopeTests.run(suite)
@@ -519,6 +522,7 @@ enum SwitcherModelFeatureTests {
         SwitcherQuickCommitTests.run(suite)
         SwitcherRememberedSelectionTests.run(suite)
         ScrollingTitleMotionTests.run(suite)
+        SwitcherCardMotionTests.run(suite)
         scrollNavigationChecks(suite)
         accessibilityPrefetchChecks(suite)
         secureInputRegressionChecks(suite)

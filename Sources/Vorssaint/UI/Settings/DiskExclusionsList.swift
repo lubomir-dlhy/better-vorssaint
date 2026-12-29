@@ -118,9 +118,7 @@ struct DiskExclusionsList: View {
             .volumeLocalizedNameKey,
             .volumeUUIDStringKey,
         ]
-        guard let urls = FileManager.default.mountedVolumeURLs(
-            includingResourceValuesForKeys: Array(keys),
-            options: [.skipHiddenVolumes]) else { return [] }
+        guard let urls = LocalVolumes.urls(for: keys) else { return [] }
         let currentExcluded = Set(protection.excludedVolumes.map { $0.lowercased() })
         var results: [String] = []
         for url in urls {

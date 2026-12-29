@@ -9,6 +9,75 @@ import CoreGraphics
 /// stand-in paste and a stand-in reading of the focused field. No key reaches
 /// the system, the clipboard is never touched and Accessibility is never asked.
 enum TextSnippetExpansionTests {
+    typealias RealSupport = TextSnippetSupport
+
+    /// The library's state around its production content code, with the
+    /// sorting and filtering counted.
+    class LibraryState: ObservableObject {
+        @Published var selectedID: UUID?
+        static var builds = 0
+
+        enum TextSnippetSupport {
+            typealias LibrarySection = RealSupport.LibrarySection
+            static func librarySections(_ snippets: [TextSnippet], query: String) -> [LibrarySection] {
+                builds += 1
+                return RealSupport.librarySections(snippets, query: query)
+            }
+            static func libraryRows(_ sections: [LibrarySection]) -> [TextSnippet] {
+                RealSupport.libraryRows(sections)
+            }
+        }
+    }
+
+    private static func runLibraryContent(_ suite: TestSuite) {
+        let words = ["Žilina", "zilina", "é", "e\u{301}", "item 10", "item 9", "", " ", "ß", "SS", "한글", "👩‍💻"]
+        var random = SystemRandomNumberGenerator()
+        func word() -> String { words.randomElement(using: &random)! }
+        func snippets(_ count: Int) -> [TextSnippet] {
+            (0..<count).map { _ in
+                var snippet = TextSnippet(name: word(), trigger: word(), replacement: word() + "\n" + word(),
+                                          folder: word())
+                snippet.enabled = Int.random(in: 0..<6, using: &random) > 0
+                snippet.showsInLibrary = Int.random(in: 0..<6, using: &random) > 0
+                return snippet
+            }
+        }
+
+        let library = Library()
+        // A subscriber reads during the change, before the new value is stored.
+        let early = library.objectWillChange.sink { _ = library.rows }
+        defer { early.cancel() }
+        var matches = true
+        for step in 0..<400 {
+            switch step % 4 {
+            case 0: library.snippets = snippets(Int.random(in: 0..<30, using: &random))
+            case 1: library.query = word()
+            case 2: library.query = ""
+            default: library.moveSelection(by: Int.random(in: -3...3, using: &random))
+            }
+            let expected = RealSupport.librarySections(library.snippets, query: library.query)
+            matches = matches && library.sections == expected && library.rows == RealSupport.libraryRows(expected)
+            if step % 4 == 1 || step % 4 == 2 {
+                matches = matches && library.selectedID == expected.first?.snippets.first?.id
+            }
+        }
+        suite.expect(matches, "the snippet library always shows what its snippets and search text produce")
+
+        library.snippets = (0..<40).map { TextSnippet(name: "item \($0)", trigger: ";\($0)", replacement: "x") }
+        library.query = "item"
+        LibraryState.builds = 0
+        for _ in 0..<20 {
+            library.moveSelection(by: 1)
+            _ = (library.rows, library.sections)
+        }
+        suite.expect(LibraryState.builds == 0 && library.selectedID == library.rows[20].id,
+                     "walking the snippet library with the arrows never sorts it again")
+        LibraryState.builds = 0
+        library.query = "item 1"
+        _ = (library.rows, library.sections)
+        suite.expect(LibraryState.builds == 1, "one keystroke in the snippet library sorts it once")
+    }
+
     static let syntheticMarker: Int64 = 1
     /// Everything the routine does, in order: "ask" when it reads the focused
     /// field's selection, "ask text" with the range when it reads the text
@@ -126,6 +195,7 @@ enum TextSnippetExpansionTests {
             PastePlainService.shared.holdsStandardPaste = false
         }
         defer { reset() }
+        runLibraryContent(suite)
         let completion = (range: NSRange(location: 6, length: 2), textLength: 8)
         let deletes = { (count: Int) in Array(repeating: "⌫", count: count) }
 

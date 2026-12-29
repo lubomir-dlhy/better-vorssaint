@@ -160,8 +160,18 @@ enum AgentLogParser {
     /// inside a string value, so a byte match is a safe first filter.
     static func contains(_ line: Data, _ needle: StaticString) -> Bool {
         line.withUnsafeBytes { bytes in
-            guard let base = bytes.baseAddress, bytes.count >= needle.utf8CodeUnitCount else { return false }
-            return memmem(base, bytes.count, needle.utf8Start, needle.utf8CodeUnitCount) != nil
+            let length = needle.utf8CodeUnitCount
+            guard let base = bytes.baseAddress, bytes.count >= length else { return false }
+            // Finding a rare byte first is many times faster than `memmem` on long tool output.
+            let anchor = (0..<length).first { [0x3A, 0x3C, 0x5B].contains(needle.utf8Start[$0]) } ?? 0
+            let end = bytes.count - (length - anchor - 1)
+            var position = anchor
+            while position < end,
+                  let found = memchr(base + position, Int32(needle.utf8Start[anchor]), end - position) {
+                if memcmp(found - anchor, needle.utf8Start, length) == 0 { return true }
+                position = base.distance(to: UnsafeRawPointer(found)) + 1
+            }
+            return false
         }
     }
 

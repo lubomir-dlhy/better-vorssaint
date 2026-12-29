@@ -290,10 +290,17 @@ final class DockPreviewService: ObservableObject {
             },
             closeWindow: {
                 guard currentSession === session, session.isCurrent else { return }
+                let requestedAt = ProcessInfo.processInfo.systemUptime
                 WindowActivator.closeWindowIncludingHiddenState(item) { [weak self] didClose in
                     guard didClose, let self, self.currentSession === session else { return }
                     if self.selectedWindowID == windowID {
                         self.selectedWindowID = nil
+                    }
+                    if SwitcherSupport.readsCloseEarly(requestedAt: requestedAt) {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + SwitcherSupport.earlyCloseReadDelay) { [weak self] in
+                            guard let self, self.currentSession === session else { return }
+                            self.finishClosing(item, windowID: windowID, attempt: -1)
+                        }
                     }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
                         guard let self, self.currentSession === session else { return }
@@ -973,7 +980,7 @@ final class DockPreviewService: ObservableObject {
         let refreshed = WindowEnumerator.listWindows(for: item.pid, maximumCount: 12)
         guard currentSession === session else { return }
         guard !refreshed.contains(where: { $0.windowID == windowID }) else {
-            guard attempt < 2 else { return }
+            guard (0..<2).contains(attempt) else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
                 guard let self, self.currentSession === session else { return }
                 self.finishClosing(item, windowID: windowID, attempt: attempt + 1)
@@ -1810,8 +1817,14 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
             },
             closeWindow: {
                 guard canUseTarget() else { return }
+                let requestedAt = ProcessInfo.processInfo.systemUptime
                 WindowActivator.closeWindowIncludingHiddenState(item) { [weak self] didClose in
                     guard didClose else { return }
+                    if SwitcherSupport.readsCloseEarly(requestedAt: requestedAt) {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + SwitcherSupport.earlyCloseReadDelay) { [weak self] in
+                            self?.finishClosing(item, windowID: windowID, attempt: -1)
+                        }
+                    }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
                         self?.finishClosing(item, windowID: windowID, attempt: 0)
                     }
@@ -1990,7 +2003,7 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
         let refreshed = WindowEnumerator.listWindows(for: item.pid, maximumCount: 12)
         guard !invalidated else { return }
         guard !refreshed.contains(where: { $0.windowID == windowID }) else {
-            guard attempt < 2 else { return }
+            guard (0..<2).contains(attempt) else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
                 self?.finishClosing(item, windowID: windowID, attempt: attempt + 1)
             }

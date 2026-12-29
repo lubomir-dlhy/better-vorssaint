@@ -8,6 +8,12 @@ import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Kept apart from the model, so a tick redraws the playhead and not the
+/// whole editor.
+final class RecorderPlayhead: ObservableObject {
+    @Published fileprivate(set) var time: Double = 0
+}
+
 /// What the editor view watches. Holds the document, the player and the
 /// filmstrip; every change goes through here so undo has one thing to record.
 final class RecorderEditorModel: ObservableObject, BackdropEditing {
@@ -27,11 +33,19 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     let player: AVPlayer
 
     @Published private(set) var duration: Double = 0
-    @Published private(set) var currentTime: Double = 0
+    let playhead = RecorderPlayhead()
+    private(set) var currentTime: Double {
+        get { playhead.time }
+        set { playhead.time = newValue }
+    }
     @Published private(set) var isPlaying = false
     @Published private(set) var thumbnails: [CGImage] = []
     @Published private(set) var isExporting = false
-    @Published private(set) var exportProgress: Double = 0
+    let exportSteps = RecorderExportProgress()
+    private(set) var exportProgress: Double {
+        get { exportSteps.fraction }
+        set { exportSteps.fraction = newValue }
+    }
     @Published private(set) var exportPhase: ExportPhase = .saving
     /// The last file this recording produced. Kept so the editor can hand it
     /// over: a HUD naming a folder is not the same as giving somebody the file.
@@ -915,6 +929,9 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         guard let snapshot = interactionSnapshot else { return }
         interactionSnapshot = nil
         guard snapshot != document else { return }
+        // The document stopped changing before this, so nothing else would
+        // tell the undo button.
+        objectWillChange.send()
         undoStack.append(snapshot)
         redoStack.removeAll()
         persist()
@@ -1464,6 +1481,12 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         exporter?.cancel()
         shareTask?.cancel()
     }
+}
+
+/// Kept apart from the model, so a step redraws the progress bar and not the
+/// whole editor.
+final class RecorderExportProgress: ObservableObject {
+    @Published fileprivate(set) var fraction: Double = 0
 }
 
 /// Owns the editor window. Same shape as the screenshot editor so the two

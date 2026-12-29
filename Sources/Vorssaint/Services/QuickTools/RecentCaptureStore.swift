@@ -33,7 +33,8 @@ struct RecentCaptureEntry: Codable, Equatable, Identifiable {
 
     var recordingURL: URL? {
         guard let recordingPath else { return nil }
-        return URL(fileURLWithPath: recordingPath)
+        // Without the hint the initializer reads the disk, once per row drawn.
+        return URL(fileURLWithPath: recordingPath, isDirectory: false)
     }
 }
 

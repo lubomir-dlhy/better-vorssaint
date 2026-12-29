@@ -61,6 +61,7 @@ struct MetricsTests {
             ("app-management", {
                 AppManagementFeatureTests.run(suite)
                 DiskImageHomebrewTests.run(suite)
+                WhatsAppOrganizerUndoTests.run(suite)
                 AppUsageMeasurementTests.run(suite)
             }),
             ("window-layout", { WindowLayoutFeatureTests.run(suite) }),
@@ -162,6 +163,7 @@ struct MetricsTests {
                 FeatureCatalogTests.run(suite)
                 PermissionScopeTests.run(suite)
                 MenuPanelSectionGateContract.run(suite)
+                MenuPanelClosedListContract.run(suite)
                 StartupGatingTests.run(suite)
             }),
             ("shortcut-clearing", { ShortcutClearingTests.run(suite) }),
@@ -272,6 +274,7 @@ struct MetricsTests {
                 AXHiddenSpaceLookupTests.run(suite)
                 SwitcherWindowCloseTests.run(suite)
                 WindowServerCaptureContract.run(suite)
+                WindowPreviewPruneTests.run(suite)
             }),
             ("keep-awake", {
                 KeepAwakeCatalogContract.run(suite)

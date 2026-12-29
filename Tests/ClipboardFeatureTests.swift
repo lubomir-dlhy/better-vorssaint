@@ -63,8 +63,9 @@ enum ClipboardFeatureTests {
         var shelfSlideGeneration = 0
         var shelfIsSlidingOut = false
         var shelfDepartureWork: [() -> Void] = []
+        var presentations = 0
         func ensurePanel() -> NSPanel { openingPanel }
-        func rememberPasteTarget() {}
+        func rememberPasteTarget() { presentations += 1 }
         func clearQuickBatchSelection() {}
         func resetQuickSelection() {}
         func installKeyMonitor(for panel: NSPanel) {}
@@ -424,7 +425,10 @@ enum ClipboardFeatureTests {
             workspace.accessibilityDisplayShouldReduceMotion = layout == .cards
             let keyRequests = panel.keyRequests
             panel.level = .normal
+            let presentations = host.presentations
             host.showHistoryWindow()
+            suite.expect(host.presentations == presentations + 1,
+                         "every opening presents the \(layout) anew, which draws the copies made while it was closed")
             suite.expect(!panel.allowsFrameBelowScreen && !host.shelfIsSlidingOut,
                          "reopening without a slide immediately restores the screen constraint")
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.4))
@@ -465,10 +469,45 @@ enum ClipboardFeatureTests {
                      "a new presentation accepts a fresh single-click paste")
     }
 
+    /// The closed Settings window keeps its last page, which must not redraw
+    /// for every copy and must be up to date when it opens again.
+    private static func settingsPageChanges(_ suite: TestSuite) {
+        final class History: ObservableObject { @Published var copies = 0 }
+        let history = History()
+        let window = CurrentValueSubject<Bool, Never>(false)
+        let changes = SettingsPageChanges(history.objectWillChange, visible: window)
+        var redraws = 0
+        let watching = changes.objectWillChange.sink { redraws += 1 }
+        defer { watching.cancel() }
+
+        window.send(true)
+        suite.expect(redraws == 0, "opening Settings with nothing missed redraws nothing")
+        for _ in 1...3 { history.copies += 1 }
+        suite.expect(redraws == 3, "the visible Settings page follows every copy")
+        window.send(false)
+        for _ in 1...25 { history.copies += 1 }
+        suite.expect(redraws == 3, "the closed Settings page redraws for no copy")
+        window.send(true)
+        suite.expect(redraws == 4, "opening Settings brings the page up to date once")
+        window.send(false)
+        window.send(true)
+        suite.expect(redraws == 4, "reopening Settings with nothing missed redraws nothing")
+        history.copies += 1
+        suite.expect(redraws == 5, "the reopened Settings page follows copies again")
+
+        let page = (try? String(contentsOfFile: "Sources/Vorssaint/UI/Settings/ClipboardSettings.swift",
+                                encoding: .utf8)) ?? ""
+        suite.expect(page.contains("SettingsPageChanges(ClipboardHistoryService.shared.objectWillChange)")
+                     && !page.contains("@ObservedObject private var history"),
+                     "the Clipboard page follows the history only while Settings can be seen")
+    }
+
     static func run(_ suite: TestSuite) {
         ClipboardSensitiveTextPreferenceTests.run(suite)
+        settingsPageChanges(suite)
         cardClicks(suite)
         ClipboardPlainPasteTests.run(suite)
+        ClipboardFilesPreviewTests.run(suite)
         ClipboardPreviewContract.run(suite)
         ClipboardCaptureRestoreTests.run(suite)
         let source = SourceHost()
@@ -601,6 +640,46 @@ enum ClipboardFeatureTests {
         suite.expect(ClipboardHistorySearch.rankedIndexes(candidates: clipboardCandidates,
                                                     matching: "missing") == [],
                "clipboard search returns no results for unmatched terms")
+
+        // Awkward neighbors around ASCII letters must match as the Character search does.
+        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
+        func random(_ bound: Int) -> Int {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
+            return Int(seed % UInt64(bound))
+        }
+        let pieces = ["a", "b", "e", "k", "ab", "ke", " ", " ", "\t", "\r", "\u{0}", ";", "`", "=", "1",
+                      "\u{301}", "\u{338}", "\u{200D}", "\u{FE0F}", "\u{20E3}", "\u{AD}", "\u{600}", "é", "ß", "ﬁ", "İ", "Ａ", "ď", "漢", "한", "ก็", "नि", "👨‍👩‍👧", "🇸🇰"]
+        let ordinary = ["a", "b", "e", "k", "ab", "ke", " ", " ", ";", "1", "é", "ß", "ď", "漢", "한"]
+        func text(_ pieces: [String], _ length: Int) -> String {
+            (0..<length).map { _ in pieces[random(pieces.count)] }.joined()
+        }
+        let awkwardTexts = (0..<300).map { _ in text(pieces, random(24)) }
+        let ordinaryTexts = (0..<300).map { _ in text(ordinary, random(24)) }
+        let candidates = ordinaryTexts.enumerated().map {
+            ClipboardHistorySearchCandidate(index: $0.offset, text: $0.element, isPinned: $0.offset % 9 == 0)
+        }
+        var mismatches: [String] = []
+        for _ in 0..<200 {
+            let needle = text(pieces, 1 + random(4))
+            for text in awkwardTexts where ClipboardHistorySearch.foldedContains(text, needle) != text.contains(needle) {
+                mismatches.append("\(needle.debugDescription) in \(text.debugDescription)")
+            }
+            let query = text(ordinary, 1 + random(4))
+            let ranked = ClipboardHistorySearch.rankedIndexes(candidates: candidates, matching: query)
+            let expected = ordinaryTexts.indices.filter { ClipboardHistorySearch.matches(ordinaryTexts[$0], query: query) }
+            if ranked.sorted() != expected { mismatches.append(query.debugDescription) }
+        }
+        suite.expect(mismatches.isEmpty, "byte search agrees with Character search: \(mismatches.prefix(3))")
+        let plainFolds = (0..<50).map { "entry \($0) " + String(repeating: "plain words ", count: 100) }
+        let slowSearches = plainFolds.reduce(0) { count, text in
+            count + ["e", "words", "entry 7", "missing"].filter {
+                ClipboardHistorySearch.byteMatch(text, $0) == nil
+            }.count
+        }
+        suite.expect(slowSearches == 0, "ASCII entries never need the Character search, got \(slowSearches)")
+        suite.expect(ClipboardHistorySearch.byteMatch("漢字 text", "missing") == false
+                     && ClipboardHistorySearch.byteMatch("cafe\u{301}", "cafe") == nil,
+                     "a miss skips the Character search and a hit beside a combining mark asks for it")
 
         // MARK: Clipboard JSON preview
 
@@ -2169,6 +2248,7 @@ enum ClipboardFeatureTests {
                         url,
                         "a single scheme-less URL with encoded whitespace still restores its scheme")
         }
+        hugeText(suite)
 
         ClipboardHistoryWriteTests.run(suite)
         ClipboardHistoryImageEditorTests.run(suite)
@@ -2405,6 +2485,11 @@ enum ClipboardPreviewContract {
         var filterCache: [ClipboardHistorySearchSurface: ClipboardHistorySearchResults] = [:]
         var deferredSearchWork: [ClipboardHistorySearchSurface: Task<Void, Never>] = [:]
         let objectWillChange = PassthroughSubject<Void, Never>()
+        var windowIsHeld = false
+        func holdClosedWindow() -> () -> Void {
+            windowIsHeld = true
+            return { self.windowIsHeld = false }
+        }
         var pendingWrite: ((Bool) -> Void)?
         func writeToPasteboard(_ list: [ClipboardHistoryEntry], completion: @escaping (Int?) -> Void) {
             pendingWrite = { completion($0 ? 12 : nil) }
@@ -2946,9 +3031,11 @@ enum ClipboardPreviewContract {
         let corpus = partials + [pinnedDeep, improved, tied]
         rankedService.setEntries(corpus)
         var completedSurfaces = Set<ClipboardHistorySearchSurface>()
+        var priorities = Set<UInt8>()
         for surface in [panelSurface, .commandBar] {
             let instant = rankedService.filteredEntries(matching: "needle", surface: surface) {
                 completedSurfaces.insert(surface)
+                priorities.insert(Task.basePriority?.rawValue ?? 0)
             }
             suite.expect(!instant.contains(pinnedDeep) && instant.contains(improved),
                          "a search returns prefix matches immediately before ranking the full documents")
@@ -2957,6 +3044,7 @@ enum ClipboardPreviewContract {
         while completedSurfaces.count < 2 && Date() < rankedDeadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         }
+        suite.expect(priorities == [TaskPriority.userInitiated.rawValue], "a typed search does not wait behind other apps' work")
         let whole = corpus.enumerated().map { ClipboardHistorySearchCandidate(index: $0.offset, text: $0.element.text,
                                                                               isPinned: $0.element.isPinned, limit: .max) }
         let expected = ClipboardHistorySearch.rankedIndexes(candidates: whole, matching: "needle").map { corpus[$0].id }
@@ -2985,5 +3073,54 @@ enum ClipboardPreviewContract {
         deepService.setEntries([shortNote, documentEntry])
         suite.expect(deepService.filteredEntries(matching: "nginx").map(\.id) == [shortNote.id, documentEntry.id],
                      "an indexed match keeps its place above the deferred one")
+    }
+}
+
+extension ClipboardFeatureTests {
+    /// The size limit and the link checks answer as they did when they read
+    /// the whole text, without reading all of a huge one.
+    fileprivate static func hugeText(_ suite: TestSuite) {
+        let pieces = ["a", "é", "e\u{301}", "👨‍👩‍👧‍👦", "\r\n", "日", "\n"]
+        suite.expect((0..<600).allSatisfy { seed in
+            let text = (0..<(seed % 23)).map { pieces[(seed / 9 + $0 * $0) % pieces.count] }.joined()
+            return (0...9).allSatisfy { ClipboardHistoryEditing.fits(text, limit: $0) == (text.count <= $0) }
+        }, "the text limit counts characters exactly, at and around the limit")
+
+        func isLink(_ text: String) -> Bool {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.contains(where: \.isWhitespace), let url = URL(string: trimmed),
+                  let scheme = url.scheme?.lowercased() else { return false }
+            return (scheme == "http" || scheme == "https") && url.host != nil
+        }
+        func isCleanable(_ text: String) -> Bool {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.contains(where: \.isWhitespace), let parts = URLComponents(string: trimmed),
+                  let scheme = parts.scheme?.lowercased() else { return false }
+            return (scheme == "http" || scheme == "https") && parts.host != nil && parts.url != nil
+        }
+        let copies = ["http://a.example", "HTTPS://A.example/x?q=1", "hTtp://a.example/é", " \n\thttps://a.example/\n", "http", "http:",
+                      "https://", "http:a", "httpx://a.example", "ftp://a.example", "data:text/plain,http://a.example", "//a.example",
+                      "\"https://a.example\"", "\u{FEFF}https://a.example", "\u{200B}https://a.example", "http\u{301}://a.example",
+                      "ｈttp://a.example", "h", "", " ", "http://a.example b", "mailto:http@a.example", "https://日本.example/道"]
+        for copy in copies {
+            let read = ClipboardHistoryPasteboardText.preferredText(webURLString: copy, plainText: nil)
+            suite.expect((read != nil) == isLink(copy), "a copied address is still told from other text: \(copy.debugDescription)")
+            suite.expect((URLCleaning.clean(copy) != nil) == isCleanable(copy), "the link cleaner still takes the same addresses: \(copy.debugDescription)")
+        }
+
+        func seconds(_ work: () -> Bool, _ message: String) -> Double {
+            let start = DispatchTime.now().uptimeNanoseconds
+            suite.expect(work(), message)
+            return Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9
+        }
+        let token = String(repeating: "QUJDREVGR0hJSktMTU5PUFFSU1RVVldY", count: 400_000)
+        let full = seconds({ !isLink(token) && token.count > ClipboardHistoryEditing.maxCharacters }, "a huge token is no link")
+        suite.expect(seconds({ ClipboardHistoryPasteboardText.preferredText(webURLString: nil, plainText: token) == token },
+                             "a huge token stays as copied") < full / 4, "a huge token is not parsed as a link")
+        suite.expect(seconds({ URLCleaning.clean(token) == nil }, "a huge token has nothing to clean") < full / 4,
+                     "the link cleaner does not parse a huge token")
+        let count = seconds({ token.count > ClipboardHistoryEditing.maxCharacters }, "a huge token is over the limit")
+        suite.expect(seconds({ !ClipboardHistoryEditing.fits(token) }, "a huge token does not fit") < count / 2,
+                     "counting stops at the limit")
     }
 }

@@ -889,6 +889,7 @@ private struct SwitcherIconTile: View {
                 .truncationMode(.tail)
                 .frame(width: labelWidth,
                        height: SwitcherIconRowLayout.iconTitleHeight)
+                .animation(nil, value: isSelected)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, SwitcherIconRowLayout.iconTileVerticalPadding)
@@ -1183,6 +1184,8 @@ private struct WindowCard: View {
                 }
                 .frame(height: SwitcherGridCard.titleHeight, alignment: .top)
                 .frame(maxWidth: SwitcherGridCard.titleWidth)
+                // Animating the weight would build a new font for every frame.
+                .animation(nil, value: isSelected)
             }
         }
         .padding(SwitcherGridCard.padding)

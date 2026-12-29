@@ -465,7 +465,7 @@ final class RecentCaptureService: ObservableObject {
             guard let self, let request, self.pendingCopy === request else { return }
             self.finishCopy(false, message: strings.copiedHUD)
         }
-        queue.async { [weak self, weak request] in
+        queue.async(qos: .userInitiated, flags: .enforceQoS) { [weak self, weak request] in
             guard let self, request != nil else { return }
             let source = entry.screenshotURL(in: self.root)
             let version = source.flatMap(RecentCaptureFileVersion.at)
@@ -524,7 +524,7 @@ final class RecentCaptureService: ObservableObject {
     }
 
     private func restoreScreenshot(_ entry: RecentCaptureEntry) {
-        queue.async { [weak self] in
+        queue.async(qos: .userInitiated, flags: .enforceQoS) { [weak self] in
             guard let self, let capture = self.loadScreenshot(entry) else {
                 DispatchQueue.main.async { [weak self] in
                     self?.remove(entry)

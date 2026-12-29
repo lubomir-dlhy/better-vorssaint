@@ -104,11 +104,12 @@ extension RecorderComposer {
                                                         document.zoomAmount))
 
         // The moment of the recording each finished frame shows.
+        let ranges = RecorderTimeline.keptRanges(trim: trim, cuts: cuts)
         var sourceTimes = [Double](repeating: 0, count: frames)
         for index in 0..<frames {
             sourceTimes[index] = RecorderTimeline.sourceTime(forOutput: Double(index) * step,
                                                              trim: trim,
-                                                             cuts: cuts)
+                                                             ranges: ranges)
         }
         func sourceIndex(_ time: Double) -> Int {
             min(max(0, Int((time * Double(frameRate)).rounded())), max(0, sourcePositions.count - 1))
@@ -136,10 +137,12 @@ extension RecorderComposer {
             var travelY = [Double](repeating: 0.5, count: frames)
             // `sourceTimes` is ascending, so each lookup walks its list once
             // across the loop instead of once per frame.
+            var zoomCursor = 0
             var focusCursor = 0
             for index in 0..<frames {
                 let time = sourceTimes[index]
-                let state = RecorderTimeline.zoomState(at: time, segments: segments)
+                let state = RecorderTimeline.zoomState(at: time, segments: segments,
+                                                       cursor: &zoomCursor)
                 amountTargets[index] = 1 + (state.amount - 1) * state.progress
                 // A zoom that was aimed by hand lands exactly where it was
                 // put; one left on automatic follows where the pointer was

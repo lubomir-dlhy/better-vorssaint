@@ -487,6 +487,8 @@ final class CommandBarService: ObservableObject {
         isPeekingHome = false
         farewell = .wink
         pendingKeys = []
+        // Asked first, so a prompt answer is there before the rows are built.
+        refreshSoundMute(for: id)
         return id
     }
 
@@ -1340,6 +1342,7 @@ final class CommandBarService: ObservableObject {
     /// an open bar stop offering a feature that is no longer there.
     func noteHubChange() {
         guard AppFeature.commandBar.isAvailable else { return }
+        CommandBarCatalog.cachedSoundMuted = CommandBarCatalog.readSoundMuted()
         rebuildCatalog()
         rebuildRunningEntries()
         if isVisible { refreshResults() }
@@ -1352,6 +1355,7 @@ final class CommandBarService: ObservableObject {
     /// built already name the same apps, and the next opening rebuilds them.
     private func ensureCatalogIndexed() {
         if entriesByStableKey.isEmpty {
+            CommandBarCatalog.cachedSoundMuted = CommandBarCatalog.readSoundMuted()
             rebuildCatalog()
             rebuildRunningEntries(apps: false)
         }
@@ -1452,6 +1456,7 @@ final class CommandBarService: ObservableObject {
     }
     private var builtEmojiInputs: EmojiInputs?
     private var micMuteChanges: AnyCancellable?
+    private let soundMuteQueue = DispatchQueue(label: "com.vorssaint.utils.commandbar.sound", qos: .userInitiated)
 
     private func rebuildCatalog(index: Bool = true) {
         if isVisible && AppFeature.micMute.isAvailable {
@@ -1487,6 +1492,9 @@ final class CommandBarService: ObservableObject {
     /// Global shortcuts need fresh runnable closures. This deliberately never
     /// borrows the title cache, whose entries are metadata and may be stale.
     private func freshFullEntry(forStableKey key: String) -> CommandBarEntry? {
+        if key == "action.soundMute" {
+            CommandBarCatalog.cachedSoundMuted = CommandBarCatalog.readSoundMuted()
+        }
         rebuildCatalog(index: false)
         rebuildRunningEntries(index: false)
         return indexableEntries.last { $0.stableKey == key }
@@ -3222,15 +3230,32 @@ final class CommandBarService: ObservableObject {
         appsLoading = true
         let listsUninstallable = AppFeature.uninstaller.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.uninstallerCommandBarEnabled)
+        let hasApps = !cachedApps.isEmpty
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let apps = SpotlightNames.enriching(InstalledApps.installedApplications(
-                includeSystemApplications: true,
-                includeBundledApplications: true,
-                spotlightPaths: Self.spotlightApplicationPaths()))
-            // The uninstall browse offers only what the uninstaller will
-            // take, and its check reads the disk for every app.
-            let uninstallable = listsUninstallable
-                ? UninstallerSupport.acceptedApplicationIDs(apps) : []
+            let (apps, uninstallable) = CommandBarAppScan.run(
+                waitsForSpotlight: hasApps,
+                spotlight: Self.spotlightApplicationPaths,
+                scan: { paths -> ([InstalledApps.InstalledApp], Set<String>) in
+                    let apps = SpotlightNames.enriching(InstalledApps.installedApplications(
+                        includeSystemApplications: true,
+                        includeBundledApplications: true,
+                        spotlightPaths: paths))
+                    // The uninstall browse offers only what the uninstaller will
+                    // take, and its check reads the disk for every app.
+                    return (apps, listsUninstallable ? UninstallerSupport.acceptedApplicationIDs(apps) : [])
+                },
+                showFolderApps: { apps, uninstallable in
+                    DispatchQueue.main.async {
+                        guard let self, AppFeature.commandBar.isAvailable, self.cachedApps.isEmpty else { return }
+                        self.cachedApps = apps
+                        self.uninstallableAppIDs = uninstallable
+                        self.rebuildRunningEntries()
+                        guard self.presentationLifecycle.acceptsSharedCacheCompletion(
+                            startedBy: id, currentID: self.presentationID,
+                            isVisible: self.isVisible) else { return }
+                        self.refreshResults()
+                    }
+                })
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.appsLoading = false
@@ -3578,6 +3603,23 @@ final class CommandBarService: ObservableObject {
                 CommandBarCatalog.cachedBattery = battery
                 CommandBarCatalog.cachedMemory = memory
                 guard changed else { return }
+                if self.presentationLifecycle.acceptsSharedCacheCompletion(
+                    startedBy: id, currentID: self.presentationID,
+                    isVisible: self.isVisible) {
+                    self.scheduleAnswerRefresh(for: id)
+                }
+            }
+        }
+    }
+
+    /// Serial, so readings land in the order they were asked for.
+    private func refreshSoundMute(for id: UUID) {
+        guard AppFeature.mixer.isAvailable else { return }
+        soundMuteQueue.async { [weak self] in
+            let muted = CommandBarCatalog.readSoundMuted()
+            DispatchQueue.main.async {
+                guard let self, CommandBarCatalog.cachedSoundMuted != muted else { return }
+                CommandBarCatalog.cachedSoundMuted = muted
                 if self.presentationLifecycle.acceptsSharedCacheCompletion(
                     startedBy: id, currentID: self.presentationID,
                     isVisible: self.isVisible) {

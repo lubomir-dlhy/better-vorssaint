@@ -32,6 +32,7 @@ final class SwitcherWindowEvents {
 
     enum Event {
         case changed(CGWindowID)
+        case moved(CGWindowID)
         case destroyed(CGWindowID)
         case focused(CGWindowID)
         case membershipChanged
@@ -97,7 +98,8 @@ final class SwitcherWindowEvents {
         case .windowFocused: decoded = .focused(windowID)
         case .windowAddedToSpace, .windowRemovedFromSpace: decoded = .membershipChanged
         case .spaceCurrentChanged, .activeSpaceChanged: decoded = .spacesChanged
-        case .windowCreated, .windowMoved, .windowResized, .windowOrderedIn, .windowOrderedOut:
+        case .windowMoved, .windowResized: decoded = .moved(windowID)
+        case .windowCreated, .windowOrderedIn, .windowOrderedOut:
             decoded = .changed(windowID)
         }
         DispatchQueue.main.async {

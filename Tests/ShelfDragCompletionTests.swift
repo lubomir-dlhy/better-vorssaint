@@ -122,6 +122,7 @@ enum ShelfDragCompletionContract {
         var menuClicks = 0
         func presentContextMenu(with event: NSEvent) { menuClicks += 1 }
         var didDrag = false
+        var isPressed = false
         var draggedIDs: [UUID] = []
         var pendingDragEvent: NSEvent?
         var pendingDragID: UUID?
@@ -907,6 +908,48 @@ enum ShelfDragCompletionTests {
         case hiddenWindow, hiddenAncestor
     }
 
+    /// Selecting one tile replaces that tile only; one whose press is still
+    /// going on is replaced too, so an old gesture cannot act on the new selection.
+    private static func selectionRebuild(_ suite: TestSuite) {
+        Context.reset()
+        let service = Context.Service.shared
+        service.items = Context.dragItems((0..<30).map { _ in UUID() })
+        let window = Context.window()
+        let scroll = NSScrollView(frame: window.frame)
+        let document = NSView()
+        window.contentView = scroll
+        scroll.documentView = document
+        defer { window.contentView = nil }
+        let coordinator = Context.ShelfTilesView.Coordinator()
+        func replaced() -> [Int] {
+            let before = document.subviews
+            Context.ShelfTilesView.rebuildTiles(scroll: scroll, items: service.items, selection: service.selection,
+                                                expandedBatches: [], pinnedIDs: [], coordinator: coordinator)
+            return document.subviews.indices.filter { !before.indices.contains($0) || before[$0] !== document.subviews[$0] }
+        }
+        func shown() -> Bool {
+            document.subviews.enumerated().allSatisfy { index, view in
+                guard let tile = view as? Context.Tile else { return false }
+                return tile.item.id == service.items[index].id
+                    && tile.isSelected == service.selection.contains(service.items[index].id)
+            }
+        }
+        suite.expect(replaced().count == 30, "the first layout builds every tile")
+        service.toggleSelection(service.items[4].id)
+        suite.expect(replaced() == [4] && shown(), "selecting a tile replaces that tile only")
+        service.extendSelection(to: service.items[7].id)
+        suite.expect(replaced() == [5, 6, 7] && shown(), "a range replaces only the tiles it adds")
+        (document.subviews[20] as? Context.Tile)?.mouseDown(with: Context.NSEvent())
+        service.selection = [service.items[4].id]
+        suite.expect(replaced() == [5, 6, 7, 20] && shown(), "a pressed tile is replaced when the selection changes")
+        let pressed = document.subviews[21] as? Context.Tile
+        pressed?.mouseDown(with: Context.NSEvent())
+        pressed?.mouseUp(with: Context.NSEvent())
+        suite.expect(replaced() == [21] && shown(), "a released tile is replaced for its own selection only")
+        service.selection = []
+        suite.expect(replaced() == [4, 21] && shown(), "clearing replaces only the selected tiles")
+    }
+
     private static func rebuildDuringDrag(_ suite: TestSuite, source: Context.Service.Item,
                                           sibling: Context.Service.Item) {
         let thumbnail = Context.Service.Item(id: sibling.id, payload: sibling.payload, title: sibling.title,
@@ -1047,6 +1090,7 @@ enum ShelfDragCompletionTests {
                 Context.Service.Item(payload: .file(url), title: url.lastPathComponent,
                                      icon: NSImage(), isImage: false, bookmark: bookmark)
             }
+            selectionRebuild(suite)
             rebuildDuringDrag(suite, source: item(plain), sibling: item(inside))
             // Hold the real preparation queue before the tile handles its event.
             // Main must be able to process cancellation before the I/O can start.

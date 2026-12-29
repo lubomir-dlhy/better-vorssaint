@@ -63,6 +63,23 @@ final class MenuPanelFocus: ObservableObject {
     }
 }
 
+/// Follows the fans itself, so their heartbeat does not redraw the whole panel.
+private struct FanCoolingSymbol: ViewModifier {
+    let isFanControl: Bool
+    let inIsland: Bool
+    @ObservedObject private var fanControl = FanControlService.shared
+    @ObservedObject private var panelFocus = MenuPanelFocus.shared
+
+    /// The closed popover keeps its host, where the symbol would step unseen.
+    private var animates: Bool {
+        isFanControl && fanControl.snapshot.isCooling && (inIsland || panelFocus.popoverIsVisible)
+    }
+
+    func body(content: Content) -> some View {
+        content.symbolEffect(.variableColor.iterative, options: .repeating, isActive: animates)
+    }
+}
+
 /// Content of the menu bar popover: keep-awake controls, the volume mixer and
 /// the system monitor.
 struct MenuPanelView: View {
@@ -72,7 +89,6 @@ struct MenuPanelView: View {
     @ObservedObject private var updates = UpdateService.shared
     @ObservedObject private var panelFocus = MenuPanelFocus.shared
     @ObservedObject private var features = FeatureRuntime.shared
-    @ObservedObject private var fanControl = FanControlService.shared
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(DefaultsKey.monitorShowMixer) private var showMixer = true
     @AppStorage(DefaultsKey.monitorShowSystem) private var showSystem = true
@@ -237,8 +253,11 @@ struct MenuPanelView: View {
             if let selectedMetric {
                 metricNavigationHeader(selectedMetric)
                 OverlayScrollView(measuredHeight: $metricContentHeight) {
-                    MetricDetailView(kind: selectedMetric)
-                        .frame(width: 308)
+                    // Kept in the closed popover, this would go on listing processes.
+                    if panelFocus.popoverIsVisible {
+                        MetricDetailView(kind: selectedMetric)
+                            .frame(width: 308)
+                    }
                 }
                 .frame(width: 308, height: metricScrollHeight)
             }
@@ -336,7 +355,11 @@ struct MenuPanelView: View {
                     selectedMetric = .connectedDevices
                 }
             }
-        case .network: if showNetwork { NetworkSection(collapsible: collapsible) }
+        case .network:
+            // Its app list runs nettop, so the closed popover lets go of it too.
+            if showNetwork, notchSize != nil || panelFocus.popoverIsVisible {
+                NetworkSection(collapsible: collapsible)
+            }
         case .disk: if showDisk { DiskSection(collapsible: collapsible) }
         case .power: if showPower { PowerSection(collapsible: collapsible) }
         case .fanControl:
@@ -380,9 +403,7 @@ struct MenuPanelView: View {
                 } label: {
                     Image(systemName: id.symbolName)
                         .font(.system(size: 13.5, weight: .semibold))
-                        .symbolEffect(.variableColor.iterative, options: .repeating,
-                                      isActive: id == .fanControl
-                                          && fanControl.snapshot.isCooling)
+                        .modifier(FanCoolingSymbol(isFanControl: id == .fanControl, inIsland: notchSize != nil))
                         .frame(maxWidth: .infinity)
                         .frame(height: 30)
                         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -2708,6 +2729,21 @@ struct UpdateBanner: View {
 
 // MARK: - Keep awake
 
+/// Redraws the time left every second while it can be seen. The closed popover
+/// and Settings window keep their views, which would count down unseen.
+struct KeepAwakeCountdown<Content: View>: View {
+    let isShown: Bool
+    @ViewBuilder let content: () -> Content
+
+    static func schedule(isShown: Bool, from start: Date = .now) -> PeriodicTimelineSchedule {
+        .periodic(from: start, by: isShown ? 1 : 86_400)
+    }
+
+    var body: some View {
+        TimelineView(Self.schedule(isShown: isShown)) { _ in content() }
+    }
+}
+
 struct KeepAwakeCard: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var awake = KeepAwakeManager.shared
@@ -2730,6 +2766,10 @@ struct KeepAwakeCard: View {
     /// An edit not started yet; only starting saves it, so the switch keeps
     /// restarting the session that actually ran.
     @State private var untilDraft: Date?
+    @ObservedObject private var panelFocus = MenuPanelFocus.shared
+    @Environment(\.notchPresentation) private var inNotch
+
+    private var isShown: Bool { inNotch || panelFocus.popoverIsVisible }
 
     /// Only the hour and minute matter; `resolvedUntilDate` picks the next one.
     private var untilTime: Binding<Date> {
@@ -3021,7 +3061,7 @@ struct KeepAwakeCard: View {
                     Text(automationStrings.activeStatus(for: awake.activeAutomationConditions,
                                                         waitingForPower: awake.waitingForPower))
                 } else if let end = awake.endDate {
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    KeepAwakeCountdown(isShown: isShown) {
                         Text("\(l10n.s.keepAwakeEndsIn) \(Self.remainingText(until: end))")
                     }
                 } else {
@@ -3055,7 +3095,7 @@ struct KeepAwakeCard: View {
                 .opacity(selected && awake.endDate != nil ? 0 : 1)
                 .overlay {
                     if selected, let end = awake.endDate {
-                        TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        KeepAwakeCountdown(isShown: isShown) {
                             Text(Self.countdownText(until: end))
                                 .fixedSize()
                         }

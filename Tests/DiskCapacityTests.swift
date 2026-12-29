@@ -33,33 +33,63 @@ enum DiskCapacityTests {
         }
     }
 
-    struct FileManager {
-        static let `default` = FileManager()
-        func mountedVolumeURLs(includingResourceValuesForKeys keys: [URLResourceKey],
-                               options: Foundation.FileManager.VolumeEnumerationOptions) -> [URL]? {
-            Fixture.volumes
+    enum LocalVolumes {
+        static func urls(for keys: Set<URLResourceKey>) -> [URL]? { Fixture.volumes }
+    }
+
+    /// Runs lookups at once, or keeps them while a test plays a slow `diskutil`.
+    final class LookupQueue {
+        var waiting: [() -> Void]?
+        func async(_ work: @escaping () -> Void) {
+            if waiting == nil { work() } else { waiting?.append(work) }
+        }
+        func finish() {
+            let ready = waiting ?? []
+            waiting = []
+            ready.forEach { $0() }
         }
     }
 
     class Fixture {
+        static let metadataQueue = LookupQueue()
+        static var bsdName = "disk4s1"
+        let metadataLock = NSLock()
+        var metadataLookups = Set<String>()
+        var omittedVolumes = false
+        var awaitsVolumes = false
+        var unreadVolumes = Set<String>()
+        var onVolumesReady: (() -> Void)?
         static var volumes: [URL] = []
         static var importantReads: [String] = []
         static var metadataReads = 0
         static let metadataRefreshInterval: TimeInterval = 30
         static let backgroundMetadataRefreshInterval: TimeInterval = 3600
+        static let importantFreeReuseInterval: TimeInterval = 300
+        static var ioCounterIDs: [String] = []
+        static var blockCounters: [String: DiskIOCounters] = [:]
+        static var mediaCounters: [String: DiskIOCounters] = [:]
+        static var mediaReads = 0
+        var importantFreeCache: [String: (bytes: UInt64?, readAt: TimeInterval)] = [:]
+        var needsMediaCounters = true
         var metadataCache: [String: (metadata: Sampler.DiskMetadata, updatedAt: TimeInterval, isFull: Bool)] = [:]
 
         static func diskutilInfo(for path: String) -> Sampler.DiskMetadata {
             metadataReads += 1
-            return Sampler.DiskMetadata()
+            var metadata = Sampler.DiskMetadata()
+            metadata.ioCounterIDs = ioCounterIDs
+            return metadata
         }
         static func statfsIdentity(for path: String) -> (bsdName: String?, fileSystemType: String?) {
-            ("disk4s1", path == "/" ? "apfs" : "exfat")
+            (bsdName, path == "/" ? "apfs" : "exfat")
         }
-        static func readCounters() -> [String: DiskIOCounters] { [:] }
+        static func readBlockStorageCounters() -> [String: DiskIOCounters] { blockCounters }
+        static func addMediaCounters(to counters: inout [String: DiskIOCounters]) {
+            mediaReads += 1
+            counters.merge(mediaCounters) { block, _ in block }
+        }
         func ratesAndTotals(for diskID: String, counters: DiskIOCounters, now: TimeInterval)
             -> (readBytesPerSec: Double?, writeBytesPerSec: Double?, totalRead: UInt64?, totalWritten: UInt64?) {
-            (nil, nil, nil, nil)
+            (nil, nil, counters.read, counters.written)
         }
     }
 
@@ -75,10 +105,14 @@ enum DiskCapacityTests {
     }
 
     static func run(_ suite: TestSuite) {
+        LocalVolumesTests.run(suite)
         defer {
             Fixture.volumes = []
             Fixture.importantReads = []
             Fixture.metadataReads = 0
+            Fixture.ioCounterIDs = []
+            Fixture.blockCounters = [:]
+            Fixture.mediaCounters = [:]
         }
         let sampler = Sampler()
         var external = URL()
@@ -180,9 +214,74 @@ enum DiskCapacityTests {
         external.values.volumeTotalCapacity = 0
         suite.expect(sample([external]).isEmpty, "a zero total is not a measurable volume")
 
+        freeSpaceReads(suite)
+        counterReads(suite)
         alertTiming(suite, sample: sample)
         alertVolumes(suite, sample: sample)
         alertDelivery(suite, sample: sample)
+        slowDetails(suite)
+    }
+
+    private static func freeSpaceReads(_ suite: TestSuite) {
+        let sampler = Sampler()
+        var disk = URL()
+        disk.values.volumeAvailableCapacity = 100_000_000_000
+        disk.values.volumeAvailableCapacityForImportantUsage = 300_000_000_000
+        func sample(_ now: TimeInterval, refresh: Bool = false) -> DiskDeviceReading? {
+            Fixture.volumes = [disk]
+            Fixture.importantReads = []
+            return sampler.sample(now: now, refreshMetadata: false, refreshFreeSpace: refresh).devices.first
+        }
+        suite.expect(sample(1)?.freeBytes == 300_000_000_000 && Fixture.importantReads.count == 1,
+                     "the first sample reads the reclaimable space even when nothing shows it")
+        disk.values.volumeAvailableCapacity = 90_000_000_000
+        disk.values.volumeAvailableCapacityForImportantUsage = 200_000_000_000
+        let reused = sample(11)
+        suite.expect(Fixture.importantReads.isEmpty && reused?.freeBytes == 300_000_000_000
+                     && reused?.usedBytes == 910_000_000_000,
+                     "disk activity alone reuses the reclaimable space but never the used figure")
+        suite.expect(sample(21, refresh: true)?.freeBytes == 200_000_000_000 && Fixture.importantReads.count == 1,
+                     "a surface that shows or checks free space always gets a current reading")
+        _ = sample(320)
+        suite.expect(Fixture.importantReads.isEmpty, "the reclaimable space is reused for five minutes")
+        _ = sample(321)
+        suite.expect(Fixture.importantReads.count == 1, "the reclaimable space is read again after five minutes")
+        disk.values.volumeUUIDString = "replacement-volume"
+        _ = sample(322)
+        suite.expect(Fixture.importantReads.count == 1, "another volume at the same path never inherits a reading")
+        disk.values.volumeIsReadOnly = true
+        suite.expect(sample(323)?.freeBytes == 90_000_000_000 && Fixture.importantReads.isEmpty,
+                     "a volume remounted read-only drops the reused reading")
+    }
+
+    private static func counterReads(_ suite: TestSuite) {
+        let sampler = Sampler()
+        let internalDisk = URL(path: "/")
+        let external = URL()
+        var now: TimeInterval = 0
+        func sample(_ volumes: [URL]) -> [String: UInt64?] {
+            Fixture.volumes = volumes
+            Fixture.mediaReads = 0
+            now += 10
+            return Dictionary(uniqueKeysWithValues: sampler.sample(now: now, refreshMetadata: false)
+                .devices.map { ($0.mountPath, $0.totalReadBytes) })
+        }
+        Fixture.blockCounters = ["disk0": DiskIOCounters(read: 1, written: 1), "disk4": DiskIOCounters(read: 4, written: 4)]
+        Fixture.mediaCounters = ["disk0": DiskIOCounters(read: 9, written: 9), "disk4s1": DiskIOCounters(read: 5, written: 5)]
+        Fixture.ioCounterIDs = ["disk0", "disk3"]
+        _ = sample([internalDisk])
+        suite.expect(sample([internalDisk])["/"] == 1 && Fixture.mediaReads == 0,
+                     "a volume counted by its storage driver does not read every partition")
+        Fixture.ioCounterIDs = ["disk4s1", "disk4"]
+        let plugged = sample([internalDisk, external])
+        suite.expect(plugged[external.path] == 5 && plugged["/"] == 1 && Fixture.mediaReads == 1,
+                     "a disk plugged in later still prefers its own partition's counters")
+        let steady = sample([internalDisk, external])
+        suite.expect(steady[external.path] == 5 && Fixture.mediaReads == 1,
+                     "the partition counters are read once per sample while a volume needs them")
+        _ = sample([internalDisk])
+        _ = sample([internalDisk])
+        suite.expect(Fixture.mediaReads == 0, "unplugging that disk stops the partition reads")
     }
 
     private static func alertTiming(_ suite: TestSuite, sample: ([URL]) -> DiskReading) {
@@ -328,5 +427,84 @@ enum DiskCapacityTests {
         suite.expect(Delivery.Notifier.requests.count == 5, "an accepted critical notification suppresses repeats")
         evaluate(critical, at: 123 + 6 * 3_600)
         suite.expect(Delivery.Notifier.requests.count == 6, "persistent critical space repeats after six hours")
+    }
+
+    private static func slowDetails(_ suite: TestSuite) {
+        let queue = Fixture.metadataQueue
+        queue.waiting = []
+        defer {
+            queue.waiting = nil
+            Fixture.bsdName = "disk4s1"
+        }
+        let sampler = Sampler()
+        var ready = 0
+        sampler.onVolumesReady = { ready += 1 }
+        let start = URL(path: "/")
+        let external = URL()
+        func paths(_ volumes: [URL], at now: TimeInterval) -> [String] {
+            Fixture.volumes = volumes
+            return sampler.sample(now: now).devices.map(\.mountPath)
+        }
+        Fixture.metadataReads = 0
+        suite.expect(paths([start], at: 0).isEmpty && sampler.awaitsVolumes && Fixture.metadataReads == 0,
+                     "the first sample returns without waiting for a volume's details")
+        _ = paths([start], at: 2)
+        suite.expect(queue.waiting?.count == 1, "a slow lookup is not started again")
+        queue.finish()
+        suite.expect(ready == 1 && paths([start], at: 3) == ["/"] && !sampler.awaitsVolumes,
+                     "the volume shows as soon as its details are ready")
+        suite.expect(paths([start], at: 40) == ["/"] && queue.waiting?.count == 1 && Fixture.metadataReads == 1,
+                     "old details stay up while new ones are read")
+        queue.finish()
+        suite.expect(ready == 1 && Fixture.metadataReads == 2, "a plain refresh asks for no extra sample")
+        suite.expect(paths([start, external], at: 41) == ["/"] && sampler.awaitsVolumes,
+                     "a disk just plugged in does not hold back the others")
+        queue.finish()
+        suite.expect(ready == 2 && paths([start, external], at: 42) == ["/", external.path],
+                     "a disk just plugged in joins once it is known")
+        Fixture.bsdName = "disk5s1"
+        suite.expect(paths([external], at: 43).isEmpty && sampler.awaitsVolumes,
+                     "another disk at the same path never shows the old disk's details")
+        queue.finish()
+        suite.expect(ready == 3 && paths([external], at: 44) == [external.path], "the new disk's details replace them")
+    }
+}
+
+enum LocalVolumesTests {
+    static func run(_ suite: TestSuite) {
+        let keys: Set<URLResourceKey> = [.volumeNameKey, .volumeIsLocalKey]
+        let system = (FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: Array(keys),
+                                                            options: [.skipHiddenVolumes]) ?? [])
+            .filter { (try? $0.resourceValues(forKeys: keys))?.volumeIsLocal != false }
+        guard let mounts = LocalVolumes.mountTable() else {
+            suite.expect(false, "the mount table is readable")
+            return
+        }
+        let share = LocalVolumes.Mount(path: "/Volumes/Silent Share", isLocal: false, isBrowsable: true)
+        let withShare = LocalVolumes.urls(for: keys, mounts: [share] + mounts)
+        suite.expect(withShare?.map(\.absoluteString) == system.map(\.absoluteString),
+                     "with a network share mounted the Mac's own volumes are the ones the system lists, in its order")
+        suite.expect(withShare?.contains { $0.path == share.path } == false, "the share itself is never listed or asked")
+
+        let hidden = FileManager.default.temporaryDirectory.appendingPathComponent(".hidden-\(UUID().uuidString)",
+                                                                                   isDirectory: true)
+        try? FileManager.default.createDirectory(at: hidden, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: hidden) }
+        let paths = LocalVolumes.urls(for: keys, mounts: [
+            share,
+            .init(path: "/", isLocal: true, isBrowsable: true),
+            .init(path: hidden.path, isLocal: true, isBrowsable: true),
+            .init(path: "/System/Volumes/VM", isLocal: true, isBrowsable: false),
+        ])?.map(\.path)
+        suite.expect(paths == ["/"], "hidden and system volumes stay out of the list")
+        suite.expect(LocalVolumes.urls(for: keys, mounts: nil)?.isEmpty == false,
+                     "an unreadable mount table falls back to the system's own list")
+
+        for file in ["Services/Metrics/DiskSampler", "Services/QuickTools/QuickTogglesService",
+                     "UI/Settings/DiskExclusionsList"] {
+            let source = (try? String(contentsOfFile: "Sources/Vorssaint/\(file).swift", encoding: .utf8)) ?? ""
+            suite.expect(source.contains("LocalVolumes.urls(for: keys)") && !source.contains("[.skipHiddenVolumes]"),
+                         "\(file) never asks a network share about itself")
+        }
     }
 }

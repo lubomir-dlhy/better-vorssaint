@@ -41,6 +41,12 @@ enum RecentCaptureStoreTests {
             suite.expect(directoryMode == 0o700 && indexMode == 0o600,
                    "capture history stays private to its owner")
 
+            let recording = RecentCaptureEntry(
+                id: UUID(), kind: .recording, createdAt: Date(), screenshotName: nil, recordingPath: root.path,
+                thumbnailName: nil, scale: nil, anchorX: nil, anchorY: nil, anchorWidth: nil, anchorHeight: nil)
+            suite.expect(recording.recordingURL?.path == root.path && recording.recordingURL?.hasDirectoryPath == false,
+                   "a recording's address is built without asking the disk what is there")
+
             let corrupt = Data("{broken history".utf8)
             try corrupt.write(to: index)
             let unreadable = RecentCaptureStore(directoryURL: root)
