@@ -3360,6 +3360,14 @@ def main():
           + declaration(lyrics, "    private func searchArtist(")
           + "}\n}\n")
 
+    notifications = "Sources/Vorssaint/Services/Notch/NotchNotificationService.swift"
+    write("NotchNotificationScan.swift", "import Foundation\n"
+          + "extension NotchNotificationScanContract {\nfinal class Service: Fixture {\n"
+          + next(line for line in (ROOT / notifications).read_text().splitlines(keepends=True)
+                 if line.startswith("    private let queue = ")).replace("private ", "", 1)
+          + declaration(notifications, "    private func scan()").replace("private ", "", 1)
+          + "}\n}\n")
+
     music = "Sources/Vorssaint/Services/Notch/NotchMusicService.swift"
     write("NotchMusicArtworkReply.swift", "import AppKit\n"
           + "extension NotchMusicArtworkReplyTests {\nfinal class Service: Fixture {\n"
