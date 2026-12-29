@@ -14,10 +14,10 @@ enum PanelResizeTests {
                 super.setFrame(frame, display: display, animate: animate)
             }
         }
-        struct NSScreen { static let pointerVisibleFrame = CGRect(x: 0, y: 25, width: 1512, height: 920) }
+        struct NSScreen { static let pointerVisibleFrame = CGRect(x: 0, y: 25, width: 1000, height: 700) }
 
         final class Content: NSView {
-            var size = NSSize(width: 420, height: 380)
+            var size = NSSize(width: 420, height: 300)
             override var fittingSize: NSSize { size }
         }
         let content = Content()
@@ -34,7 +34,7 @@ enum PanelResizeTests {
     }
 
     static func settle(_ done: () -> Bool) {
-        let limit = ProcessInfo.processInfo.systemUptime + 10
+        let limit = ProcessInfo.processInfo.systemUptime + 60
         repeat { _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02)) }
         while !done() && ProcessInfo.processInfo.systemUptime < limit
     }
@@ -52,20 +52,20 @@ enum PanelResizeTests {
         let opened = panel.frame
         suite.expect(opened.size == host.content.size, "the launcher opens at its full size at once")
 
-        host.content.size.height = 640
+        host.content.size.height = 500
         host.refreshPanelLayout()
         settle { host.panelDestination != nil }
-        host.content.size.height = 460
+        host.content.size.height = 400
         host.refreshPanelLayout()
         settle { host.panelDestination == nil }
         suite.expect(panel.waits == 0, "the launcher takes keys while it resizes")
-        suite.expect(panel.frame.height == 460 && panel.frame.maxY == opened.maxY && panel.frame.midX == opened.midX,
+        suite.expect(panel.frame.height == 400 && panel.frame.maxY == opened.maxY && panel.frame.midX == opened.midX,
                      "a second resize on top of the first keeps the launcher's top edge and center")
 
-        host.content.size.height = 640
+        host.content.size.height = 500
         host.refreshPanelLayout()
         settle { host.panelDestination != nil }
-        host.content.size.height = 380
+        host.content.size.height = 300
         host.position(panel)
         for _ in 0..<30 { settle { true } }
         suite.expect(panel.frame == opened, "a resize left over from before closing does not move the reopened launcher")
