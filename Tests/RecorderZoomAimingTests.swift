@@ -50,6 +50,7 @@ enum RecorderZoomAimingTests {
         func commitZoomEdit() {}
         func persist() {}
         func rebuildComposition() {}
+        func commitTrim() {}
         func applyAudioMix() {}
         func seek(to seconds: Double) {}
         enum Slide { case none, held, moved }
@@ -59,6 +60,7 @@ enum RecorderZoomAimingTests {
     }
 
     static func run(_ suite: TestSuite) {
+        RecorderTrimDragTests.run(suite)
         let model = Model()
         model.beginAiming()
         suite.expect(!model.isAimingZoom && model.player.currentItem?.videoComposition == "edited",

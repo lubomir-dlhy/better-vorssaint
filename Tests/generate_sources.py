@@ -2086,6 +2086,19 @@ def main():
           + declaration(agent_view, "private struct NotchAgentInlineLabel:")
           + "}\n")
     recorder = "Sources/Vorssaint/Services/Recorder/RecorderEditorController.swift"
+    write("RecorderTrimDrag.swift", "import AVFoundation\nextension RecorderTrimDragTests {\nfinal class Model: State {\n"
+          + "".join(line.replace("private ", "") for line in (ROOT / recorder).read_text().splitlines(keepends=True)
+                    if re.match(r"    private var (itemDocument|itemDuration|trimHold)\b", line))
+          + "".join(re.sub(r"(file)?private ", "", declaration(recorder, prefix), count=1) for prefix in [
+              "    private struct TrimHold", "    var trim: RecorderSupport.Trim", "    private func observeTime(",
+              "    func rebuildComposition(", "    var sourceTime:", "    private func seekOutput(",
+              "    private func heldItemTime(", "    func togglePlay(", "    func play()", "    func pause()", "    func seek(to", "    private func show(",
+              "    func setTrimStart(", "    func setTrimEnd(", "    private func dragTrim(", "    private func watchForRelease(", "    func commitTrim(",
+              "    private func documentDidChange(", "    fileprivate func rebuildPreview(", "    func undo()", "    func redo()",
+              "    private func apply(_ next:", "    private func beginInteraction(",
+              "    private func applyDuringInteraction(", "    func commitZoomEdit("])
+          + "@Published var document = RecorderEditDocument() { didSet { documentDidChange(from: oldValue) } }\n"
+          + "}\n}\n")
     write("RecorderZoomAiming.swift", "import Foundation\nimport Combine\n"
           + "extension RecorderZoomAimingTests {\nfinal class Model: State {\n"
           + declaration(recorder, "    var document:").replace("var document", "override var document", 1)
