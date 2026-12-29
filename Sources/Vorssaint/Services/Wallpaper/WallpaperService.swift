@@ -437,6 +437,7 @@ final class WallpaperService: ObservableObject {
     }
 
     private func remember(urls: [URL]) {
+        var known = ownBookmarks.map { (data: $0, path: resolveBookmark($0)?.standardizedFileURL.path) }
         for url in urls {
             var isDir: ObjCBool = false
             let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
@@ -449,16 +450,15 @@ final class WallpaperService: ObservableObject {
             else { continue }
             let path = url.standardizedFileURL.path
             // drop older bookmarks that resolve to the same path (Data blobs differ)
-            ownBookmarks.removeAll { existing in
-                resolveBookmark(existing)?.standardizedFileURL.path == path
-            }
-            ownBookmarks.append(data)
+            known.removeAll { $0.path == path }
+            known.append((data, resolveBookmark(data)?.standardizedFileURL.path))
             // re-adding clears a prior hide of this path (and children if folder)
             excludedOwnPaths.remove(path)
             if exists && isDir.boolValue {
                 excludedOwnPaths = excludedOwnPaths.filter { !$0.hasPrefix(path + "/") }
             }
         }
+        ownBookmarks = known.map(\.data)
         persistBookmarks()
         persistExclusions()
         rebuildOwnSources()

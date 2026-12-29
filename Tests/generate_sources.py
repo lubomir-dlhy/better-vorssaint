@@ -790,6 +790,9 @@ def main():
                     .replace("private func", "func", 1) for prefix in [
                         "    func addImages(", "    func addFolder(", "    private func present(",
                         "    private func bringForward("])
+          + "}\nfinal class Library: LibraryFixture {\n"
+          + declaration("Sources/Vorssaint/Services/Wallpaper/WallpaperService.swift",
+                        "    private func remember(").replace("private func", "func", 1)
           + "}\n}\n")
     write("MusicLaunchBlockerLifecycle.swift", "import AppKit\nimport Foundation\n"
           + "extension MusicLaunchBlockerContract {\nfinal class Service: Fixture {\n"
