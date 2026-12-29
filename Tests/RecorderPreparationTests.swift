@@ -84,6 +84,11 @@ enum RecorderPreparationTests {
         }
         func delete(_ take: Take) { deleted.append(take) }
         func freeBytes() -> Int64 { 10_000_000_000 }
+        /// Runs in place of the copy; true means the copy worked.
+        var copy: () -> Bool = { true }
+        func saveDirectly(_ take: Take, to destination: URL) throws {
+            if !copy() { throw CocoaError(.fileWriteOutOfSpace) }
+        }
     }
     final class RecorderWriter {
         static var replies: [(RecorderWriter?) -> Void] = []
@@ -105,6 +110,10 @@ enum RecorderPreparationTests {
             self.writer = writer
             isAudioOnly = region == nil
         }
+    }
+    enum NSSound {
+        static var beeps = 0
+        static func beep() { beeps += 1 }
     }
     enum RecorderFailure { case writerFailed, microphoneUnavailable }
     class Fixture {
@@ -134,6 +143,18 @@ enum RecorderPreparationTests {
         func stop() {}
         func togglePause() {}
         func refreshRecoverableAudio() {}
+        var saved: [String] = []
+        var edited: [RecorderTakeStore.Take] = []
+        static func saveDestination(strings: Strings, fileExtension: String) -> URL {
+            URL(fileURLWithPath: "/fixture/Saved.\(fileExtension)")
+        }
+        func reportSavedRecording(at destination: URL, audioOnly: Bool, reason: String?) {
+            saved.append("\(destination.lastPathComponent) \(audioOnly) \(reason ?? "-")")
+        }
+        @discardableResult func openEditor(with take: RecorderTakeStore.Take) -> Bool {
+            edited.append(take)
+            return true
+        }
         func reportNoSpace() {}
         func report(_ failure: RecorderFailure) { QuickToolHUD.messages += 1 }
     }
@@ -159,6 +180,7 @@ enum RecorderPreparationTests {
         defer { reset() }
 
         checkQuitDuringVideoDelivery(suite)
+        checkDirectSave(suite)
 
         for sources in [(true, false), (false, true), (true, true)] {
             reset()
@@ -407,6 +429,55 @@ enum RecorderPreparationTests {
 
     // Exercise the delegate's real quit decision using the same inert AppKit,
     // Finder and restart fixtures as the audio termination tests.
+    private static func checkDirectSave(_ suite: TestSuite) {
+        let store = RecorderTakeStore.shared
+        let take = RecorderTakeStore.Take(videoURL: URL(fileURLWithPath: "/fixture/take.mov"))
+        defer {
+            store.copy = { true }
+            QuickToolHUD.messages = 0
+            NSSound.beeps = 0
+        }
+        func wait(for done: () -> Bool) {
+            let deadline = Date().addingTimeInterval(3)
+            while !done() && Date() < deadline {
+                _ = RunLoop.current.run(mode: .modalPanel, before: Date().addingTimeInterval(0.005))
+            }
+        }
+        for succeeds in [true, false] {
+            for quitting in [false, true] {
+                QuickToolHUD.messages = 0
+                NSSound.beeps = 0
+                let state = "copy \(succeeds ? "works" : "fails"), \(quitting ? "quitting" : "running")"
+                let release = DispatchSemaphore(value: 0)
+                var copiedOnMain = true
+                store.copy = {
+                    copiedOnMain = Thread.isMainThread
+                    // On main nobody could release it, so do not wait there.
+                    if !copiedOnMain { _ = release.wait(timeout: .now() + 4) }
+                    return succeeds
+                }
+                let service = Service()
+                service.saveDirect(take, reason: "Disk almost full")
+                suite.expect(service.saved.isEmpty && service.edited.isEmpty && NSSound.beeps == 0,
+                             "saving a recording returns before the file is copied (\(state))")
+                var drained = false
+                if quitting {
+                    suite.expect(service.beginTermination(), "quit waits for a recording still being copied (\(state))")
+                    service.finishAudioBeforeTermination { drained = true }
+                    suite.expect(!drained, "quit is not answered before the copy ends (\(state))")
+                }
+                release.signal()
+                wait { quitting ? drained : !service.saved.isEmpty || !service.edited.isEmpty }
+                suite.expect(!copiedOnMain, "a recording is copied off the main thread (\(state))")
+                suite.expect(service.saved == (succeeds ? ["Saved.mov false Disk almost full"] : [])
+                             && NSSound.beeps == (succeeds ? 0 : 1) && QuickToolHUD.messages == (succeeds ? 0 : 1),
+                             "a finished copy is reported once, a failed one says so (\(state))")
+                suite.expect(service.edited == (succeeds || quitting ? [] : [take]),
+                             "only a failed copy opens the editor, and not while quitting (\(state))")
+            }
+        }
+    }
+
     private static func checkQuitDuringVideoDelivery(_ suite: TestSuite) {
         typealias Quit = CommandBarTerminationContract
         let host = Quit.Host()
