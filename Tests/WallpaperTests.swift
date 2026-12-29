@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 enum WallpaperContract {
     static func run(_ suite: TestSuite) {
         WallpaperPickerContract.run(suite)
+        WallpaperThumbnailPriorityContract.run(suite)
         let gallery = WallpaperGalleryLifecycle()
         let firstViewer = UUID()
         let secondViewer = UUID()
@@ -277,6 +278,44 @@ enum WallpaperContract {
 }
 
 /// Add image and Add folder, compiled from the service against these doubles.
+enum WallpaperThumbnailPriorityContract {
+    private static var classes: [qos_class_t] = []
+
+    protocol Fixture {}
+
+    static func run(_ suite: TestSuite) {
+        let url = URL(fileURLWithPath: "/tmp/one.heic")
+        Cache.prefetch([url])
+        Cache.prefetchQueue.sync(flags: .barrier) {}
+        suite.expect(classes == [QOS_CLASS_UTILITY], "nearby wallpaper pages load in the background")
+        classes = []
+        let loaded = DispatchSemaphore(value: 0)
+        Task.detached(priority: .background) {
+            _ = await Cache.load(url: url, generation: UUID())
+            loaded.signal()
+        }
+        loaded.wait()
+        Cache.prefetchQueue.sync(flags: .barrier) {}
+        suite.expect(classes == [QOS_CLASS_USER_INITIATED],
+                     "a thumbnail on screen loads ahead of background work")
+        classes = []
+    }
+
+    fileprivate static func record() { classes.append(qos_class_self()) }
+}
+
+extension WallpaperThumbnailPriorityContract.Fixture {
+    static var currentGeneration: UUID { UUID() }
+    static func image(for url: URL, maxPixel: Int) -> NSImage? { nil }
+    static func loadSync(url: URL, maxPixel: Int, generation: UUID?) -> NSImage? {
+        WallpaperThumbnailPriorityContract.record()
+        return nil
+    }
+    static func prefetchSync(_ urls: [URL], maxPixel: Int, generation: UUID?) {
+        WallpaperThumbnailPriorityContract.record()
+    }
+}
+
 /// The island never activates the app, and an inactive app's picker opens
 /// behind the active app's window, so every picker has to come forward.
 enum WallpaperPickerContract {

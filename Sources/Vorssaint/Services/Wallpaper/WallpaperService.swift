@@ -694,7 +694,8 @@ enum WallpaperThumbnailCache {
     static func load(url: URL, maxPixel: Int = 160, generation: UUID) async -> NSImage? {
         if let hit = image(for: url, maxPixel: maxPixel) { return hit }
         return await withCheckedContinuation { continuation in
-            prefetchQueue.async {
+            // The cell is on screen; nearby pages stay in the background.
+            prefetchQueue.async(qos: .userInitiated, flags: .enforceQoS) {
                 let loaded = loadSync(url: url, maxPixel: maxPixel, generation: generation)
                 continuation.resume(returning: loaded)
             }
