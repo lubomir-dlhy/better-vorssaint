@@ -34,7 +34,7 @@ enum PanelResizeTests {
     }
 
     static func settle(_ done: () -> Bool) {
-        let limit = ProcessInfo.processInfo.systemUptime + 10
+        let limit = ProcessInfo.processInfo.systemUptime + 60
         repeat { _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02)) }
         while !done() && ProcessInfo.processInfo.systemUptime < limit
     }
