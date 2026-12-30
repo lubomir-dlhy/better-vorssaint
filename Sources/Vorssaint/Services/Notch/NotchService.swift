@@ -4905,7 +4905,11 @@ final class NotchService: ObservableObject {
                 }.store(in: &subscriptions)
         }
         if NotchSupport.routes(.download) {
-            NotchDownloadService.shared.$items.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            // Only what resizes the island: the strips follow the progress themselves.
+            NotchDownloadService.shared.$items.map { items in
+                let shown = items.first { $0.active && !$0.completed }
+                return (shown?.name, shown?.fraction != nil)
+            }.removeDuplicates(by: ==).receive(on: DispatchQueue.main).sink { [weak self] _ in
                 self?.syncMenuSpaceMonitoring()
                 self?.objectWillChange.send()
                 self?.refreshPresentation()
