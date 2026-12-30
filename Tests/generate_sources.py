@@ -185,7 +185,8 @@ def main():
                                    "    var countdownIsPending:", "    func record(_ region:", "    private func prepareCountdown(",
                                    "    private func startCountdown(", "    private func tickCountdown(",
                                    "    func beginTermination()", "    func finishAudioBeforeTermination(",
-                                   "    func cancelTermination()", "    private func updateAudioFile("])
+                                   "    func cancelTermination()", "    private func updateAudioFile(",
+                                   "    private func saveDirect("])
           + "}\n}\nextension RecorderPreparationTests.RecorderWriter {\n"
           + declaration("Sources/Vorssaint/Services/Recorder/RecorderWriter.swift", "    static func onMainRunLoop(")
           + "}\n")

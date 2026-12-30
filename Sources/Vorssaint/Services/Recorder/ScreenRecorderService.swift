@@ -964,15 +964,22 @@ final class ScreenRecorderService: ObservableObject {
 
     private func saveDirect(_ take: RecorderTakeStore.Take, reason: String?) {
         let destination = Self.saveDestination(strings: strings, fileExtension: take.videoURL.pathExtension)
-        do {
-            try RecorderTakeStore.shared.saveDirectly(take, to: destination)
-        } catch {
-            NSSound.beep()
-            QuickToolHUD.show(icon: "record.circle", message: strings.recordFailed)
-            openEditor(with: take)
-            return
+        // Another disk means a full copy. Quitting waits for this group.
+        pendingAudioWork.enter()
+        Task.detached(priority: .userInitiated) { [weak self, pendingAudioWork] in
+            let saved = (try? RecorderTakeStore.shared.saveDirectly(take, to: destination)) != nil
+            RecorderWriter.onMainRunLoop {
+                defer { pendingAudioWork.leave() }
+                guard let self else { return }
+                if saved {
+                    self.reportSavedRecording(at: destination, audioOnly: false, reason: reason)
+                } else {
+                    NSSound.beep()
+                    QuickToolHUD.show(icon: "record.circle", message: self.strings.recordFailed)
+                    if !self.isTerminating { self.openEditor(with: take) }
+                }
+            }
         }
-        reportSavedRecording(at: destination, audioOnly: false, reason: reason)
     }
 
     func saveAudio(_ take: RecorderTakeStore.Take, reason: String? = nil) {
