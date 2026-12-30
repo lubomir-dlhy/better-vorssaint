@@ -48,12 +48,13 @@ struct AutoQuitSettings: View {
             // runs while the feature does. With the switch off every edit here
             // is a no-op, so the list follows it.
             Section(l10n.s.autoQuitExceptionsTitle) {
-                if sortedExceptions.isEmpty {
+                let exceptions = sortedExceptions
+                if exceptions.isEmpty {
                     Text(l10n.s.autoQuitExceptionsEmpty)
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(sortedExceptions, id: \.self) { bundleID in
+                    ForEach(exceptions, id: \.self) { bundleID in
                         HStack(spacing: 9) {
                             Image(nsImage: InstalledApps.icon(for: bundleID))
                                 .resizable().frame(width: 20, height: 20)
@@ -135,13 +136,9 @@ struct AutoQuitSettings: View {
     }
 
     private var sortedExceptions: [String] {
-        AutoQuitSupport.visibleExceptions(service.exceptions) {
+        InstalledApps.sortedByName(AutoQuitSupport.visibleExceptions(service.exceptions) {
             InstalledApps.url(for: $0) != nil
-        }
-        .sorted {
-            InstalledApps.name(for: $0).localizedCaseInsensitiveCompare(InstalledApps.name(for: $1))
-                == .orderedAscending
-        }
+        })
     }
 
     private var appPickerSheet: some View {
@@ -158,10 +155,7 @@ struct AutoQuitSettings: View {
     }
 
     private var sortedDockApps: [String] {
-        service.dockApps.sorted {
-            InstalledApps.name(for: $0).localizedCaseInsensitiveCompare(InstalledApps.name(for: $1))
-                == .orderedAscending
-        }
+        InstalledApps.sortedByName(service.dockApps)
     }
 
     private var dockAppPickerSheet: some View {
