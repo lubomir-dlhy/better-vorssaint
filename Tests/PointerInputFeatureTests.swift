@@ -98,6 +98,7 @@ enum PointerInputFeatureTests {
     }
 
     static func run(_ suite: TestSuite) {
+        MouseNavigationMenuSearchContract.run(suite)
         func expectFormat(_ format: String, _ expected: [String], _ label: String,
                           file: StaticString = #filePath, line: UInt = #line) {
             let actual = TestFormat.parse(format)?.conversions ?? ["invalid format"]
@@ -4899,5 +4900,143 @@ enum MiddleClickTrackpadContract {
         var permissions = PermissionState()
         let middleClick = MiddleClickState()
         var middleClickEnabled = true
+    }
+}
+
+/// Runs the production search for Back and Forward over a scripted app,
+/// counting the requests the app has to answer.
+enum MouseNavigationMenuSearchContract {
+    final class Element: NSObject {
+        let name: String
+        var values: [String: Any]
+        var failure: AXError?
+        init(_ name: String, _ values: [String: Any]) { self.name = name; self.values = values }
+    }
+    typealias AXUIElement = Element
+
+    static var apps: [pid_t: Element] = [:]
+    static var requests = 0
+    static var answersSeveral = true
+    static let back = MouseNavigationKeys.Shortcut(character: "[", menuModifiers: 0)
+    static let localized = MouseNavigationKeys.Shortcut(character: "ö", menuModifiers: 0)
+
+    static func AXUIElementCreateApplication(_ pid: pid_t) -> Element { apps[pid] ?? Element("none", [:]) }
+    static func AXUIElementSetMessagingTimeout(_ element: Element, _ timeout: Float) -> AXError { .success }
+    static func AXUIElementCopyAttributeValue(_ element: Element, _ attribute: CFString,
+                                              _ value: inout CFTypeRef?) -> AXError {
+        requests += 1
+        if let failure = element.failure { return failure }
+        guard let answer = element.values[attribute as String] else { return .noValue }
+        if let error = answer as? AXError { return error }
+        value = answer as CFTypeRef
+        return .success
+    }
+    static func AXUIElementCopyMultipleAttributeValues(_ element: Element, _ attributes: CFArray,
+                                                       _ options: AXCopyMultipleAttributeOptions,
+                                                       _ values: inout CFArray?) -> AXError {
+        requests += 1
+        if let failure = element.failure { return failure }
+        guard answersSeveral else { return .notImplemented }
+        values = (attributes as! [String]).map { name -> CFTypeRef in
+            let value = element.values[name]
+            if let value, !(value is AXError) { return value as CFTypeRef }
+            var missing = value as? AXError ?? .attributeUnsupported
+            return AXValueCreate(.axError, &missing)!
+        } as CFArray
+        return .success
+    }
+
+    static func item(_ name: String, key: Any? = nil, enabled: Any? = true, modifiers: Any? = 0) -> Element {
+        var values: [String: Any] = [:]
+        values[kAXMenuItemCmdCharAttribute] = key
+        values[kAXMenuItemCmdModifiersAttribute] = modifiers
+        values[kAXEnabledAttribute] = enabled
+        return Element(name, values)
+    }
+
+    static func filler(_ count: Int) -> [Element] { (0..<count).map { item("Item \($0)", key: "k") } }
+
+    static func open(_ menus: [[Element]], pid: pid_t = 9) {
+        apps[pid] = Element("app", [kAXMenuBarAttribute: Element("bar", [kAXChildrenAttribute: menus.map {
+            Element("title", [kAXChildrenAttribute: [Element("menu", [kAXChildrenAttribute: $0])]])
+        }])])
+    }
+
+    static func press(pid: pid_t = 9, shortcuts: [MouseNavigationKeys.Shortcut] = [back],
+                      deadline: TimeInterval = 60) -> (answer: String, requests: Int) {
+        requests = 0
+        let result = lookupMenuItem(shortcuts: shortcuts, pid: pid,
+                                    deadline: ProcessInfo.processInfo.systemUptime + deadline)
+        switch result {
+        case let .found(item, fallback): return ("\(item.name) \(fallback?.character ?? "-")", requests)
+        case .missed(let miss): return ("\(miss)", requests)
+        }
+    }
+
+    static func run(_ suite: TestSuite) {
+        let target = item("Back", key: "[")
+        let finder = [filler(12), filler(14), filler(26), filler(14), filler(24), [target] + filler(21), filler(6)]
+        open(finder)
+        let first = press(), second = press()
+        suite.expect(first.answer == "Back [" && first.requests < 115,
+                     "one request per menu item finds Back, \(first)")
+        suite.expect(second.answer == "Back [" && second.requests < 8,
+                     "the next press starts at the menu that had it, \(second)")
+
+        target.values[kAXEnabledAttribute] = false
+        suite.expect(press().answer == "Back -", "a remembered item that reads disabled is searched for in full")
+        target.values[kAXEnabledAttribute] = true
+        _ = press()
+        target.values[kAXMenuItemCmdCharAttribute] = nil
+        suite.expect(press().answer == "absent", "a remembered menu that lost the command is not trusted")
+        open([filler(3), [item("Moved", key: "[")]])
+        suite.expect(press().answer == "Moved [", "a command found in another menu is used")
+        open([[], [item("Swapped", key: "[")]])
+        suite.expect(press().answer == "Swapped [", "a menu the app replaced is never pressed")
+        open([[], [item("Moved", key: "[")]])
+        open([[item("Other app", key: "[")]], pid: 10)
+        suite.expect(press(pid: 10).answer == "Other app [" && press().answer == "Moved [",
+                     "a remembered menu never answers for another app")
+
+        let early = item("Early", key: "[", enabled: false)
+        open([[early], [item("Late", key: "[")]], pid: 11)
+        suite.expect(press(pid: 11).answer == "Late [", "an enabled item beats a disabled one before it")
+        early.values[kAXEnabledAttribute] = true
+        suite.expect(press(pid: 11).answer == "Early [", "the earlier item wins as soon as it is enabled")
+
+        open([[item("Declared", key: "[")], [item("Localized", key: "ö")]])
+        let both = [localized, back]
+        suite.expect(press(shortcuts: both).answer == "Localized ö" && press(shortcuts: both).answer == "Localized ö"
+                        && press().answer == "Declared [",
+                     "each shortcut remembers its own menu")
+        open([[item("Back", key: "[")]])
+        _ = press()
+        suite.expect(press(deadline: 0).answer == "unanswered", "a press that ran out of time finds nothing")
+
+        func each(_ menus: () -> [[Element]], _ expected: String, _ label: String) {
+            for several in [true, false] {
+                answersSeveral = several
+                open(menus())
+                let answer = press().answer
+                suite.expect(answer == expected, "\(label), several at once \(several): \(answer)")
+            }
+            answersSeveral = true
+        }
+        func failing(_ error: AXError) -> [Element] {
+            let broken = item("Broken")
+            broken.failure = error
+            return [broken]
+        }
+        each({ [filler(3)] }, "absent", "an app without the command")
+        each({ [[item("Bare", modifiers: nil), item("Odd", key: 5, enabled: "yes", modifiers: "x")]] }, "absent",
+             "missing and mistyped values")
+        each({ [failing(.cannotComplete), filler(2)] }, "unanswered", "an item that timed out")
+        each({ [failing(.invalidUIElement), filler(2)] }, "unanswered", "an item that was replaced")
+        each({ [[item("Half", key: AXError.cannotComplete)]] }, "unanswered", "one value that was not answered")
+        each({ [failing(.cannotComplete), [item("Back", key: "[")]] }, "Back [", "a command behind a silent item")
+        each({ [[item("One", key: "[", enabled: false), item("Two", key: "[", enabled: nil)]] }, "disabled",
+             "two items that are not enabled")
+        each({ [[item("Shifted", key: "[", modifiers: 1)]] }, "absent", "another set of modifiers")
+        each({ [filler(700)] }, "unanswered", "a search cut short")
     }
 }

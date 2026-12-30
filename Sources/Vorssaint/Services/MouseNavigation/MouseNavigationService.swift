@@ -320,6 +320,8 @@ final class MouseNavigationService: ObservableObject {
         var matches: [MouseNavigationSupport.MenuMatches<AXUIElement>]
         /// False once a question timed out or the cap cut the search short.
         var answeredInFull = true
+        /// Position in the menu bar of the menu whose enabled item settled the search.
+        var menuIndex: Int?
 
         init(shortcuts: [MouseNavigationKeys.Shortcut], deadline: TimeInterval) {
             self.shortcuts = shortcuts
@@ -421,12 +423,28 @@ final class MouseNavigationService: ObservableObject {
         }
     }
 
+    /// The menu each shortcut was last found in, by position since an app can
+    /// swap its menus. Only the menu queue touches it.
+    private static var lastMenus: [String: (pid: pid_t, index: Int)] = [:]
+
     private static func lookupMenuItem(shortcuts: [MouseNavigationKeys.Shortcut],
                                        pid: pid_t, deadline: TimeInterval) -> MenuLookup {
         let application = AXUIElementCreateApplication(pid)
         var search = MenuSearch(shortcuts: shortcuts, deadline: deadline)
         if let menuBar: AXUIElement = attribute(kAXMenuBarAttribute, from: application, search: &search) {
+            let key = shortcuts.first.map { "\($0.character) \($0.menuModifiers)" } ?? ""
+            if let last = lastMenus[key], last.pid == pid {
+                var quick = MenuSearch(shortcuts: shortcuts, deadline: deadline)
+                let menus: [AXUIElement] = attribute(kAXChildrenAttribute, from: menuBar, search: &quick) ?? []
+                if menus.indices.contains(last.index) {
+                    findMenuItems(in: menus[last.index], depth: 1, search: &quick)
+                }
+                if let item = quick.matches.first?.enabled, ProcessInfo.processInfo.systemUptime < deadline {
+                    return .found(item, fallback: shortcuts[0])
+                }
+            }
             findMenuItems(in: menuBar, depth: 0, search: &search)
+            lastMenus[key] = search.menuIndex.map { (pid, $0) }
         }
         guard ProcessInfo.processInfo.systemUptime < deadline else { return .missed(.unanswered) }
         guard let target = MouseNavigationSupport.itemToPress(enabled: search.matches.map(\.enabled),
@@ -451,9 +469,14 @@ final class MouseNavigationService: ObservableObject {
         }
         search.visited += 1
 
-        let command: String? = attribute(kAXMenuItemCmdCharAttribute, from: element, search: &search)
-        let modifiers: NSNumber? = attribute(kAXMenuItemCmdModifiersAttribute, from: element, search: &search)
-        let enabled: NSNumber? = attribute(kAXEnabledAttribute, from: element, search: &search)
+        // Items at the depth cap cannot host a match below them, so their
+        // children are never copied.
+        let names = [kAXMenuItemCmdCharAttribute, kAXMenuItemCmdModifiersAttribute, kAXEnabledAttribute]
+            + (depth < 3 ? [kAXChildrenAttribute] : [])
+        let values = attributes(names, from: element, search: &search)
+        let command = values[0] as? String
+        let modifiers = values[1] as? NSNumber
+        let enabled = values[2] as? NSNumber
         for (index, shortcut) in search.shortcuts.enumerated()
         where MouseNavigationSupport.matchesCommand(menuCharacter: command,
                                                     menuModifiers: modifiers?.uint32Value,
@@ -462,19 +485,52 @@ final class MouseNavigationService: ObservableObject {
             search.matches[index].record(element, enabled: enabled?.boolValue)
         }
 
-        // Items at the depth cap cannot host a match below them; skipping
-        // the children copy saves one AX round trip per menu item.
         guard depth < 3 else { return }
-        let children: [AXUIElement] = attribute(kAXChildrenAttribute, from: element, search: &search) ?? []
-        for child in children {
+        for (index, child) in (values[3] as? [AXUIElement] ?? []).enumerated() {
             if search.isSettled { break }
             findMenuItems(in: child, depth: depth + 1, search: &search)
+            // An item that read disabled could win next time, so the menu is
+            // only remembered when no such item came before the match.
+            if depth == 0, let match = search.matches.first, match.enabled != nil, match.unconfirmed.isEmpty {
+                search.menuIndex = index
+            }
         }
     }
 
     private static func prepare(_ element: AXUIElement, deadline: TimeInterval) -> Bool {
         let timeout = Float(min(0.35, deadline - ProcessInfo.processInfo.systemUptime))
         return timeout > 0 && AXUIElementSetMessagingTimeout(element, timeout) == .success
+    }
+
+    /// Asks for all of them in one request, since the app answers each request
+    /// on its main thread. Whatever that leaves open is asked for alone.
+    private static func attributes(_ names: [String], from element: AXUIElement,
+                                   search: inout MenuSearch) -> [CFTypeRef?] {
+        let unanswered = [CFTypeRef?](repeating: nil, count: names.count)
+        guard prepare(element, deadline: search.deadline) else {
+            search.answeredInFull = false
+            return unanswered
+        }
+        var answers: CFArray?
+        let error = AXUIElementCopyMultipleAttributeValues(element, names as CFArray, [], &answers)
+        guard error != .cannotComplete else {
+            search.answeredInFull = false
+            return unanswered
+        }
+        let values = error == .success ? answers as? [CFTypeRef] : nil
+        return names.indices.map { index in
+            if let values, values.count == names.count {
+                let value = values[index]
+                if CFGetTypeID(value) == AXValueGetTypeID() {
+                    var missing = AXError.failure
+                    AXValueGetValue(value as! AXValue, .axError, &missing)
+                    if missing == .noValue || missing == .attributeUnsupported { return nil }
+                } else if CFGetTypeID(value) != CFNullGetTypeID() {
+                    return value
+                }
+            }
+            return attribute(names[index], from: element, search: &search)
+        }
     }
 
     private static func attribute<T>(_ name: String, from element: AXUIElement, search: inout MenuSearch) -> T? {
