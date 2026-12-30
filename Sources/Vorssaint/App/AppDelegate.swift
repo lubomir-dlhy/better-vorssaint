@@ -2280,12 +2280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             if MenuBarAllowanceSupport.currentAllowance() == .disallowed {
                 self.isReshowingStatusItem = false
                 self.logStatusItemPlacement("disallowed by system")
-                let s = L10n.shared.s
-                NSApp.activate(ignoringOtherApps: true)
-                let alert = NSAlert()
-                alert.messageText = s.menuBarIconStillHiddenTitle
-                alert.informativeText = s.menuBarIconDisallowedBody
-                alert.runModal()
+                self.reportIconStillHidden(L10n.shared.s.menuBarIconDisallowedBody)
                 return
             }
             // Keeping the arranged spot did not bring the icon back, so the
@@ -2307,9 +2302,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             if let manager = Self.runningMenuBarManagerName() {
                 body += "\n\n" + String(format: s.menuBarIconManagerHintFormat, manager, manager)
             }
+            self.reportIconStillHidden(body)
+        }
+    }
+
+    private func reportIconStillHidden(_ body: String) {
+        // Inside a main-queue block the dialog would hold that queue until it closes.
+        RunLoop.main.perform {
             NSApp.activate(ignoringOtherApps: true)
             let alert = NSAlert()
-            alert.messageText = s.menuBarIconStillHiddenTitle
+            alert.messageText = L10n.shared.s.menuBarIconStillHiddenTitle
             alert.informativeText = body
             alert.runModal()
         }
@@ -2427,12 +2429,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         alert.addButton(withTitle: FeatureStrings.commandBar(language).actionOpenSettings)
         // The invitation is not repeated, so the other choice says what stays.
         alert.addButton(withTitle: strings.islandPromptKeepOff)
-        NSApp.activate(ignoringOtherApps: true)
-        let response = alert.runModal()
-        defaults.set(BrightnessUpdatePromptInfo.handled, forKey: DefaultsKey.brightnessUpdatePromptState)
-        if response == .alertFirstButtonReturn {
-            SettingsRouter.shared.request(AppFeature.brightness.settingsDestination)
-            openSettingsWindow()
+        // Inside a main-queue block the dialog would hold that queue until it closes.
+        RunLoop.main.perform { [weak self] in
+            NSApp.activate(ignoringOtherApps: true)
+            let response = alert.runModal()
+            defaults.set(BrightnessUpdatePromptInfo.handled, forKey: DefaultsKey.brightnessUpdatePromptState)
+            if response == .alertFirstButtonReturn {
+                SettingsRouter.shared.request(AppFeature.brightness.settingsDestination)
+                self?.openSettingsWindow()
+            }
         }
     }
 
