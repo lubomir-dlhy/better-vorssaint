@@ -1409,7 +1409,8 @@ struct MediaWorkspaceView: View {
             return
         }
         NSApp.activate(ignoringOtherApps: true)
-        DispatchQueue.main.async {
+        // Inside a main-queue block the dialog would hold that queue until it closes.
+        RunLoop.main.perform {
             let response = panel.runModal()
             panelModalActive = false
             QuickLauncherService.shared.refocusAfterModal()

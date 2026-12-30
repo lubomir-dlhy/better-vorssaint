@@ -214,7 +214,7 @@ struct PanelPortManagerView: View {
             pending = entry
             return
         }
-        DispatchQueue.main.async {
+        RunLoop.main.perform {
             guard NSAlert.confirmAboveIsland(String(format: strings.terminateFormat, entry.processName),
                                              message: String(format: strings.terminateMessageFormat, entry.port, entry.pid),
                                              action: force ? strings.forceKill : strings.kill, destructive: true,

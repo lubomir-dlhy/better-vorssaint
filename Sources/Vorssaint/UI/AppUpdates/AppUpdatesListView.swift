@@ -234,7 +234,7 @@ struct AppUpdatesListView: View {
         // The island floats above the modal panel level, so there the picker
         // opens on its own just above it, like the island's alerts.
         guard !inNotch else {
-            DispatchQueue.main.async {
+            RunLoop.main.perform {
                 guard panel.runAboveIsland() == .OK, let url = panel.url else { return }
                 updates.addExclusion(appAt: url)
             }

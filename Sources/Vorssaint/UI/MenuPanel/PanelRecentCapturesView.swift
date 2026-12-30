@@ -94,7 +94,7 @@ struct RecentCapturesView: View {
 
     /// The dialog would hang from the island as a sheet; there it asks on its own.
     static func confirmClearAboveIsland() {
-        DispatchQueue.main.async {
+        RunLoop.main.perform {
             let l10n = L10n.shared
             let text = FeatureStrings.recentCaptures(l10n.language)
             guard NSAlert.confirmAboveIsland(text.clear, message: "", action: text.clear, destructive: true,

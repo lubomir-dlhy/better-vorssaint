@@ -70,6 +70,14 @@ enum MediaDialogHostContract {
             func drain() { while !jobs.isEmpty { jobs.removeFirst()() } }
         }
     }
+    enum RunLoop {
+        static var main = Loop()
+        final class Loop {
+            var jobs: [() -> Void] = []
+            func perform(_ action: @escaping () -> Void) { jobs.append(action) }
+            func turn() { while !jobs.isEmpty { jobs.removeFirst()() } }
+        }
+    }
     final class NotchService {
         static var shared = NotchService()
         var presentationWindow: Island? = Island()
@@ -85,6 +93,7 @@ enum MediaDialogHostContract {
         AppFeature.mediaTools.isAvailable = true
         NSApp = Application()
         DispatchQueue.main = DispatchQueue.Queue()
+        RunLoop.main = RunLoop.Loop()
         NSSavePanel.current = nil
         NotchService.shared = NotchService()
         QuickLauncherService.shared = QuickLauncherService()
@@ -95,7 +104,30 @@ enum MediaDialogHostContract {
 enum MediaDialogHostTests {
     private typealias Context = MediaDialogHostContract
 
+    /// A dialog that waits for its answer inside a main-queue block holds that
+    /// queue, and the switcher's keys with it, until someone answers.
+    private static func dialogsLeaveTheMainQueue(expect: (Bool, String) -> Void) {
+        let root = "Sources/Vorssaint"
+        let paths = FileManager.default.enumerator(atPath: root)?.compactMap { $0 as? String } ?? []
+        var asked = 0
+        for path in paths where path.hasSuffix(".swift") {
+            guard let source = try? String(contentsOfFile: root + "/" + path, encoding: .utf8) else { continue }
+            let lines = source.components(separatedBy: "\n")
+            for (index, line) in lines.enumerated()
+            where line.contains("AboveIsland(") || line.contains("NotchIslandAlert.run(") {
+                let indent = line.prefix { $0 == " " }.count
+                guard !line.contains("func "), let opener = lines[..<index].last(where: {
+                    !$0.isEmpty && $0.prefix { $0 == " " }.count < indent
+                }) else { continue }
+                asked += 1
+                expect(!opener.contains("DispatchQueue.main"), "\(path):\(index + 1) asks inside a main-queue block")
+            }
+        }
+        expect(asked >= 12, "the island's dialogs are found in the sources")
+    }
+
     static func run(expect: (Bool, String) -> Void) {
+        dialogsLeaveTheMainQueue(expect: expect)
         for viaEvent in [true, false] {
             Context.reset()
             let island = Context.NotchService.shared.presentationWindow!
@@ -180,6 +212,9 @@ enum MediaDialogHostTests {
                    "a dialog begun from a popover, the launcher or an ordered-out island activates first and "
                    + "runs modal on the next turn")
             Context.DispatchQueue.main.drain()
+            expect(panel.modalRuns == 0, "a file dialog never runs inside a main-queue block, which would hold the "
+                   + "switcher's keys until it closes")
+            Context.RunLoop.main.turn()
             expect(panel.modalRuns == 1 && responses == [.OK] && !Context.Dialogs.panelModalActive
                    && Context.QuickLauncherService.shared.refocuses == 1 && island.keyRequests == 0,
                    "the modal path still hands focus back through the launcher")

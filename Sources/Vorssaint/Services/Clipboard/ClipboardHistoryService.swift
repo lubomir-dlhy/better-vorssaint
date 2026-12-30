@@ -133,6 +133,8 @@ final class ClipboardHistoryService: ObservableObject {
     private var panelResizeObserver: NSObjectProtocol?
     private var panelMoveObserver: NSObjectProtocol?
     private var adjustingPanelFrame = false
+    /// Where the list window is on its way to, while it is still resizing.
+    private var panelDestination: NSRect?
     private var panelSizeLimit: ClipboardPanelSizeLimit?
     private var keyMonitor: Any?
     private var modifierMonitor: Any?
@@ -470,7 +472,7 @@ final class ClipboardHistoryService: ObservableObject {
     func promptNote(for entry: ClipboardHistoryEntry, in window: @escaping () -> NSWindow?) {
         let text = FeatureStrings.clipboard(L10n.shared.language)
         // Let the context menu close before the dialog opens.
-        DispatchQueue.main.async { [weak self] in
+        RunLoop.main.perform { [weak self] in
             guard let value = NSAlert.textAboveIsland(text.noteTitle, initial: entry.note ?? "",
                                                       placeholder: text.noteTitle,
                                                       action: text.save, cancel: text.cancel,
@@ -1446,7 +1448,7 @@ final class ClipboardHistoryService: ObservableObject {
         // The list window grows to make room for the preview. The shelf keeps
         // its frame and gives the preview part of the strip.
         guard quickLayout == .list, let panel, panel.isVisible else { return }
-        let previousFrame = panel.frame
+        let previousFrame = panelDestination ?? panel.frame
         resize(panel, to: preferredPanelSize(visibleFrame: panel.screen?.visibleFrame
                                             ?? NSScreen.pointerVisibleFrame),
                around: previousFrame, animated: true)
@@ -1850,6 +1852,11 @@ final class ClipboardHistoryService: ObservableObject {
     private func position(_ panel: NSPanel) {
         adjustingPanelFrame = true
         defer { adjustingPanelFrame = false }
+        if panelDestination != nil {
+            // A plain setFrame would lose to a resize still running from before the window closed.
+            panelDestination = nil
+            panel.glide(to: panel.frame, animated: false)
+        }
         panel.level = ClipboardShelfPanel.historyLevel
         let screen = NSScreen.pointerVisibleFrame
         switch quickLayout {
@@ -1894,8 +1901,6 @@ final class ClipboardHistoryService: ObservableObject {
 
     private func resize(_ panel: NSPanel, to contentSize: NSSize,
                         around current: NSRect, animated: Bool) {
-        adjustingPanelFrame = true
-        defer { adjustingPanelFrame = false }
         var target = NSRect(origin: .zero, size: contentSize)
         target.origin.x = current.midX - target.width / 2
         target.origin.y = current.midY - target.height / 2
@@ -1905,9 +1910,17 @@ final class ClipboardHistoryService: ObservableObject {
                               min(target.origin.x, visibleFrame.maxX - target.width - 16))
         target.origin.y = max(visibleFrame.minY + 16,
                               min(target.origin.y, visibleFrame.maxY - target.height - 16))
-        panel.setFrame(target,
-                       display: true,
-                       animate: animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        // Held until the window arrives, so no size or place on the way is saved.
+        adjustingPanelFrame = true
+        panelDestination = target
+        let arrived = { [weak self] in
+            guard let self, self.panelDestination == target else { return }
+            self.panelDestination = nil
+            self.adjustingPanelFrame = false
+        }
+        let animates = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        panel.glide(to: target, animated: animates, completion: arrived)
+        if !animates { arrived() }
     }
 
     private func installKeyMonitor(for panel: NSPanel) {

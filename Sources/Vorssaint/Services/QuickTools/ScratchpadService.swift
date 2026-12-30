@@ -425,7 +425,8 @@ final class ScratchpadService: NSObject, ObservableObject, NSWindowDelegate {
             savePanel.makeKeyAndOrderFront(nil)
         } else {
             NSApp.activate(ignoringOtherApps: true)
-            DispatchQueue.main.async { complete(savePanel.runModal()) }
+            // Inside a main-queue block the dialog would hold that queue until it closes.
+            RunLoop.main.perform { complete(savePanel.runModal()) }
         }
     }
 

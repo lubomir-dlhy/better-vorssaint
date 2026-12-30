@@ -814,7 +814,7 @@ struct NotchClipboardHeaderActions: View {
         let text = FeatureStrings.clipboard(L10n.shared.language)
         let ids = history.recentEntriesSnapshot
         guard !ids.isEmpty else { return }
-        DispatchQueue.main.async {
+        RunLoop.main.perform {
             guard NSAlert.confirmAboveIsland(String(format: text.clearRecentConfirmFormat, ids.count),
                                              message: text.clearRecentConfirmMessage,
                                              action: text.clearRecent, destructive: true,

@@ -1125,6 +1125,15 @@ def main():
               .replace("private func", "@ClipboardPlainPasteTests.MenuBuilder func", 1)
               .replace("some View", "[ClipboardPlainPasteTests.Item]")
           + "}\n")
+    launcher_service = "Sources/Vorssaint/Services/QuickTools/QuickLauncherService.swift"
+    write("PanelResizes.swift", "import AppKit\n"
+          + declaration("Sources/Vorssaint/UI/OverlayPanel.swift", "extension NSWindow {")
+              .replace("func glide(", "func resizeInBackground(")
+          + "extension PanelResizeTests.Launcher {\n"
+          + "".join(declaration(launcher_service, prefix).replace("private func", "func", 1)
+                    for prefix in ["    func refreshPanelLayout(", "    private func position("])
+              .replace("panel.glide(", "panel.resizeInBackground(")
+          + "}\n")
     write("ClipboardPanelPlacement.swift", "import AppKit\n"
           + declaration(clipboard, "private final class ClipboardShelfPanel:").replace(
               "private final class", "class", 1)
@@ -1135,7 +1144,8 @@ def main():
               "    private func observePanelGeometry(", "    private func savePanelPosition(",
               "    private func refreshQuickLayout(", "    private func panelMinimumContentSize(",
               "    private func preferredPanelSize(", "    private func savePanelSize(",
-              "    private func position(", "    private func resize("])
+              "    private func position(", "    private func resize(", "    func setQuickPreviewPresented("])
+              .replace("panel.glide(", "panel.resizeInBackground(")
           + "}\nextension ClipboardFeatureTests {\n"
           + declaration(clipboard, "private final class ClipboardPanelSizeLimit").replace(
               "private final class", "final class", 1)
