@@ -455,7 +455,7 @@ def main():
           + "final class Editor: State {\n"
           + "".join(declaration(editor, prefix).replace("private func", "func", 1)
                     for prefix in ["    private func prepareExports()", "    private func readyExport()",
-                                   "    func copyToClipboard()",
+                                   "    func copyToClipboard()", "    func shareFile()", "    func dragItem()",
                                    "    private func outputFile()", "    func save()"])
           + "}\n}\n")
     write("RecentCaptureCopy.swift", "import AppKit\nimport CryptoKit\nimport ImageIO\nextension ScreenshotClipboardTests {\n"

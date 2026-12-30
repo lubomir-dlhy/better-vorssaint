@@ -1713,14 +1713,7 @@ struct ScreenshotEditorView: View {
             .contentShape(Rectangle())
             .onDrag {
                 commitEditingTextIfNeeded()
-                guard let export = model.exportImage(),
-                      let provider = ScreenshotService.dragItemProvider(
-                          image: export.image,
-                          scale: export.scale,
-                          strings: strings,
-                          preferredFormat: controller.sourceFormat
-                      )
-                else { return NSItemProvider() }
+                guard let provider = controller.dragItem() else { return NSItemProvider() }
                 model.markExported()
                 return provider
             }

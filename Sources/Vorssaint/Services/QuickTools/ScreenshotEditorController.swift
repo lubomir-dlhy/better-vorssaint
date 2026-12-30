@@ -1736,9 +1736,19 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     /// The edited image as it would be saved, in a temporary file for the
     /// system share sheet.
     func shareFile() -> URL? {
-        guard let export = model.exportImage() else { return nil }
+        let ready = readyExport()
+        guard let export = ready?.export ?? model.exportImage() else { return nil }
         return ScreenshotService.temporaryExportFile(image: export.image, scale: export.scale,
-                                                     strings: strings, preferredFormat: sourceFormat)
+                                                     strings: strings, preferredFormat: sourceFormat,
+                                                     encoded: ready?.file)
+    }
+
+    func dragItem() -> NSItemProvider? {
+        let ready = readyExport()
+        guard let export = ready?.export ?? model.exportImage() else { return nil }
+        return ScreenshotService.dragItemProvider(image: export.image, scale: export.scale,
+                                                  strings: strings, preferredFormat: sourceFormat,
+                                                  encoded: ready?.file)
     }
 
     /// Every final output closes the editor: the capture leaves the app
