@@ -529,9 +529,9 @@ final class DockClickService {
         else { return .unavailable }
 
         var plainMinimize: AXUIElement?
-        var minimizeAll: AXUIElement?
+        var foundMinimizeAll = false
         var hasConflictingOptionM = false
-        // Deliberately not stopped once both items are in hand. The blind
+        // Only a verified Minimize All ends the walk early. The blind
         // ⌥⌘M this outcome may authorise would fire whatever else is bound to
         // that combination, so `hasConflictingOptionM` is only trustworthy
         // after the whole menu bar has been read. The cap below bounds the
@@ -556,8 +556,14 @@ final class DockClickService {
                         modifiers: modifiers,
                         identifier: stringAttribute(item, kAXIdentifierAttribute as String)
                     )
-                    if isVerifiedMinimizeAll, minimizeAll == nil {
-                        minimizeAll = item
+                    if isVerifiedMinimizeAll, !foundMinimizeAll {
+                        foundMinimizeAll = true
+                        guard boolAttribute(item, kAXEnabledAttribute as String) != false else {
+                            return .shortcutUnsafe
+                        }
+                        if AXUIElementPerformAction(item, kAXPressAction as CFString) == .success {
+                            return .performed
+                        }
                     }
                     // Independent of the capture above: a second verified
                     // Minimize All used to fall through to this branch and
@@ -571,14 +577,6 @@ final class DockClickService {
                         plainMinimize = item
                     }
                 }
-            }
-        }
-        if let minimizeAll {
-            guard boolAttribute(minimizeAll, kAXEnabledAttribute as String) != false else {
-                return .shortcutUnsafe
-            }
-            if AXUIElementPerformAction(minimizeAll, kAXPressAction as CFString) == .success {
-                return .performed
             }
         }
         if let plainMinimize,

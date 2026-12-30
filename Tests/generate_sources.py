@@ -3961,6 +3961,17 @@ def main():
               "    private func finishClipboardPublication(", "    private func run(_ output:"])
           + "}\n")
 
+    dock_click = "Sources/Vorssaint/Services/DockClick/DockClickService.swift"
+    budget = next(line for line in (ROOT / dock_click).read_text().splitlines(keepends=True)
+                  if "static let minimizeMenuItemBudget" in line)
+    write("DockClickMinimizeMenu.swift", "import ApplicationServices\nimport Foundation\n"
+          + "extension DockClickMinimizeMenuContract {\n" + budget
+          + "".join(declaration(dock_click, "    private " + prefix).replace("    private ", "    ", 1) for prefix in [
+              "enum MinimizeMenuOutcome {", "static func handleMinimizeMenu(", "static func elementArray(",
+              "static func elementAttribute(", "static func stringAttribute(", "static func intAttribute(",
+              "static func boolAttribute("])
+          + "}\n")
+
     # Same-file extensions exercise private routing and AppKit content without
     # widening production interfaces or presenting an application window.
     service = "Sources/Vorssaint/Services/QuitProtection/QuitProtectionService.swift"
