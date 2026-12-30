@@ -1395,7 +1395,7 @@ enum CommandBarCatalog {
     /// held up — the lane can be wedged behind an app that promised pasteboard
     /// content and stopped answering (issue #887).
     private static func copyAnswer(_ value: String) {
-        GeneralPasteboardAccess.shared.async({
+        GeneralPasteboardAccess.shared.async(qos: .userInitiated, {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.declareVorssaintSource()
             return NSPasteboard.general.setString(value, forType: .string)

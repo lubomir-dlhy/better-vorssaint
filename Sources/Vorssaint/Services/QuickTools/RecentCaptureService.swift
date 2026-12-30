@@ -389,7 +389,7 @@ final class RecentCaptureService: ObservableObject {
         guard AppFeature.screenshot.isAvailable, !readingCopyCount else { return }
         readingCopyCount = true
         copyChangeCount = nil
-        GeneralPasteboardAccess.shared.async({ NSPasteboard.general.changeCount }) { [weak self] count in
+        GeneralPasteboardAccess.shared.async(qos: .userInitiated, { NSPasteboard.general.changeCount }) { [weak self] count in
             self?.readingCopyCount = false
             self?.copyChangeCount = count
         }
@@ -495,7 +495,7 @@ final class RecentCaptureService: ObservableObject {
                              count: Int, message: String) {
         let file = request.output?.file
         let stagedVersion = request.output?.version
-        GeneralPasteboardAccess.shared.async({ [weak request] in
+        GeneralPasteboardAccess.shared.async(qos: .userInitiated, { [weak request] in
             func isCurrent() -> Bool {
                 request != nil && AppFeature.screenshot.isAvailable
                     && RecentCaptureFileVersion.at(source) == version

@@ -66,6 +66,30 @@ struct ClipboardHistoryAccessTests {
             now: clock.read,
             scheduleDeadline: deadlines.schedule
         )
+        // Hold the lane so every item below is queued before the first one runs.
+        let order = GeneralPasteboardAccess(label: "Vorssaint.Tests.ClipboardOrder")
+        let hold = DispatchSemaphore(value: 0)
+        var ran: [Int] = [], raised: [Bool] = []
+        func note(_ id: Int) { ran.append(id); raised.append(qos_class_self() == QOS_CLASS_USER_INITIATED) }
+        order.async { hold.wait() }
+        order.async { note(0) }
+        order.async(qos: .userInitiated) { note(1) }
+        order.async({ note(2) }, then: {})
+        order.async(qos: .userInitiated, { note(3) }, then: {})
+        order.async(timeout: 5, { _ -> Bool? in note(4); return true }, then: { _ in })
+        var allRan = false
+        order.async(timeout: 5, qos: .userInitiated, { _ -> Bool? in note(5); return true }, then: { _ in allRan = true })
+        hold.signal()
+        pump { allRan }
+        suite.expect(ran == Array(0...5), "a raised copy or paste never overtakes work queued before it")
+        suite.expect(raised == [false, true, false, true, false, true],
+                     "only a copy or paste a person waits for leaves the background")
+        for (file, calls) in [("URLCleanerService", 3), ("Clipboard/ClipboardAutoClearService", 2)] {
+            let source = (try? String(contentsOfFile: "Sources/Vorssaint/Services/\(file).swift", encoding: .utf8)) ?? ""
+            suite.expect(source.components(separatedBy: "GeneralPasteboardAccess.shared.async").count == calls + 1
+                         && !source.contains("userInitiated"), "\(file) checks the clipboard in the background")
+        }
+
         let release = DispatchSemaphore(value: 0)
         let entered = DispatchSemaphore(value: 0)
         var completions = 0

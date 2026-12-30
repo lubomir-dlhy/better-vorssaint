@@ -68,7 +68,7 @@ enum TransientPasteTests {
         var beforeWrite: (() -> Void)?
         var background = false
         var finalCheckFinished = false
-        func async<T>(timeout: TimeInterval, _ work: @escaping (_ expired: () -> Bool) -> T?,
+        func async<T>(timeout: TimeInterval, qos: DispatchQoS, _ work: @escaping (_ expired: () -> Bool) -> T?,
                       then completion: @escaping (T?) -> Void) {
             DispatchQueue.main.async {
                 let value = work { false }
@@ -77,8 +77,8 @@ enum TransientPasteTests {
                 self.beforeWrite = nil
             }
         }
-        func async(_ work: @escaping () -> Void) { DispatchQueue.main.async(execute: work) }
-        func async<T>(_ work: @escaping () -> T, then completion: @escaping (T) -> Void) {
+        func async(qos: DispatchQoS? = nil, _ work: @escaping () -> Void) { DispatchQueue.main.async(execute: work) }
+        func async<T>(qos: DispatchQoS? = nil, _ work: @escaping () -> T, then completion: @escaping (T) -> Void) {
             if background {
                 historyBackgroundLane.async(work) { value in
                     completion(value)

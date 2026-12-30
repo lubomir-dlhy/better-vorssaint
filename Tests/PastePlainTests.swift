@@ -26,7 +26,7 @@ enum PastePlainTests {
     }
     final class GeneralPasteboardAccess {
         static let shared = GeneralPasteboardAccess()
-        func async<T>(_ work: () -> T, then: (T) -> Void) { then(work()) }
+        func async<T>(qos: DispatchQoS, _ work: () -> T, then: (T) -> Void) { then(work()) }
     }
     struct GlobalShortcut {
         static var standardPaste = true
