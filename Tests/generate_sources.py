@@ -1905,14 +1905,16 @@ def main():
     # The loader, batch loop, catalog matching and fallback resolution stay verbatim.
     write("AppUpdates.swift", "import Foundation\nimport Darwin\nextension AppUpdatesContract {\n"
           + declaration(loader, "final class AppUpdateFeedLoader:")
-          + "final class Service {\nlet workQueue = DispatchQueue(label: \"app-updates.contract\")\n"
-          + "let clock = Clock()\nstatic let ownPackageTokens: Set<String> = [\"vorssaint\", \"vorssaint@beta\", \"vorssaint-beta\"]\n"
+          + "final class Service {\nlet workQueue = DispatchQueue(label: \"app-updates.contract\", qos: .utility)\n"
+          + "var hurriedReads = 0\nlet clock = Clock()\nstatic let ownPackageTokens: Set<String> = [\"vorssaint\", \"vorssaint@beta\", \"vorssaint-beta\"]\n"
           + "static let onlineCatalogCacheLifetime: TimeInterval = 60 * 60\n"
           + "var onlineCatalogCache: (loadedAt: Foundation.Date, entries: [AppUpdatesSupport.CatalogEntry], validators: [String: String])?\n"
           + "lazy var catalogSession = URLSession(configuration: URLSessionConfiguration.ephemeral)\n"
           + declaration(updates, "    private struct SourceResult {").replace("private struct", "struct", 1)
           + declaration(updates, "    private func publisherFindings(").replace("private func", "func", 1).replace("Date()", "self.clock.now()")
           + declaration(updates, "    private func onlineCatalogFindings(").replace("private func", "func", 1).replace("Date()", "self.clock.now()")
+            .replace("self.workQueue.async(qos: .userInitiated, flags: .enforceQoS) {}",
+                     "self.workQueue.async(qos: .userInitiated, flags: .enforceQoS) { self.hurriedReads += 1 }")
           + declaration(updates, "    private func onlineResult(").replace("private func", "func", 1)
           + "}\n}\n")
     # Rule mutations and completion stay verbatim; only declaration visibility changes.
