@@ -97,6 +97,7 @@ enum PastePlainTests {
     }
 
     static func run(_ suite: TestSuite) {
+        PastePlainMenuSearchContract.run(suite)
         let board = NSPasteboard.general
         let transient = TransientPaste.shared
         func service(_ contents: [AppKit.NSPasteboard.PasteboardType: Data]) -> Service {
@@ -211,5 +212,122 @@ enum PastePlainTests {
                      "forwarding brackets the post and clears its busy state on completion")
         board.contents = [:]
         transient.host = nil
+    }
+}
+
+/// Runs the production search for an app's own matching-style paste over a
+/// scripted menu bar, counting the requests the app has to answer.
+enum PastePlainMenuSearchContract {
+    final class Element: NSObject {
+        let name: String
+        var values: [String: Any]
+        var isSilent = false
+        init(_ name: String, _ values: [String: Any]) { self.name = name; self.values = values }
+    }
+    typealias AXUIElement = Element
+    final class NSWorkspace {
+        struct App { let processIdentifier: pid_t }
+        static let shared = NSWorkspace()
+        var frontmostApplication: App?
+    }
+
+    static var apps: [pid_t: Element] = [:]
+    static var requests = 0
+    static var pressed: [String] = []
+    static var answersSeveral = true
+
+    static func AXUIElementCreateApplication(_ pid: pid_t) -> Element { apps[pid] ?? Element("none", [:]) }
+    static func AXUIElementSetMessagingTimeout(_ element: Element, _ timeout: Float) {}
+    static func AXUIElementPerformAction(_ element: Element, _ action: CFString) -> AXError {
+        pressed.append(element.name)
+        return .success
+    }
+    static func AXUIElementCopyAttributeValue(_ element: Element, _ attribute: CFString,
+                                              _ value: inout CFTypeRef?) -> AXError {
+        requests += 1
+        guard !element.isSilent else { return .cannotComplete }
+        guard let answer = element.values[attribute as String] else { return .noValue }
+        value = answer as CFTypeRef
+        return .success
+    }
+    static func AXUIElementCopyMultipleAttributeValues(_ element: Element, _ attributes: CFArray,
+                                                       _ options: AXCopyMultipleAttributeOptions,
+                                                       _ values: inout CFArray?) -> AXError {
+        requests += 1
+        guard !element.isSilent else { return .cannotComplete }
+        guard answersSeveral else { return .notImplemented }
+        values = (attributes as! [String]).map { name -> CFTypeRef in
+            if let value = element.values[name] { return value as CFTypeRef }
+            var missing = AXError.noValue
+            return AXValueCreate(.axError, &missing)!
+        } as CFArray
+        return .success
+    }
+
+    static func item(_ name: String, key: Any? = "k", modifiers: Any? = 0, enabled: Any? = true) -> Element {
+        var values: [String: Any] = [:]
+        values[kAXMenuItemCmdCharAttribute] = key
+        values[kAXMenuItemCmdModifiersAttribute] = modifiers
+        values[kAXEnabledAttribute] = enabled
+        return Element(name, values)
+    }
+    static func match(_ name: String = "Match", enabled: Any? = true) -> Element {
+        item(name, key: "V", modifiers: 3, enabled: enabled)
+    }
+    static func filler(_ count: Int) -> [Element] { (0..<count).map { item("Item \($0)") } }
+
+    static func open(_ menus: [[Element]], pid: pid_t = 9) {
+        apps[pid] = Element("app", [kAXMenuBarAttribute: Element("bar", [kAXChildrenAttribute: menus.map {
+            Element("title", [kAXChildrenAttribute: [Element("menu", [kAXChildrenAttribute: $0])]])
+        }])])
+    }
+
+    static func press(_ service: Service, pid: pid_t = 9) -> (pressed: String?, requests: Int) {
+        NSWorkspace.shared.frontmostApplication = .init(processIdentifier: pid)
+        (requests, pressed) = (0, [])
+        let found = service.pressNativeMatchStyleItem()
+        return (found ? pressed.first : nil, requests)
+    }
+
+    static func run(_ suite: TestSuite) {
+        let service = Service()
+        open([filler(12), filler(14), filler(7) + [match()] + filler(12), filler(20), filler(8)])
+        let first = press(service), second = press(service)
+        suite.expect(first.pressed == "Match" && first.requests < 50,
+                     "one request per menu item finds the command: \(first)")
+        suite.expect(second.pressed == "Match" && second.requests < 15,
+                     "the next paste starts at the menu that had it: \(second)")
+
+        open([[match("Moved")], filler(2), filler(2)])
+        suite.expect(press(service).pressed == "Moved", "a command that moved to another menu is found")
+        open([[match("Swapped")]])
+        suite.expect(press(service).pressed == "Swapped", "a menu the app replaced is never pressed")
+        open([filler(1), [match("Other app")]], pid: 10)
+        suite.expect(press(service, pid: 10).pressed == "Other app" && press(service).pressed == "Swapped",
+                     "a remembered menu never answers for another app")
+        open([[match(enabled: false)]], pid: 11)
+        suite.expect(press(service, pid: 11).pressed == nil && press(service, pid: 11).requests == 0,
+                     "an app without the command is searched once")
+
+        let silent = item("Silent")
+        silent.isSilent = true
+        let cases: [(menus: [[Element]], expected: String?, label: String)] = [
+            ([[item("Bare", key: nil, modifiers: nil, enabled: nil), item("Odd", key: 5, modifiers: "x"), match()]],
+             "Match", "missing and mistyped values"),
+            ([[match(enabled: nil)]], "Match", "an item that does not say whether it is enabled"),
+            ([[match("Off", enabled: false)], [match()]], "Match", "a disabled item before the enabled one"),
+            ([[silent], [match()]], "Match", "an item that does not answer"),
+            ([[item("Plain", key: "v")], [item("Option", key: "V", modifiers: 2)]], nil, "other paste commands"),
+            ([filler(700) + [match()]], nil, "a menu bar past the limit"),
+        ]
+        for (menus, expected, label) in cases {
+            for several in [true, false] {
+                answersSeveral = several
+                open(menus)
+                let result = press(Service())
+                suite.expect(result.pressed == expected, "\(label), several at once \(several): \(result)")
+            }
+        }
+        answersSeveral = true
     }
 }
