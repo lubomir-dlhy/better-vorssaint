@@ -1065,6 +1065,7 @@ def main():
           + "final class Monitor: Fixture {\n"
           + declaration(monitor, "    private struct SamplingPlan").replace("private struct", "struct", 1)
           + declaration(monitor, "    private func currentPlan(").replace("private func", "func", 1)
+          + declaration(monitor, "    private func enqueue(").replace("private func", "func", 1)
           + "}\n"
           # What the panel and its details ask the monitor for, as shipped.
           + "enum MetricDetailKind {\n"

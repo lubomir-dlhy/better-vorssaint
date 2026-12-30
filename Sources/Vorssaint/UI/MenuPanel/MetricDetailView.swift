@@ -672,7 +672,7 @@ struct MetricDetailView: View {
                   self.kind.processKind == processKind else { return }
             self.lastProcessRefresh = Date()
             self.processRowsLoading = self.processRows.isEmpty
-            DispatchQueue.global(qos: .utility).async {
+            DispatchQueue.global(qos: .userInitiated).async {
                 let rows = ProcessUsageService.shared.top(processKind,
                                                           limit: processLimit,
                                                           sampleInterval: sampleInterval,

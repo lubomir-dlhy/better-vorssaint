@@ -438,7 +438,7 @@ private struct EnergyAppsBreakdown: View {
         loading = true
         let currentRequest = requestID
         let interval = Double(Defaults.sanitizedMonitorInterval(monitorInterval))
-        DispatchQueue.global(qos: .utility).async {
+        DispatchQueue.global(qos: .userInitiated).async {
             let result = ProcessUsageService.shared.top(.energy, limit: 15, sampleInterval: interval)
             DispatchQueue.main.async {
                 guard expanded, requestID == currentRequest else { return }
