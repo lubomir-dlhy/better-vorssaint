@@ -1447,6 +1447,43 @@ enum NotchTests {
         suite.expect(room() == 27, "the host's recovered window geometry restores clearance while the owner still times out")
     }
 
+    /// The menu bar check asks once a second which apps run; only a changed
+    /// list may cost a read of every app.
+    private static func runningAppsContracts(_ suite: TestSuite) {
+        var list: Set<pid_t> = [1, 2, 3]
+        var reads = 0
+        var start: (() -> Void)?
+        var announce: (() -> Void)?
+        var duringRead: (() -> Void)?
+        let apps = NotchRunningApps(read: {
+            reads += 1
+            let result = list
+            duringRead?()
+            return result
+        }, onMain: { start = $0 }, observe: { announce = $0; return NSObject() })
+
+        for _ in 0..<5 { _ = apps.current() }
+        suite.expect(reads == 5, "the list is read every time until its changes are announced")
+        start?()
+        for _ in 0..<3_600 { _ = apps.current() }
+        suite.expect(reads == 6 && apps.current() == list, "an hour of checks without a change reads the running apps once")
+
+        list = [1, 3, 4]
+        announce?()
+        suite.expect(apps.current() == list && apps.current() == list && reads == 7,
+                     "a launch and a quit are seen at the next check")
+
+        announce?()
+        duringRead = { duringRead = nil; list = [1]; announce?() }
+        _ = apps.current()
+        suite.expect(apps.current() == [1] && reads == 9, "a change during a read is not lost")
+
+        list = [1, 5]
+        suite.expect(apps.current() == [1], "nothing is read while no change is announced")
+        apps.invalidate()
+        suite.expect(apps.current() == list, "a full search picks up a change that was never announced")
+    }
+
     private static func menuSpaceOverlapContracts(_ suite: TestSuite) {
         let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let barHeight: CGFloat = 24
@@ -2171,6 +2208,7 @@ enum NotchTests {
         simulatedDisplayContracts(suite)
         menuSpaceReuseContracts(suite)
         statusItemDiscoveryContracts(suite)
+        runningAppsContracts(suite)
         menuSpaceOverlapContracts(suite)
         menuBarHeightContracts(suite)
         physicalStripContracts(suite)

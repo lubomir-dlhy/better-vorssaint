@@ -205,6 +205,7 @@ final class NotchStatusItemOwners: @unchecked Sendable {
     private var searchedAt = Date.distantPast
     private var searching = false
     private let queue = DispatchQueue(label: "com.vorssaint.notch.status-item-owners", qos: .utility)
+    private let runningApps = NotchRunningApps()
 
     /// Status item frames in the same flipped coordinates as the menus, or
     /// nil while the owners are unknown or a read runs out of time.
@@ -285,7 +286,7 @@ final class NotchStatusItemOwners: @unchecked Sendable {
     }
 
     private func currentOwners() -> Discovery? {
-        let running = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
+        let running = runningApps.current()
         lock.lock(); defer { lock.unlock() }
         let elapsed = Date().timeIntervalSince(searchedAt)
         let stale = elapsed > Self.refreshInterval
@@ -299,6 +300,9 @@ final class NotchStatusItemOwners: @unchecked Sendable {
     }
 
     private func search() {
+        // Read in full, so a change that went unannounced lasts one search at most.
+        runningApps.invalidate()
+        let running = runningApps.current()
         let apps = NSWorkspace.shared.runningApplications
         let previous = lock.withLock { Set(discovery?.owners ?? []) }
         var found = Discovery()
@@ -312,9 +316,53 @@ final class NotchStatusItemOwners: @unchecked Sendable {
         }
         lock.lock()
         discovery = found
-        searchedRunning = Set(apps.map(\.processIdentifier))
+        searchedRunning = running
         searchedAt = Date()
         searching = false
         lock.unlock()
+    }
+}
+
+/// Which apps are running, read again only after the list changed: each
+/// app's process identifier can cost a request to the system.
+final class NotchRunningApps: @unchecked Sendable {
+    typealias Observe = (_ onChange: @escaping () -> Void) -> Any
+
+    private let read: () -> Set<pid_t>
+    private let lock = NSLock()
+    private var observation: Any?
+    private var known: Set<pid_t>?
+    private var generation = 0
+
+    init(read: @escaping () -> Set<pid_t> = { Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier)) },
+         onMain: (@escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) },
+         // The list itself, since some background helpers launch and quit without a notification.
+         observe: @escaping Observe = { onChange in
+             NSWorkspace.shared.observe(\.runningApplications) { _, _ in onChange() }
+         }) {
+        self.read = read
+        onMain { [weak self] in
+            guard let self else { return }
+            let observation = observe { [weak self] in self?.invalidate() }
+            // A read already under way began before changes were announced.
+            self.lock.withLock { self.observation = observation; self.generation += 1 }
+        }
+    }
+
+    func invalidate() {
+        lock.withLock { known = nil; generation += 1 }
+    }
+
+    func current() -> Set<pid_t> {
+        lock.lock()
+        let known = known, generation = generation
+        lock.unlock()
+        if let known { return known }
+        let running = read()
+        lock.withLock {
+            // Kept only while changes are announced, and none arrived during the read.
+            if observation != nil, self.generation == generation { self.known = running }
+        }
+        return running
     }
 }
