@@ -70,6 +70,96 @@ enum ScreenshotAttachedCaptureTests {
         }
     }
 
+    /// Every display's picture before the frozen overlay, with captures that
+    /// finish only when the check says so.
+    enum AllDisplays {
+        struct SCDisplay: Sendable {
+            let displayID: CGDirectDisplayID
+            let width = 40
+            let height = 30
+        }
+        struct Screen {
+            let displayID: CGDirectDisplayID
+            let backingScaleFactor: CGFloat
+        }
+        enum NSScreen { static var screens: [Screen] = [] }
+        struct SCShareableContent {
+            let displays: [SCDisplay]
+            static var displays: [SCDisplay] = []
+            static func excludingDesktopWindows(_ excluded: Bool, onScreenWindowsOnly: Bool) async throws -> Self {
+                Self(displays: displays)
+            }
+        }
+        struct SCWindow: Sendable { let windowID: CGWindowID }
+        struct SCContentFilter {
+            let display: SCDisplay
+            let excluded: [CGWindowID]
+            init(display: SCDisplay, excludingWindows windows: [SCWindow]) {
+                self.display = display
+                excluded = windows.map(\.windowID)
+            }
+        }
+        @MainActor enum SCScreenshotManager {
+            struct Request {
+                let filter: SCContentFilter
+                let configuration: SCStreamConfiguration
+                let reply: CheckedContinuation<CGImage?, Never>
+            }
+            enum Failure: Error { case missing }
+            static var waiting: [CGDirectDisplayID: Request] = [:]
+            static func captureImage(contentFilter: SCContentFilter,
+                                     configuration: SCStreamConfiguration) async throws -> CGImage {
+                let image = await withCheckedContinuation {
+                    waiting[contentFilter.display.displayID] = Request(
+                        filter: contentFilter, configuration: configuration, reply: $0)
+                }
+                guard let image else { throw Failure.missing }
+                return image
+            }
+        }
+        static func excludedOwnWindows(in content: SCShareableContent, hideVorssaintWindows: Bool,
+                                       protectedWindowIDs: Set<CGWindowID>) async -> [SCWindow] {
+            protectedWindowIDs.map { SCWindow(windowID: $0) }
+        }
+    }
+
+    @MainActor private static func capturesDisplaysTogether(_ suite: TestSuite) async {
+        typealias Manager = AllDisplays.SCScreenshotManager
+        AllDisplays.SCShareableContent.displays = [1, 2, 3, 4].map { .init(displayID: $0) }
+        // Display 0 has no identity yet and 9 is not shareable.
+        AllDisplays.NSScreen.screens = [(2, 1), (0, 1), (1, 2), (9, 1), (3, 2)].map {
+            .init(displayID: $0.0, backingScaleFactor: $0.1)
+        }
+        var result: [CGDirectDisplayID: CGImage]?
+        let task = Task { @MainActor in
+            result = await AllDisplays.captureAllDisplays(
+                includePointer: true, hideVorssaintWindows: true, protectedWindowIDs: [77])
+        }
+        for _ in 0..<200 where Manager.waiting.count < 3 {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        suite.expect(Set(Manager.waiting.keys) == [1, 2, 3],
+                     "a slow display does not hold back the capture of the others (\(Manager.waiting.count) of 3 started)")
+        suite.expect(Manager.waiting.allSatisfy { id, request in
+            let scale = id == 2 ? 1 : 2
+            return request.configuration.width == 40 * scale && request.configuration.height == 30 * scale
+                && request.configuration.showsCursor && request.filter.excluded == [77]
+        }, "each display is captured at its own scale without the capture's windows")
+        let first = solid(width: 1, height: 1, channel: 0), third = solid(width: 1, height: 1, channel: 2)
+        let images: [CGDirectDisplayID: CGImage] = [1: first, 3: third]
+        // The other way round than asked for, and one after another if need be.
+        while result == nil {
+            for id in Manager.waiting.keys.sorted(by: >) {
+                Manager.waiting.removeValue(forKey: id)?.reply.resume(returning: images[id])
+                try? await Task.sleep(nanoseconds: 5_000_000)
+            }
+            await Task.yield()
+        }
+        await task.value
+        suite.expect(result?.count == 2 && result?[1] === first && result?[3] === third,
+                     "each picture stays with its display, and one that fails is left out")
+    }
+
     private static let bounds = CGRect(x: 1200, y: 100, width: 80, height: 60)
     private static let frames: [CGWindowID: CGRect] = [
         1: bounds,
@@ -108,6 +198,7 @@ enum ScreenshotAttachedCaptureTests {
 
     @MainActor private static func checks(_ suite: TestSuite) async {
         await filteredDisplayCrops(suite)
+        await capturesDisplaysTogether(suite)
         reset(scale: 2)
         let whole = WindowPreviewProvider.images[1]!
         SCScreenshotManager.images[1] = whole
