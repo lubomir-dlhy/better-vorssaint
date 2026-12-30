@@ -1873,6 +1873,12 @@ enum MixerFeatureTests {
             $0.contains("MixerRoutingSupport.displayPercent(forAppVolume: app.volume)")
                 && $0.contains("inputVolume: app.volume")
         }, "both app rows show the gain adjustment and keep the exact level when editing")
+        let controls = (try? String(contentsOfFile: "Sources/Vorssaint/UI/Notch/NotchControlsView.swift",
+                                    encoding: .utf8)) ?? ""
+        suite.expect([notch, controls].allSatisfy {
+            $0.contains("mixer.systemOutputVolume")
+                && $0.contains("@ObservedObject private var outputLevel = AppVolumeMixer.shared.outputLevel")
+        } && panel.contains("MixerOutputLevelReader(relay: inNotch || settingsMode ? .always : .panel) {\n                if let volume = mixer.systemOutputVolume {"), "each surface showing the output's level follows the level itself")
         suite.expect(panel.contains("mixer.resetVolume(for: app)")
                      && notch.components(separatedBy: "mixer.resetVolume(for: app)").count >= 3
                      && !panel.contains("mixer.setVolume(1, for: app)") && !notch.contains("mixer.setVolume(1, for: app)"),
