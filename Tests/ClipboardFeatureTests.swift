@@ -503,6 +503,7 @@ enum ClipboardFeatureTests {
     }
 
     static func run(_ suite: TestSuite) {
+        ClipboardFileReadsTests.run(suite)
         ClipboardSensitiveTextPreferenceTests.run(suite)
         settingsPageChanges(suite)
         cardClicks(suite)

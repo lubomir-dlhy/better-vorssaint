@@ -73,7 +73,7 @@ extension ClipboardHistoryEntry {
 extension ClipboardImageStore {
     /// Width over height of an image file, from its header alone.
     static func imageAspectRatio(atPath path: String) -> CGFloat? {
-        guard let dimensions = imageDimensions(atPath: path) else { return nil }
-        return CGFloat(dimensions.width) / CGFloat(dimensions.height)
+        guard let size = pixelSize(atPath: path) else { return nil }
+        return size.width / size.height
     }
 }

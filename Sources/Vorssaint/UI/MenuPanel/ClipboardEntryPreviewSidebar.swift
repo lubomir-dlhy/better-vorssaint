@@ -9,6 +9,7 @@ import SwiftUI
 /// history list.
 struct ClipboardEntryPreviewSidebar: View {
     @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var files = ClipboardFileReads.shared
     var text: ClipboardFeatureStrings
     var entry: ClipboardHistoryEntry?
     @Binding var isEditing: Bool
@@ -177,7 +178,7 @@ struct ClipboardEntryPreviewSidebar: View {
                     .foregroundStyle(.secondary)
             } else {
                 HStack(spacing: 8) {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: path))
+                    Image(nsImage: ClipboardFileReads.shared.icon(atPath: path) ?? NSWorkspace.shared.icon(for: .data))
                         .resizable()
                         .frame(width: 32, height: 32)
                     VStack(alignment: .leading, spacing: 2) {
@@ -226,7 +227,7 @@ struct ClipboardEntryPreviewSidebar: View {
                                 .frame(width: 20, height: 20)
                                 .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
                         } else {
-                            Image(nsImage: NSWorkspace.shared.icon(forFile: path))
+                            Image(nsImage: ClipboardFileReads.shared.icon(atPath: path) ?? NSWorkspace.shared.icon(for: .data))
                                 .resizable()
                                 .frame(width: 18, height: 18)
                         }
