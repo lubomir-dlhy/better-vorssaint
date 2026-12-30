@@ -491,8 +491,8 @@ final class ShelfTileView: NSView, NSDraggingSource {
 
     private static func tooltipText(for item: ShelfService.Item) -> String {
         switch item.payload {
-        case let .file(url):
-            return ShelfTooltipSupport.text(forFileNamed: item.title, resolvedKind: resolvedFileKind(for: url))
+        case .file:
+            return item.title
         case let .text(string):
             return ShelfTooltipSupport.text(forText: string)
         case let .link(url):
@@ -554,7 +554,13 @@ final class ShelfTileView: NSView, NSDraggingSource {
     override func mouseEntered(with event: NSEvent) {
         closeButton.isHidden = false
         pinBadge?.isHidden = true
-        ShelfTooltipPopover.shared.scheduleShow(text: Self.tooltipText(for: item), for: self)
+        guard case let .file(url) = item.payload else {
+            ShelfTooltipPopover.shared.scheduleShow(text: Self.tooltipText(for: item), for: self)
+            return
+        }
+        ShelfTooltipPopover.shared.scheduleShow(text: item.title, for: self) { [title = item.title] in
+            ShelfTooltipSupport.text(forFileNamed: title, resolvedKind: Self.resolvedFileKind(for: url))
+        }
     }
 
     override func mouseExited(with event: NSEvent) {

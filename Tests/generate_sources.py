@@ -1190,6 +1190,10 @@ def main():
           + declaration("Sources/Vorssaint/UI/CommandBar/CommandBarView.swift", "    private func accessibilityLabel(")
               .replace("private ", "", 1)
           + "}\n")
+    write("ShelfTooltipReads.swift", "import AppKit\n\nextension ShelfFeatureTests {\n"
+          + declaration("Sources/Vorssaint/UI/Shelf/ShelfTooltipPopover.swift", "final class ShelfTooltipPopover {")
+              .replace("NSScreen.pointerVisibleFrame", "CGRect.zero")
+          + "}\n")
     write("CommandBarCatalogSearch.swift", "import AppKit\n"
           + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
                         "struct CommandBarEntry:")

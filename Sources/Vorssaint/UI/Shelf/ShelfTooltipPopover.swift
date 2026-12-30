@@ -25,6 +25,10 @@ final class ShelfTooltipPopover {
     private var panel: NSPanel?
     private var textView: TextView?
     private var pendingWork: DispatchWorkItem?
+    private var pendingRead: DispatchWorkItem?
+    private(set) var text: String?
+
+    let readQueue = DispatchQueue(label: "com.vorssaint.utils.shelf-tooltip", qos: .userInitiated)
 
     private init() {}
 
@@ -35,14 +39,35 @@ final class ShelfTooltipPopover {
     /// panel hides in the same stroke) - so this re-checks `owner.window`
     /// is still visible right before showing, rather than trusting that a
     /// cancellation would have arrived by then.
-    func scheduleShow(text: String, for owner: NSView) {
+    ///
+    /// `readingFullText` may wait on a slow disk, so it runs off the main
+    /// thread and replaces `text` whenever it answers.
+    func scheduleShow(text: String, for owner: NSView, readingFullText: (() -> String)? = nil) {
         cancelPending()
-        let work = DispatchWorkItem { [weak self, weak owner] in
-            guard let owner, owner.window?.isVisible == true else { return }
-            self?.show(text: text, near: owner)
+        self.text = text
+        var isDue = false
+        let present = { [weak self, weak owner] in
+            guard isDue, let self, let text = self.text, let owner, owner.window?.isVisible == true else { return }
+            self.show(text: text, near: owner)
+        }
+        let work = DispatchWorkItem {
+            isDue = true
+            present()
         }
         pendingWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.showDelay, execute: work)
+
+        guard let readingFullText else { return }
+        let read = DispatchWorkItem { [weak self] in
+            let fullText = readingFullText()
+            DispatchQueue.main.async {
+                guard let self, self.pendingWork === work, self.text != fullText else { return }
+                self.text = fullText
+                present()
+            }
+        }
+        pendingRead = read
+        readQueue.async(execute: read)
     }
 
     func hide() {
@@ -53,6 +78,9 @@ final class ShelfTooltipPopover {
     private func cancelPending() {
         pendingWork?.cancel()
         pendingWork = nil
+        pendingRead?.cancel()
+        pendingRead = nil
+        text = nil
     }
 
     private func show(text: String, near owner: NSView) {

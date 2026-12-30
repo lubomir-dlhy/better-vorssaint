@@ -199,6 +199,13 @@ enum ShelfDropRoutingTests {
         let files = Context.ShelfService.shared.fileURLs(from: board)
         suite.expect(files == [file], "only the local URL with literal filename characters survives a mixed paste")
 
+        let twice = NSPasteboard.withUniqueName()
+        defer { twice.releaseGlobally() }
+        twice.writeObjects([file as NSURL, file as NSURL])
+        suite.expect(Context.ShelfService.shared.fileURLs(from: twice).count == 1
+                && Context.ShelfService.shared.fileURLs(from: twice, removingDuplicates: false).count == 2,
+                     "a drop shelves a repeated file once, and a drag can ask without comparing paths on disk")
+
         let source = NSPasteboardItem()
         let alternatives = AlternateData()
         source.setString(file.absoluteString, forType: .fileURL)
