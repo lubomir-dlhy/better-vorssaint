@@ -1029,6 +1029,11 @@ def main():
           + "extension CommandBarTerminationContract {\nfinal class Host: Fixture {\n"
           + declaration("Sources/Vorssaint/App/AppDelegate.swift", "    func applicationShouldTerminate(")
           + "}\n}\n")
+    write("CommandBarWindows.swift", "import Foundation\n"
+          + "extension CommandBarWindowsContract {\nfinal class Service: Fixture {\n"
+          + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarService.swift",
+                        "    private func loadWindowsIfNeeded(").replace("private func", "func", 1)
+          + "}\n}\n")
     feature_runtime = "Sources/Vorssaint/App/FeatureRuntime.swift"
     write("FinderRelaunch.swift", "import Foundation\n"
           + "extension CommandBarTerminationContract {\nfinal class RelaunchHost: RelaunchFixture {\n"
