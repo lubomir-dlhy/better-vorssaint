@@ -554,7 +554,12 @@ final class ScreenshotService: ObservableObject {
                 self.shareDirect(capture, duration: duration, completion: completion)
             },
             shareFile: { [weak self] in
-                guard let self, let export = self.flatten(capture) else { return nil }
+                guard let self else { return nil }
+                if let png = png() {
+                    return Self.temporaryExportFile(image: capture.image, scale: capture.scale, strings: self.strings,
+                                                    encoded: ScreenshotImageFile(data: png, format: .png))
+                }
+                guard let export = self.flatten(capture) else { return nil }
                 return Self.temporaryExportFile(image: export.image, scale: export.scale,
                                                 strings: self.strings)
             },
@@ -1028,9 +1033,10 @@ final class ScreenshotService: ObservableObject {
     static func dragItemProvider(image: CGImage,
                                  scale: CGFloat,
                                  strings: ScreenshotFeatureStrings,
-                                 preferredFormat: MediaImageFormat = .png) -> NSItemProvider? {
+                                 preferredFormat: MediaImageFormat = .png,
+                                 encoded: ScreenshotImageFile? = nil) -> NSItemProvider? {
         guard let url = temporaryExportFile(image: image, scale: scale, strings: strings,
-                                           preferredFormat: preferredFormat) else {
+                                           preferredFormat: preferredFormat, encoded: encoded) else {
             return nil
         }
         guard let provider = NSItemProvider(contentsOf: url) else {
@@ -1046,9 +1052,10 @@ final class ScreenshotService: ObservableObject {
     static func temporaryExportFile(image: CGImage,
                                     scale: CGFloat,
                                     strings: ScreenshotFeatureStrings,
-                                    preferredFormat: MediaImageFormat = .png) -> URL? {
-        guard let file = ScreenshotImageFile.encode(.init(image: image, scale: scale),
-                                                    preferredFormat: preferredFormat) else {
+                                    preferredFormat: MediaImageFormat = .png,
+                                    encoded: ScreenshotImageFile? = nil) -> URL? {
+        guard let file = encoded ?? ScreenshotImageFile.encode(.init(image: image, scale: scale),
+                                                               preferredFormat: preferredFormat) else {
             return nil
         }
         let name = ScreenshotSupport.fileName(prefix: strings.fileNamePrefix, date: Date(),
