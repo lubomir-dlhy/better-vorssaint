@@ -320,8 +320,11 @@ enum WindowEdgeSnapRuntimeTests {
         var edgeSnapStillCheckGeneration = 0
         var edgeSnapStillCheckPending = false
         let edgeSnapResolveQueue = DispatchQueue(label: "test lookup", qos: .userInitiated)
-        var activeGesture: WindowPointerGesture?
-        var pendingGesture: PendingWindowGesture?
+        var activeGesture: WindowPointerGesture? { didSet { publishGestureCustody() } }
+        var pendingGesture: PendingWindowGesture? { didSet { publishGestureCustody() } }
+        let relayLock = NSLock()
+        var gestureHoldsPress = false
+        var dragScreenFrames: [CGRect] = []
         var gestureAssistiveMode: EnhancedUserInterfaceSuspension?
         let moveGestureUpdateInterval: TimeInterval = 0
         let resizeGestureUpdateInterval: TimeInterval = 0
@@ -1519,5 +1522,120 @@ enum WindowEdgeSnapRuntimeTests {
         DispatchQueue.main.drain()
         suite.expect(tapCutOffDrag.preview && hiddenOnCutOff && tapCutOff.placements.isEmpty,
                      "a chord drag the system cuts off through the gesture tap hides the preview and never snaps")
+        checkPassThrough(suite)
+    }
+
+    private struct Step {
+        let type: CGEventType
+        let point: CGPoint
+        let flags: CGEventFlags
+        let windowOrigin: CGPoint
+    }
+
+    /// Plays the steps through the callback alone or through the relay that
+    /// lets some of them go first, and writes down what came back and what the
+    /// service then held. `pace` is how many steps pass before the main thread
+    /// takes the reports.
+    private static func play(_ steps: [Step], demand: WindowLayoutPointerDemand, throughRelay: Bool,
+                             pace: Int) -> (answers: [String], states: [String], waits: Int) {
+        reset()
+        WindowEdgeSnapSupport.isSystemTopWindowOverviewDragEnabled = true
+        let host = Host()
+        host.pointerTapDemand = demand
+        let relay = MainHandledTapTests.HeldRelay(ignores: { host.passesUntouched($0, $1, demand: demand) }) { proxy, type, event, _ in
+            defer { DispatchQueue.main.runDue() }
+            return host.handlePointerTapEvent(proxy: proxy, type: type, event: event)
+        }
+        var answers: [String] = [], states: [String] = []
+        for (index, step) in steps.enumerated() {
+            clock += 0.004
+            currentFrame.origin = step.windowOrigin
+            if step.type == .leftMouseDown { buttonDown = true }
+            if step.type == .leftMouseUp { buttonDown = false }
+            let input = event(step.type, at: step.point, flags: step.flags)
+            let answer: CGEvent?
+            if throughRelay {
+                answer = relay.send(step.type, input)
+            } else {
+                answer = host.handlePointerTapEvent(proxy: nil, type: step.type, event: input)?.takeUnretainedValue()
+                DispatchQueue.main.runDue()
+            }
+            answers.append(answer.map { "\($0 === input) \($0.location) \($0.flags.rawValue)" } ?? "taken")
+            guard (index + 1) % pace == 0 || index == steps.count - 1 else { continue }
+            relay.catchUp()
+            DispatchQueue.drainLookups()
+            DispatchQueue.main.runDue()
+            let drag = host.edgeSnapDrag
+            states.append("\(host.edgeSnapPressOrigin as Any) \(host.edgeSnapPressCandidate?.frame as Any) "
+                + "\(host.edgeSnapSequenceSuppressed) \(host.edgeSnapSystemDrag) \(host.edgeSnapOptionClaims) "
+                + "\(host.edgeSnapLastPointer as Any) \(host.edgeSnapResolving) \(drag?.isMoving as Any) "
+                + "\(drag?.target as Any) \(drag?.mismatchCount as Any) \(host.previewShown) \(host.previews) "
+                + "\(host.placements) \(host.activeGesture != nil) \(host.pendingGesture != nil) \(host.replayedClicks)")
+        }
+        return (answers, states, relay.waits)
+    }
+
+    /// Drags with and without the window following, clicks, the gesture's
+    /// chords, macOS tiling's Option and the top edge, in random order.
+    private static func randomSteps(windowsMove: Bool) -> [Step] {
+        var random = SystemRandomNumberGenerator()
+        let chord = WindowGestureSupport.defaultModifiers.cgFlags
+        var steps: [Step] = []
+        for _ in 0..<12 {
+            let flags = [[], [], [], .maskShift, chord, chord.union(.maskShift), .maskAlternate].randomElement(using: &random)!
+            let right = Int.random(in: 0..<6, using: &random) == 0
+            let follows = windowsMove && Bool.random(using: &random)
+            let end = [CGPoint(x: 1439, y: 200), CGPoint(x: 700, y: 0), CGPoint(x: 420, y: 330), CGPoint(x: 201, y: 200)]
+                .randomElement(using: &random)!
+            let still = CGPoint(x: 100, y: 100)
+            func add(_ type: CGEventType, _ point: CGPoint, _ flags: CGEventFlags) {
+                let origin = follows ? CGPoint(x: still.x + point.x - pressPoint.x, y: still.y + point.y - pressPoint.y) : still
+                steps.append(Step(type: type, point: point, flags: flags, windowOrigin: origin))
+            }
+            if flags != [] { add(.flagsChanged, pressPoint, flags) }
+            add(right ? .rightMouseDown : .leftMouseDown, pressPoint, flags)
+            let count = Int.random(in: 0...12, using: &random)
+            for step in 0..<count {
+                let part = CGFloat(step + 1) / CGFloat(count)
+                let option = Int.random(in: 0..<40, using: &random) == 0
+                if option { add(.flagsChanged, pressPoint, flags.union(.maskAlternate)) }
+                add(right ? .rightMouseDragged : .leftMouseDragged,
+                    CGPoint(x: pressPoint.x + (end.x - pressPoint.x) * part, y: pressPoint.y + (end.y - pressPoint.y) * part),
+                    option ? flags.union(.maskAlternate) : flags)
+            }
+            if Int.random(in: 0..<12, using: &random) != 0 {
+                add(right ? .rightMouseUp : .leftMouseUp, count == 0 ? pressPoint : end, flags)
+            }
+            if flags != [] { add(.flagsChanged, pressPoint, []) }
+        }
+        return steps
+    }
+
+    private static func checkPassThrough(_ suite: TestSuite) {
+        var different: [String] = [], total = 0, waits = 0, taken = 0, moved = 0
+        for round in 0..<240 {
+            let demand: WindowLayoutPointerDemand = [[.edgeSnap], [.gesture], [.gesture, .edgeSnap]][round % 3]
+            let busy = round % 2 == 1
+            // Behind a busy main thread a followed window has already moved on
+            // when its drag is read, so only a still one can be compared there.
+            let steps = randomSteps(windowsMove: !busy)
+            let direct = play(steps, demand: demand, throughRelay: false, pace: busy ? 9 : 1)
+            let relayed = play(steps, demand: demand, throughRelay: true, pace: busy ? 9 : 1)
+            total += steps.count
+            waits += relayed.waits
+            for (index, answer) in direct.answers.enumerated() {
+                if answer == "taken" { taken += 1 }
+                if answer.hasPrefix("true"), !answer.contains("\(steps[index].point)") { moved += 1 }
+            }
+            if let index = zip(direct.answers, relayed.answers).enumerated().first(where: { $0.element.0 != $0.element.1 })?.offset {
+                different.append("round \(round) answer \(index): \(direct.answers[index]) / \(relayed.answers[index])")
+            } else if let index = zip(direct.states, relayed.states).enumerated().first(where: { $0.element.0 != $0.element.1 })?.offset {
+                different.append("round \(round) state \(index): \(direct.states[index]) / \(relayed.states[index])")
+            }
+        }
+        suite.expect(different.isEmpty && taken > 100 && moved > 5 && waits * 2 < total,
+                     "drags are answered and tracked the same through the relay "
+                        + "(\(total) events, \(waits) waited, \(taken) taken, \(moved) moved, \(different.count) different: \(different.prefix(2)))")
+        reset()
     }
 }

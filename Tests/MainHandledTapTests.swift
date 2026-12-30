@@ -41,6 +41,8 @@ enum MainHandledTapTests {
         suite.run("main handled tap answers") { checkAnswered(suite) }
         suite.run("main handled tap stall") { checkStall(suite) }
         suite.run("cleaning lock during a stall") { checkCleaningStall(suite) }
+        suite.run("main handled tap pass-through") { checkPassThrough(suite) }
+        suite.run("main handled tap reports") { checkReports(suite) }
         suite.run("main handled tap overrun") { checkOverrun(suite) }
         suite.run("main handled tap notices and retirement") { checkNoticesAndRetirement(suite) }
         suite.run("main handled tap port hand-back") { checkPortHandBack(suite) }
@@ -48,6 +50,84 @@ enum MainHandledTapTests {
         suite.run("main handled tap posts through its proxy") { checkProxyPosts(suite) }
         suite.run("main handled tap served by the relay thread") { checkRelayThread(suite) }
         suite.run("main handled tap as the app creates it") { checkCreatedTap(suite) }
+    }
+
+    /// A relay whose main thread runs only when a test lets it, or when an
+    /// event waits for it.
+    final class HeldRelay {
+        private(set) var waits = 0
+        /// Runs a waiting event before older blocks, as a nested run loop can.
+        var servesNewestFirst = false
+        private var blocks: [() -> Void] = []
+        private var waiting = false
+        private lazy var relay = MainHandledTap.Relay(
+            schedule: { [unowned self] in
+                blocks.append($0)
+                if waiting, servesNewestFirst { blocks.removeLast()() }
+                if waiting { catchUp() }
+            }, postThroughProxy: { _, _ in })
+        let link: MainHandledTap.Link
+
+        init(ignores: @escaping (CGEventType, CGEvent) -> Bool, handler: @escaping MainHandledTap.Callback) {
+            link = MainHandledTap.Link(callback: handler, userInfo: nil)
+            link.ignores = ignores
+            link.reportsIgnored = true
+        }
+
+        func send(_ type: CGEventType, _ event: CGEvent) -> CGEvent? {
+            waiting = link.ignores?(type, event) != true
+            if waiting { waits += 1 }
+            defer { waiting = false }
+            return relay.receive(link, proxy: nil, type: type, event: event)?.takeUnretainedValue()
+        }
+
+        func catchUp() {
+            while !blocks.isEmpty { blocks.removeFirst()() }
+        }
+    }
+
+    private static func checkReports(_ suite: TestSuite) {
+        var seen: [Int64] = [], notices = 0, original: CGEvent?, sawOriginal = false
+        func numbered(_ number: Int64) -> CGEvent {
+            let event = keyDown()!
+            event.setIntegerValueField(.eventSourceUserData, value: number)
+            return event
+        }
+        let held = HeldRelay(ignores: { $1.getIntegerValueField(.eventSourceUserData) % 5 != 0 }) { _, type, event, _ in
+            if type == .tapDisabledByTimeout { notices += 1 } else {
+                seen.append(event.getIntegerValueField(.eventSourceUserData))
+                if event === original { sawOriginal = true }
+            }
+            return nil
+        }
+        let first = numbered(1)
+        original = first
+        suite.expect(held.send(.keyDown, first) === first && seen.isEmpty,
+                     "a reported event goes on before the handler has seen it")
+        for number in 2...4 { _ = held.send(.keyDown, numbered(Int64(number))) }
+        suite.expect(seen.isEmpty && held.waits == 0, "reports pile up without waiting for the main thread")
+        suite.expect(held.send(.keyDown, numbered(5)) == nil && seen == [1, 2, 3, 4, 5] && !sawOriginal,
+                     "an event the handler answers comes after every report, and a report is a copy")
+        for number in 6...9 { _ = held.send(.keyDown, numbered(Int64(number))) }
+        held.catchUp()
+        suite.expect(seen == Array(1...9), "reports reach the handler once, in order")
+
+        seen = []
+        held.servesNewestFirst = true
+        _ = held.send(.keyDown, numbered(1))
+        _ = held.send(.keyDown, numbered(5))
+        suite.expect(seen == [1, 5], "an event served ahead of its turn still comes after the older reports")
+        held.servesNewestFirst = false
+
+        seen = []
+        for _ in 0..<MainHandledTap.Link.reportLimit { _ = held.send(.keyDown, numbered(1)) }
+        _ = held.send(.keyDown, numbered(2))
+        held.catchUp()
+        suite.expect(notices == 1 && seen == [2], "a main thread too far behind is told it missed events")
+        _ = held.send(.keyDown, numbered(3))
+        held.link.retire()
+        held.catchUp()
+        suite.expect(seen == [2], "a retired tap gets no late reports")
     }
 
     /// A private Mach port that stands in for the port of a tap, and what
@@ -92,6 +172,48 @@ enum MainHandledTapTests {
             lock.withLock { recorded.append(Answer(onRelayThread: onRelayThread, verdict: verdict)) }
             answered.signal()
         }
+    }
+
+    /// Nothing here lets the main thread run, so an event that needed it could
+    /// only come back after the wait.
+    private static func checkPassThrough(_ suite: TestSuite) {
+        guard let plain = keyDown(), let command = keyDown() else {
+            suite.expect(false, "the test could not create a key event")
+            return
+        }
+        command.flags = .maskCommand
+        var scheduled = 0
+        var handled: [CGEventType] = []
+        let relay = MainHandledTap.Relay(
+            schedule: { _ in scheduled += 1 },
+            limits: MainThreadGate.Limits(start: 0.02, startAfterStall: 0.02, run: 0.02, caution: 10))
+        let link = MainHandledTap.Link(callback: { _, type, _, _ in handled.append(type); return nil }, userInfo: nil)
+        link.ignores = { _, event in !event.flags.contains(.maskCommand) }
+        for _ in 0..<50 {
+            suite.expect(same(relay.receive(link, proxy: nil, type: .keyDown, event: plain), plain),
+                         "an ignored event goes on untouched")
+        }
+        suite.expect(scheduled == 0 && handled.isEmpty, "ignored events never ask the main thread")
+        _ = relay.receive(link, proxy: nil, type: .keyDown, event: command)
+        suite.expect(scheduled > 0, "an event the handler needs is still handed to the main thread")
+        let before = scheduled
+        _ = relay.receive(link, proxy: nil, type: .tapDisabledByTimeout, event: plain)
+        suite.expect(scheduled == before + 1, "a disabling notice always reaches the handler")
+
+        let dock = DockClickPassThroughFixture()
+        let origin = CGPoint(x: 100, y: 100)
+        guard let drag = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged,
+                                 mouseCursorPosition: origin, mouseButton: .left) else {
+            suite.expect(false, "the test could not create a drag")
+            return
+        }
+        suite.expect(!dock.ignores(.leftMouseDown) && dock.ignores(.leftMouseDragged) && dock.ignores(.leftMouseUp)
+                        && dock.handleDragged(drag) != nil && dock.handleUp(drag) != nil && dock.commits == 0,
+                     "without a held Dock press, drags and releases skip the main thread and the handler passes them on")
+        dock.pendingClick = .init(origin: origin)
+        suite.expect(!dock.ignores(.leftMouseDragged) && !dock.ignores(.leftMouseUp)
+                        && dock.handleUp(drag) == nil && dock.commits == 1 && dock.ignores(.leftMouseUp),
+                     "a held Dock press keeps its drags and release until it is let go")
     }
 
     /// Sends an empty message to `port`, which is what makes the run loop

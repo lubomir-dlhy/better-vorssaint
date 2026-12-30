@@ -65,8 +65,12 @@ final class WindowLayoutService: ObservableObject {
     private var pointerTapSource: CFRunLoopSource?
     private var registeredPointerDemand: WindowLayoutPointerDemand = []
     private var pointerTapDemand: WindowLayoutPointerDemand = []
-    private var activeGesture: WindowPointerGesture?
-    private var pendingGesture: PendingWindowGesture?
+    private var activeGesture: WindowPointerGesture? { didSet { publishGestureCustody() } }
+    private var pendingGesture: PendingWindowGesture? { didSet { publishGestureCustody() } }
+    /// What the relay thread reads to let events through; see `passesUntouched`.
+    private let relayLock = NSLock()
+    private var gestureHoldsPress = false
+    private var dragScreenFrames: [CGRect] = []
     private var edgeSnapPressOrigin: CGPoint?
     private var edgeSnapPressCandidate: WindowServerWindowCandidate?
     private var edgeSnapSequenceSuppressed = false
@@ -1127,8 +1131,26 @@ final class WindowLayoutService: ObservableObject {
         pointerTapDemand = demand
         pointerTap = tap
         pointerTapSource = source
+        MainHandledTap.passThrough(tap, reporting: demand.contains(.edgeSnap)) { [weak self] type, event in
+            self?.passesUntouched(type, event, demand: demand) ?? false
+        }
         MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
+    }
+
+    private func passesUntouched(_ type: CGEventType, _ event: CGEvent, demand: WindowLayoutPointerDemand) -> Bool {
+        let (held, frames) = relayLock.withLock { (gestureHoldsPress, dragScreenFrames) }
+        return demand.passesUntouched(type, flags: event.flags, location: event.location,
+                                      gestureHoldsPress: held, screenFrames: frames)
+    }
+
+    private func publishGestureCustody() {
+        let held = activeGesture != nil || pendingGesture != nil
+        relayLock.withLock { gestureHoldsPress = held }
+    }
+
+    private func publishDragScreenFrames(_ frames: [CGRect]) {
+        relayLock.withLock { dragScreenFrames = frames }
     }
 
     private func stopPointerTap() {
@@ -1591,6 +1613,7 @@ final class WindowLayoutService: ObservableObject {
             edgeSnapSequenceSuppressed = WindowEdgeSnapSupport.isSystemTilingEnabled
             edgeSnapSystemDrag = !edgeSnapSequenceSuppressed && WindowEdgeSnapSupport.systemTilingEnabledForDrag(optionHeld: true)
                 ? .watchingOption : .idle
+            publishDragScreenFrames(edgeSnapQuartzScreenFrames())
         }
         if edgeSnapSystemDrag == .watchingOption && event.flags.contains(.maskAlternate) {
             // Stop pending lookups and any visible preview. The entire gesture
@@ -1888,6 +1911,7 @@ final class WindowLayoutService: ObservableObject {
         let generation = edgeSnapSequenceGeneration
         // NSScreen is main-thread only, so the geometry is captured before leaving.
         let screenFrames = edgeSnapQuartzScreenFrames()
+        publishDragScreenFrames(screenFrames)
         let zones = enabledEdgeSnapZones
         let protectsTop = WindowEdgeSnapSupport.isSystemTopWindowOverviewDragEnabled
         let onScreen = onScreenWindowIDs()
