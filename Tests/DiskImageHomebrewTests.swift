@@ -51,6 +51,9 @@ enum DiskImageHomebrewTests {
     }
 
     static func run(_ suite: TestSuite) {
+        let waited = (try? String(contentsOfFile: "Sources/Vorssaint/Services/DiskImageInstaller/DiskImageInstallerService.swift", encoding: .utf8)) ?? ""
+        suite.expect(waited.components(separatedBy: #"qos: .userInitiated"#).count == 2,
+                     "an install a person started does not wait behind other apps' work")
         let fm = FileManager.default
         let root = Foundation.FileManager.default.temporaryDirectory
             .appendingPathComponent("vorss-dmg-homebrew-\(UUID())", isDirectory: true)

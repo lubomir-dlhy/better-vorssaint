@@ -58,7 +58,7 @@ final class DiskImageInstallerService {
     }
 
     private let workQueue = DispatchQueue(label: "com.vorssaint.utils.disk-image-installer",
-                                          qos: .utility)
+                                          qos: .userInitiated)
     private var mountObserver: NSObjectProtocol?
     private var pending: [Candidate] = []
     private var processingMounts = Set<String>()
