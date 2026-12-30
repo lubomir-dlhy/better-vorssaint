@@ -195,11 +195,18 @@ enum SwitcherHoverSelectionTests {
         static var listed: [SwitcherItem] = []
         static var reads = 0
         static var onList: (() -> Void)?
+        static var readTime: TimeInterval = 0
         static func listWindows(for pid: pid_t, maximumCount: Int) -> [SwitcherItem] {
+            reads += 1
+            return listed.filter { $0.pid == pid }
+        }
+        /// The answer arrives in a later turn, like the background read's.
+        static func readWindows(for pid: pid_t, maximumCount: Int,
+                                completion: @escaping ([SwitcherItem]) -> Void) {
             reads += 1
             let result = listed.filter { $0.pid == pid }
             onList?()
-            return result
+            Queue.main.asyncAfter(deadline: .now() + readTime) { completion(result) }
         }
     }
     struct Grid {
@@ -681,6 +688,34 @@ enum SwitcherHoverSelectionTests {
         Queue.advance(to: 0.4)
         suite.expect(Activator.activated == [nextID] && !normal.sessionActive,
                      "closing the selection advances it and resumes a pending release in the same session")
+        Enumerator.readTime = 0.3
+        let reading = fresh()
+        let readTarget = reading.windows[2]
+        reading.closeWindow(readTarget)
+        Enumerator.listed.removeAll { $0.id == readTarget.id }
+        Activator.closed[0].completion(true)
+        Queue.advance(to: 0.2)
+        _ = reading.handle(type: .keyDown, event: keyEvent(KeyCode.rightArrow))
+        suite.expect(Enumerator.reads > 0 && reading.windows.count == 6 && reading.selectedIndex == 2,
+                     "keys move the selection while the closed window's app is still being read")
+        Queue.advance(to: 0.6)
+        suite.expect(reading.windows.count == 5 && !reading.windows.contains(readTarget)
+                     && reading.closingItemIDs.isEmpty,
+                     "the answer removes the closed window")
+        let overtaken = fresh()
+        let overtakenTarget = overtaken.windows[2]
+        overtaken.closeWindow(overtakenTarget)
+        Enumerator.listed.removeAll { $0.id == overtakenTarget.id }
+        Activator.closed[0].completion(true)
+        Queue.advance(to: 0.2)
+        _ = overtaken.handle(type: .keyDown, event: keyEvent(KeyCode.escape))
+        overtaken.open()
+        let reopened = overtaken.windows.count
+        Queue.advance(to: 2)
+        suite.expect(overtaken.sessionActive && overtaken.windows.count == reopened,
+                     "an answer that arrives after Escape cannot touch the next session")
+        Enumerator.readTime = 0
+
         let retrying = fresh()
         let retryTarget = retrying.windows[2]
         retrying.closeWindow(retryTarget)
