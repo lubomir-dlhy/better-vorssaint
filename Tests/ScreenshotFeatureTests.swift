@@ -1835,6 +1835,23 @@ enum ScreenshotFeatureTests {
         suite.expect(fileName.hasPrefix("Screenshot 20") && fileName.hasSuffix(".png")
                 && !fileName.contains(":") && fileName.contains(" at "),
                "file names are dated, colon free and png")
+        let saveFolder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vorssaint-save-folder-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: saveFolder, withIntermediateDirectories: true)
+        let desktopName = ScreenshotSupport.saveFolderName("")
+        suite.expect(ScreenshotSupport.saveFolderName(saveFolder.path) == saveFolder.lastPathComponent,
+               "the save folder row names the chosen folder")
+        try? FileManager.default.removeItem(at: saveFolder)
+        suite.expect(!desktopName.isEmpty && ScreenshotSupport.saveFolderName(saveFolder.path) == desktopName,
+               "the save folder row names the Desktop once the chosen folder is gone")
+        suite.expect(ScreenshotSupport.isOnOtherVolume("/Volumes/NAS/Shots")
+                && ["", "~/Pictures", "/Users/a/Volumes/x"].allSatisfy { !ScreenshotSupport.isOnOtherVolume($0) },
+               "only folders on another drive are looked up in the background")
+        for page in ["ScreenshotSettings", "ScreenRecorderSettings"] {
+            let source = (try? String(contentsOfFile: "Sources/Vorssaint/UI/Settings/\(page).swift", encoding: .utf8)) ?? ""
+            suite.expect(source.contains("SaveFolderNameText(folder: saveFolder)") && !source.contains("fileExists("),
+                   "\(page) does not read the save folder while drawing")
+        }
         suite.expect(ScreenshotSupport.uniqueFileName("a.png", exists: { _ in false }) == "a.png",
                "a free name stays untouched")
         suite.expect(ScreenshotSupport.uniqueFileName("a.png", exists: { $0 == "a.png" }) == "a 2.png",

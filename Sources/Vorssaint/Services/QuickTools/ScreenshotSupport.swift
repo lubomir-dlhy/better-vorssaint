@@ -1770,6 +1770,23 @@ enum ScreenshotSupport {
         return formatter.string(from: date)
     }
 
+    static func isOnOtherVolume(_ folder: String) -> Bool {
+        folder.hasPrefix("/Volumes/")
+    }
+
+    /// The Desktop's name stands in while no folder is set or the set one is missing.
+    static func saveFolderName(_ folder: String, manager: FileManager = .default) -> String {
+        if !folder.isEmpty {
+            let expanded = (folder as NSString).expandingTildeInPath
+            var isDirectory: ObjCBool = false
+            if manager.fileExists(atPath: expanded, isDirectory: &isDirectory), isDirectory.boolValue {
+                return manager.displayName(atPath: expanded)
+            }
+        }
+        let desktop = manager.urls(for: .desktopDirectory, in: .userDomainMask).first
+        return desktop.map { manager.displayName(atPath: $0.path) } ?? "Desktop"
+    }
+
     /// First free variant of a file name: "name.png", "name 2.png", ….
     static func uniqueFileName(_ name: String, exists: (String) -> Bool) -> String {
         guard exists(name) else { return name }
