@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Combine
 import Foundation
 
 /// Runs the editor's actual aiming lifecycle, and the undo that can take its
@@ -51,6 +52,10 @@ enum RecorderZoomAimingTests {
         func rebuildComposition() {}
         func applyAudioMix() {}
         func seek(to seconds: Double) {}
+        enum Slide { case none, held, moved }
+        let objectWillChange = ObservableObjectPublisher()
+        let isSliderStep = false
+        var slide = Slide.none
     }
 
     static func run(_ suite: TestSuite) {
@@ -97,6 +102,7 @@ enum RecorderZoomAimingTests {
                      && model.player.currentItem?.videoComposition == "edited"
                      && model.rebuildCount == rebuilds + 1,
                      "following the pointer cancels manual aiming and restores the edited preview")
+        RecorderSliderStepTests.run(suite)
         model.beginAiming()
         model.setSelectedZoomFocus(nil)
         suite.expect(!model.isAimingZoom && model.player.currentItem?.videoComposition == "edited"

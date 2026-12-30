@@ -463,7 +463,9 @@ struct RecorderEditorView: View {
             if model.document.resolvedExportFormat == .gif {
                 RecorderGIFFrameRateControl(model: model)
             }
-            RecorderExportSizeControl(model: model)
+            SliderStepReader(model: model) {
+                RecorderExportSizeControl(model: model, exportSize: model.exportSize)
+            }
         }
     }
 

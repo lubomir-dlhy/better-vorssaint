@@ -207,6 +207,11 @@ struct RecorderEditDocument: Codable, Equatable {
         ScreenshotSupport.BackdropStyle.decoded(backdrop)
     }
 
+    mutating func setBackdrop(_ style: ScreenshotSupport.BackdropStyle) {
+        let sanitized = style.sanitized()
+        backdrop = sanitized.kind == .none ? "" : sanitized.encoded()
+    }
+
     var resolvedAspect: RecorderSupport.Aspect {
         RecorderSupport.sanitizedAspect(aspect)
     }
