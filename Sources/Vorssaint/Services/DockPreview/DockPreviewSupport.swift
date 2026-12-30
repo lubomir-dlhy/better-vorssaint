@@ -249,6 +249,21 @@ enum DockPreviewWindowOrder: Equatable {
     }
 }
 
+/// A Dock tile without a running app, kept so the pointer resting on it does
+/// not ask every running app again on each move.
+struct DockPreviewEmptyTile {
+    static var lifetime: TimeInterval { 1 }
+
+    let tile: AXUIElement
+    let since: TimeInterval
+    /// Watches the running apps for as long as the answer is kept.
+    let observation: Any
+
+    func holds(_ other: AXUIElement, now: TimeInterval) -> Bool {
+        now - since < Self.lifetime && CFEqual(tile, other)
+    }
+}
+
 enum DockPreviewSupport {
     static func handlesMiddleClick(eventType: NSEvent.EventType, buttonNumber: Int,
                                    point: CGPoint, visibleRect: CGRect, isHidden: Bool) -> Bool {

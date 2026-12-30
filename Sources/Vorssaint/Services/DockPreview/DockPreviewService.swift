@@ -1348,6 +1348,9 @@ final class DockPreviewService: ObservableObject {
 
     // MARK: - Dock hit testing
 
+    /// The last Dock tile that no running app stood behind.
+    private var emptyTile: DockPreviewEmptyTile?
+
     private func dockHit(at axPoint: CGPoint) -> DockHit? {
         guard let preferences = cachedPreferences ?? readDockPreferences(),
               let dockPID = dockProcessID()
@@ -1372,6 +1375,10 @@ final class DockPreviewService: ObservableObject {
             ownProcessID: getpid(),
             accessibilityHitProcessID: systemWideHitProcessID
         ), let element = overlayHit ?? dockElement(at: axPoint, dockPID: dockPID) else { return nil }
+
+        // Every running app is asked before a tile is known to have none.
+        let now = ProcessInfo.processInfo.systemUptime
+        if emptyTile?.holds(element, now: now) == true { return nil }
 
         // Resolving by bundle comes first, for the whole chain. Only a tile
         // names a process, while the labels below read the same across the
@@ -1402,6 +1409,14 @@ final class DockPreviewService: ObservableObject {
                   let app = applicationByLabel(forDockElement: candidate)
             else { continue }
             return DockHit(app: app, iconFrame: frame, preferences: preferences)
+        }
+        // A tile whose address the Dock did not give may still have an app.
+        if chain.contains(where: { urlAttribute($0) != nil }) {
+            emptyTile = DockPreviewEmptyTile(
+                tile: element, since: now,
+                observation: NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, _ in
+                    DispatchQueue.main.async { self?.emptyTile = nil }
+                })
         }
         return nil
     }
@@ -1526,6 +1541,7 @@ final class DockPreviewService: ObservableObject {
     private func stopSettingsTimer() {
         settingsTimer?.invalidate()
         settingsTimer = nil
+        emptyTile = nil
     }
 
     private func readDockPreferences() -> DockPreviewPreferences? {
