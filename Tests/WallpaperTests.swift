@@ -330,6 +330,80 @@ enum WallpaperPickerContract {
         var remembered: [[URL]] = []
         func remember(urls: [URL]) { remembered.append(urls) }
     }
+    class LibraryFixture {
+        var ownBookmarks: [Data] = []
+        var excludedOwnPaths = Set<String>()
+        var resolves = 0
+        var finished: [String] = []
+        func resolveBookmark(_ data: Data) -> URL? {
+            resolves += 1
+            var stale = false
+            return try? URL(resolvingBookmarkData: data,
+                            options: [.withSecurityScope, .withoutUI, .withoutMounting],
+                            relativeTo: nil, bookmarkDataIsStale: &stale)
+        }
+        func persistBookmarks() { finished.append("bookmarks \(ownBookmarks.count)") }
+        func persistExclusions() { finished.append("exclusions") }
+        func rebuildOwnSources() { finished.append("sources") }
+        func refresh(forceAppleRescan: Bool) { finished.append("refresh") }
+        var names: [String?] { ownBookmarks.map { resolveBookmark($0)?.lastPathComponent } }
+    }
+
+    private static func checkRememberedPictures(_ suite: TestSuite) {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("vorssaint-pictures-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: root) }
+        func make(_ name: String) -> URL {
+            let url = root.appendingPathComponent(name)
+            try? Data([1]).write(to: url)
+            return url
+        }
+        let folder = root.appendingPathComponent("Folder", isDirectory: true)
+        try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let stored = (0..<20).map { make("old \($0).png") }
+        let added = (0..<30).map { make("new \($0).png") }
+        let gone = make("gone.png")
+        let text = make("notes.txt")
+        let link = root.appendingPathComponent("link.png")
+        try? files.createSymbolicLink(at: link, withDestinationURL: stored[7])
+
+        let library = Library()
+        library.remember(urls: stored + [gone])
+        try? files.removeItem(at: gone)
+        library.ownBookmarks.insert(Data([0, 1, 2]), at: 3)
+        library.excludedOwnPaths = [added[0].path, folder.path, folder.path + "/a.png", root.path + "/Folder2/b.png"]
+        library.finished = []
+        library.resolves = 0
+        library.remember(urls: added + [stored[4], added[2], text, folder, folder, root.appendingPathComponent("missing.png")])
+        suite.expect(library.resolves <= 22 + 34,
+                     "adding pictures reads every stored picture once, not once per added picture (\(library.resolves) reads)")
+        suite.expect(library.finished == ["bookmarks 53", "exclusions", "sources", "refresh"],
+                     "added pictures are saved before the gallery is rebuilt")
+        let names: [String?] = library.names
+        var expected: [String?] = (0..<20).map { "old \($0).png" }
+        expected.remove(at: 4)
+        expected.insert(nil, at: 3)
+        expected.append(nil)
+        for index in 0..<30 where index != 2 { expected.append("new \(index).png") }
+        expected += ["old 4.png", "new 2.png", "Folder"]
+        suite.expect(names == expected,
+                     "a picture added again moves to the end, and unreadable or missing ones keep their place")
+        suite.expect(library.excludedOwnPaths == [root.path + "/Folder2/b.png"],
+                     "adding a picture or folder again shows what was hidden from it")
+
+        // The rule spelled out: a link has its own path, so it never replaces its target.
+        let before = LibraryFixture()
+        before.ownBookmarks = library.ownBookmarks
+        let again = [link, stored[7], link, added[5]]
+        for url in again {
+            guard let data = try? url.bookmarkData(options: .withSecurityScope) else { continue }
+            let path = url.standardizedFileURL.path
+            before.ownBookmarks.removeAll { before.resolveBookmark($0)?.standardizedFileURL.path == path }
+            before.ownBookmarks.append(data)
+        }
+        library.remember(urls: again)
+        suite.expect(library.names == before.names, "links to a stored picture are kept as they were")
+    }
 
     static func run(_ suite: TestSuite) {
         defer {
@@ -338,6 +412,7 @@ enum WallpaperPickerContract {
             Island.shared.presentationWindow = nil
             Interaction.shared.isPresentingPopoverModal = false
         }
+        checkRememberedPictures(suite)
         let picked = [URL(fileURLWithPath: "/tmp/one.png"), URL(fileURLWithPath: "/tmp/two.heic")]
         for inNotch in [false, true] {
             let host = inNotch ? "island" : "menu panel"
