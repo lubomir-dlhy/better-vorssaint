@@ -533,6 +533,23 @@ enum MixerInputVolumeContract {
             return m
         }
         HAL.reset()
+        let launching = AudioInputDeviceManager()
+        launching.start()
+        check(HAL.listenerAdds.isEmpty, "launching does not wait for the audio system on the main thread")
+        DispatchQueue.drain()
+        check(HAL.listenerAdds.prefix(2).map(\.s)
+                == [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice],
+              "devices and the default input are observed before anything else")
+        let removals = HAL.listenerRemovals.count
+        launching.stop()
+        launching.start()
+        DispatchQueue.drain()
+        check(HAL.listenerRemovals.count > removals && HAL.listeners.contains { $0.s == kAudioHardwarePropertyDevices },
+              "a quick stop and start ends up observing")
+        launching.stop()
+        DispatchQueue.drain()
+        check(HAL.listeners.isEmpty, "stopping removes every observer")
+        HAL.reset()
         HAL.levels[HAL.key(10)] = 0.4
         var m = manager()
         check(near(m.inputVolume, 0.4), "initial discovery publishes gain")
@@ -4437,6 +4454,7 @@ enum MixerInputVolumeContract {
                 suite.expect(HAL.writes == (lastMute ? [] : [a]) && HAL.levels[a] == (lastMute ? 0 : 0.375),
                              "A accepts a mixer adjustment only in the accepted release (\(action), relaunch: \(relaunch))")
                 mixer.stop()
+                mixer.halQueue.sync {}
                 HAL.devices = [10, 20]
                 suite.expect(HAL.notifyIfRegistered(devicesChanged) == (ownsB || lastMute),
                              "the service watches for B only while a mute or restore is pending")
