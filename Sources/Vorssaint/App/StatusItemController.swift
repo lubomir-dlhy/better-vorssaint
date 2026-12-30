@@ -30,6 +30,7 @@ final class StatusItemController {
     private var cancellables = Set<AnyCancellable>()
     private var titleTimer: Timer?
     private var defaultsObserver: NSObjectProtocol?
+    private lazy var displaySleep = DisplaySleepWatch { [weak self] in self?.syncMonitorMode() }
     /// Last combination applied by updateIconAppearance, so refresh ticks
     /// don't re-render an unchanged icon every 2 seconds.
     private var lastIconStateKey = ""
@@ -313,12 +314,13 @@ final class StatusItemController {
     }
 
     /// Keeps the background sampler in step with the menu bar settings: it runs
-    /// continuously only while at least one metric is pinned to the menu bar.
+    /// continuously only while at least one metric is pinned to the menu bar
+    /// and a display is awake to show it.
     private func syncMonitorMode() {
         let defaults = UserDefaults.standard
         let interval = Defaults.sanitizedMonitorInterval(defaults.integer(forKey: DefaultsKey.monitorInterval))
         SystemMonitor.shared.setInterval(seconds: interval)
-        SystemMonitor.shared.setMenuBarActive(MenuBarMetric.anyEnabled(in: defaults))
+        SystemMonitor.shared.setMenuBarActive(MenuBarMetric.anyEnabled(in: defaults) && !displaySleep.isAsleep)
     }
 
     private func syncTitleTimer(keepAwakeActive: Bool,
