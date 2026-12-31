@@ -135,11 +135,18 @@ enum CommandBarFileSearchSupport {
     /// path. A pattern matches a whole folder or file name, never half of one:
     /// "build" must not take out "rebuild-notes.md".
     static func isIgnored(path: String, patterns: [String]) -> Bool {
-        guard !patterns.isEmpty else { return false }
+        isIgnored(path: path, normalizedPatterns: normalizedPatterns(patterns))
+    }
+
+    private static func normalizedPatterns(_ patterns: [String]) -> [String] {
+        patterns.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            .filter { !$0.isEmpty }
+    }
+
+    private static func isIgnored(path: String, normalizedPatterns: [String]) -> Bool {
+        guard !normalizedPatterns.isEmpty else { return false }
         let components = path.split(separator: "/").map { $0.lowercased() }
-        for pattern in patterns {
-            let wanted = pattern.trimmingCharacters(in: .whitespaces).lowercased()
-            guard !wanted.isEmpty else { continue }
+        for wanted in normalizedPatterns {
             if components.contains(wanted) { return true }
             // A pattern written as an extension takes out the kind of file
             // rather than a folder: "*.log", or just ".log".
@@ -171,9 +178,11 @@ enum CommandBarFileSearchSupport {
 
         var seen = Set<String>()
         var result: [String] = []
+        let ignores = normalizedPatterns(patterns)
         for path in paths {
-            guard isOfferable(path: path, isPackage: cachedIsPackage),
-                  !isIgnored(path: path, patterns: patterns) else { continue }
+            // Reject ignored names before asking the filesystem about ancestors.
+            guard !isIgnored(path: path, normalizedPatterns: ignores),
+                  isOfferable(path: path, isPackage: cachedIsPackage) else { continue }
             guard seen.insert(path).inserted else { continue }
             result.append(path)
             if result.count >= resultLimit { break }
