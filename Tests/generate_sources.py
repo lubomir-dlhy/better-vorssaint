@@ -60,6 +60,15 @@ def main():
           + "extension NotchCalendarRestartTests {\n"
           + declaration("Sources/Vorssaint/Services/Notch/NotchCalendarService.swift", "final class NotchCalendarService:")
           + "}\n")
+    manager = "Sources/Vorssaint/Services/ManagedDownloads/WhatsAppDownloadManager.swift"
+    write("WhatsAppSelection.swift", "import Combine\nimport Foundation\n"
+          + "final class WhatsAppDownloadManager: ObservableObject {\n"
+          + declaration(manager, "    struct Candidate:")
+          + "    @Published var candidates: [Candidate] = []\n"
+          + declaration(manager, "    func selectRules()")
+          + declaration(manager, "    func selectAutomaticRules()")
+          + declaration(manager, "    private func applySelection(")
+          + "}\n")
     write("WhatsAppOrganizerHash.swift", "import CryptoKit\nimport Foundation\nextension WhatsAppOrganizerHashTests {\n"
           + declaration("Sources/Vorssaint/Services/ManagedDownloads/WhatsAppDownloadOrganizer.swift",
                         "    private static func sha256(of", "final class WhatsAppDownloadOrganizer:")

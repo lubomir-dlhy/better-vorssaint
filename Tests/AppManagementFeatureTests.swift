@@ -13,6 +13,7 @@ import VMStatisticsCompat
 
 enum AppManagementFeatureTests {
     static func run(_ suite: TestSuite) {
+        WhatsAppSelectionTests.run(suite)
         WhatsAppOrganizerHashTests.run(suite)
         let registeredDefaults = Defaults.registeredDefaults
         suite.expect(registeredDefaults[DefaultsKey.extraBrightnessEnabled] as? Bool == false,
