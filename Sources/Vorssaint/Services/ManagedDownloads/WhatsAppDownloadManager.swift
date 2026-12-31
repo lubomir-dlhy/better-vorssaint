@@ -149,17 +149,21 @@ final class WhatsAppDownloadManager: ObservableObject {
     }
 
     func selectRules() {
-        for index in candidates.indices {
-            candidates[index].include = candidates[index].eligibleForRules
-                && !candidates[index].excluded
-        }
+        applySelection { $0.eligibleForRules }
     }
 
     func selectAutomaticRules() {
-        for index in candidates.indices {
-            candidates[index].include = candidates[index].eligibleForAutomaticCleanup
-                && !candidates[index].excluded
+        applySelection { $0.eligibleForAutomaticCleanup }
+    }
+
+    private func applySelection(_ eligible: (Candidate) -> Bool) {
+        guard !candidates.isEmpty else { return }
+        // Publish only the completed selection, avoiding a copy per row.
+        var updated = candidates
+        for index in updated.indices {
+            updated[index].include = eligible(updated[index]) && !updated[index].excluded
         }
+        candidates = updated
     }
 
     func exclude(_ id: String) {
