@@ -1133,6 +1133,27 @@ enum CommandBarFeatureTests {
             patterns: ["node_modules"],
             isPackage: { _ in false }) == ["/x/a.md", "/x/c.md"],
                "one path is one row, and what is filtered stays filtered")
+        var packageProbes: [String] = []
+        let offeredFiles = CommandBarFileSearchSupport.offerable(
+            paths: ["/deps/NODE_MODULES/index.js", "/logs/run.LOG", "/temp/a.tmp",
+                    "/src/a.md", "/src/b.md", "/src/.draft", "/src/Bundle/item"],
+            patterns: [" node_modules ", " *.Log", ".TMP ", "  "],
+            isPackage: { path in
+                packageProbes.append(path)
+                return path == "/src/Bundle"
+            })
+        suite.expect(offeredFiles == ["/src/a.md", "/src/b.md"]
+                && packageProbes == ["/src", "/src/Bundle"],
+               "ignored paths need no package probes and visible siblings share their lookup")
+        let visibleFiles = (0..<CommandBarFileSearchSupport.resultLimit).map { "/src/\($0)" }
+        suite.expect(CommandBarFileSearchSupport.offerable(
+            paths: ["/vendor/a", visibleFiles[0]] + visibleFiles + ["/late/item"],
+            patterns: CommandBarFileSearchSupport.shippedIgnores,
+            isPackage: { path in
+                suite.expect(path == "/src", "ignored and past-limit paths need no metadata")
+                return false
+            }) == visibleFiles,
+               "only distinct visible files count toward the result limit")
         let buildsRows = ((try? String(
             contentsOfFile: "Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift", encoding: .utf8)) ?? "")
             .components(separatedBy: "static func fileEntries(").dropFirst().first?
