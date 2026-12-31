@@ -50,6 +50,7 @@ final class FanControlHardware {
     private var didDiscoverForceTestKey = false
     private var activeTargets: [Double] = []
     var activeCoolingTargets: [Double] { activeTargets }
+    private var safetyLevel = FanControlPolicy.minimumCoolingLevel
     private var temperatureKeys: TemperatureKeys?
     private let temperaturePlatform = TemperatureSensorSelector.currentPlatform()
 
@@ -71,6 +72,7 @@ final class FanControlHardware {
         didDiscoverForceTestKey = false
         temperatureKeys = nil
         activeTargets.removeAll()
+        safetyLevel = FanControlPolicy.minimumCoolingLevel
         return true
     }
 
@@ -122,7 +124,11 @@ final class FanControlHardware {
                                                   level: level)
             }
             guard targets.count == fans.count else { return nil }
-            return FanControlCoolingRequest(level: level, targets: targets)
+            let request = FanControlCoolingRequest(level: level, targets: targets)
+            // Nothing can raise full speed, so it needs no chip reading.
+            guard level < FanControlPolicy.maximumCoolingLevel else { return request }
+            return applyingSafetyFloor(to: request, fans: fans,
+                                       temperatures: readTemperatures().readings)
         case .curve:
             guard FanControlPolicy.validCurves(configuration.curves),
                   let curve = configuration.curves.first,
@@ -167,8 +173,28 @@ final class FanControlHardware {
                 )
             }
             guard targets.count == fans.count else { return nil }
-            return FanControlCoolingRequest(level: level, targets: targets)
+            return applyingSafetyFloor(
+                to: FanControlCoolingRequest(level: level, targets: targets),
+                fans: fans, temperatures: sample.readings
+            )
         }
+    }
+
+    private func applyingSafetyFloor(
+        to request: FanControlCoolingRequest, fans: [Fan],
+        temperatures: [FanControlTemperatureReading]
+    ) -> FanControlCoolingRequest? {
+        guard let floor = FanControlPolicy.safetyFloorLevel(
+            temperatures: temperatures, previousLevel: safetyLevel
+        ) else { return nil }
+        let targets = zip(fans, request.targets).compactMap { fan, target in
+            FanControlPolicy.coolingTargetRPM(minimum: fan.minimumRPM,
+                                              maximum: fan.maximumRPM,
+                                              level: floor).map { max(target, $0) }
+        }
+        guard targets.count == fans.count else { return nil }
+        safetyLevel = floor
+        return FanControlCoolingRequest(level: max(request.level, floor), targets: targets)
     }
 
     func startCooling(_ request: FanControlCoolingRequest) throws -> [FanControlFanReading] {
@@ -284,7 +310,10 @@ final class FanControlHardware {
             (try? modeValue(fan.mode)).map(FanControlPolicy.isAutomaticMode) == true
         }
         let forceTestOff = forceTestKey().map { (try? byteValue($0)) == 0 } ?? true
-        if automatic && forceTestOff { activeTargets.removeAll() }
+        if automatic && forceTestOff {
+            activeTargets.removeAll()
+            safetyLevel = FanControlPolicy.minimumCoolingLevel
+        }
         return automatic && forceTestOff
     }
 

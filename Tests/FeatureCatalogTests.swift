@@ -1168,6 +1168,24 @@ enum FeatureCatalogTests {
                 && FanControlPolicy.safetyDemand(temperatures: dieSafetyTemperatures)
                     == FanControlSafetyDemand(celsius: 92, coolingLevel: 85),
                "the visible CPU die sensor participates in the independent safety floor")
+        var overridden = FanControlSnapshot.empty
+        overridden.isCooling = true
+        overridden.temperatures = [.init(source: .cpuProximity, celsius: 55),
+                                   .init(source: .hottestCPU, celsius: 87)]
+        for configuration in [FanControlConfiguration.curve([defaultCurve]), .manual(level: 25)] {
+            overridden.configuration = configuration
+            overridden.coolingLevel = 60
+            suite.expect(overridden.activeSafetyDemand
+                            == FanControlSafetyDemand(celsius: 87, coolingLevel: 60),
+                         "the panel explains a chip override in every manual mode")
+            overridden.coolingLevel = 25
+            suite.expect(overridden.activeSafetyDemand == nil,
+                         "a helper that does not enforce the floor shows no override")
+        }
+        overridden.configuration = .manual(level: 80)
+        overridden.coolingLevel = 80
+        suite.expect(overridden.activeSafetyDemand == nil,
+                     "no override is shown when the chosen speed is already higher")
         let wirelessCurve = FanControlCurve(
             sensor: .wirelessProximity,
             points: [FanControlCurvePoint(temperature: 50, coolingLevel: 0),

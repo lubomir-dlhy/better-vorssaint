@@ -152,6 +152,27 @@ struct FanControlSnapshot: Codable, Equatable, Sendable {
         if gpuPoweredDown == true { sources.insert(.hottestGPU) }
         return sources
     }
+
+    /// The chip demand the helper is enforcing above the chosen setting. An
+    /// older helper ignores the floor, so its own reported level decides.
+    var activeSafetyDemand: FanControlSafetyDemand? {
+        guard isCooling, let configuration, let coolingLevel,
+              let temperatures,
+              let demand = FanControlPolicy.safetyDemand(temperatures: temperatures) else { return nil }
+        let configured: Int?
+        switch configuration.mode {
+        case .system: configured = nil
+        case .manual: configured = configuration.manualLevel
+        case .curve:
+            configured = FanControlPolicy.configuredCurveCoolingLevel(
+                curves: configuration.curves, temperatures: temperatures,
+                gpuPoweredDown: gpuPoweredDown == true
+            )
+        }
+        guard let configured, coolingLevel > configured,
+              demand.coolingLevel > configured else { return nil }
+        return demand
+    }
 }
 
 enum FanControlStopReason: String, Codable, Equatable, Sendable {
@@ -219,6 +240,7 @@ enum FanControlPolicy {
     static let maximumCurvePointCount = 2
     static let maximumCurveCount = 1
     static let minimumSensorTemperatureSpan = 8
+    static let safetyHysteresis = 2.0
     static let safetyCurvePoints = [
         FanControlCurvePoint(temperature: 75, coolingLevel: 25),
         FanControlCurvePoint(temperature: 85, coolingLevel: 50),
@@ -365,9 +387,8 @@ enum FanControlPolicy {
                                   temperatures: [FanControlTemperatureReading],
                                   gpuPoweredDown: Bool = false,
                                   previousLevel: Int? = nil) -> Int? {
-        // Macs Fan Control's sensor mode follows the selected sensor only.
-        // Safety is handled independently by the helper watchdog and macOS
-        // thermal pressure, never by silently substituting a different sensor.
+        // The curve follows the selected sensor only. The helper applies the
+        // chip floor on top, in FanControlHardware.coolingRequest.
         configuredCurveCoolingLevel(curves: curves, temperatures: temperatures,
                                     gpuPoweredDown: gpuPoweredDown)
     }
@@ -399,19 +420,39 @@ enum FanControlPolicy {
     static func safetyDemand(
         temperatures: [FanControlTemperatureReading]
     ) -> FanControlSafetyDemand? {
+        guard let hottest = hottestChipTemperature(temperatures) else { return nil }
+        let level = safetyLevel(at: hottest)
+        guard level > minimumCoolingLevel else { return nil }
+        return FanControlSafetyDemand(celsius: hottest, coolingLevel: level)
+    }
+
+    /// The lowest level the chip allows, or nil without a usable chip reading.
+    /// It rises at once and falls only after the chip cools past the hysteresis.
+    static func safetyFloorLevel(
+        temperatures: [FanControlTemperatureReading],
+        previousLevel: Int
+    ) -> Int? {
+        guard let hottest = hottestChipTemperature(temperatures) else { return nil }
+        let level = safetyLevel(at: hottest)
+        guard level < previousLevel else { return level }
+        return min(previousLevel, safetyLevel(at: hottest + safetyHysteresis))
+    }
+
+    private static func hottestChipTemperature(
+        _ temperatures: [FanControlTemperatureReading]
+    ) -> Double? {
         let dieSources: Set<FanControlTemperatureSource> = [
             .hottestSoC, .hottestCPU, .hottestGPU,
         ]
-        guard let hottest = temperatures.lazy
-            .filter({ dieSources.contains($0.source) && validTemperature($0.celsius) })
+        return temperatures.lazy
+            .filter { dieSources.contains($0.source) && validTemperature($0.celsius) }
             .map(\.celsius)
-            .max(),
-            hottest >= Double(safetyCurvePoints[0].temperature) else { return nil }
-        return FanControlSafetyDemand(
-            celsius: hottest,
-            coolingLevel: interpolatedCoolingLevel(points: safetyCurvePoints,
-                                                    temperature: hottest)
-        )
+            .max()
+    }
+
+    private static func safetyLevel(at celsius: Double) -> Int {
+        guard celsius >= Double(safetyCurvePoints[0].temperature) else { return minimumCoolingLevel }
+        return interpolatedCoolingLevel(points: safetyCurvePoints, temperature: celsius)
     }
 
     static func interpolatedCoolingLevel(points: [FanControlCurvePoint],
