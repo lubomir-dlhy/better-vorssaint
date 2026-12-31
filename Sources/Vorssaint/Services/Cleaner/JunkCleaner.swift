@@ -763,6 +763,7 @@ final class JunkCleaner: ObservableObject {
         let fm = FileManager.default
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey,
                                          .creationDateKey, .contentModificationDateKey]
+        let formatter = CleanerSupport.screenshotDateFormatter()
         let now = Date()
         var found: [Item] = []
         for folder in folders {
@@ -775,7 +776,7 @@ final class JunkCleaner: ObservableObject {
                       let created = values.creationDate,
                       isScreenCapture(url),
                       CleanerSupport.screenshotKeepsDefaultName(url.lastPathComponent,
-                                                                created: created) else { continue }
+                                                                created: created, formatter: formatter) else { continue }
                 let lastUsed = extendedAttribute(CleanerSupport.lastUsedDateAttribute, of: url)
                     .flatMap(CleanerSupport.lastUsedDate(fromAttribute:))
                 guard CleanerSupport.isForgottenScreenshot(created: created,

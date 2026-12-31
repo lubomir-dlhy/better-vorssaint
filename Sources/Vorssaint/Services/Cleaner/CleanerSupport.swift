@@ -409,6 +409,15 @@ enum CleanerSupport {
     private static let captureCopyIndexPattern = try? NSRegularExpression(
         pattern: #"\s*\(\d+\)$"#)
 
+    static func screenshotDateFormatter() -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }
+
     /// Whether a capture still carries the name macOS gave it, which always
     /// holds the capture day and ends on the capture time. A renamed file is a
     /// decision the user made about it, so it never counts as forgotten, and
@@ -420,12 +429,11 @@ enum CleanerSupport {
     /// check stays deliberately narrow: a capture saved without a date and a
     /// time in its name is simply skipped.
     static func screenshotKeepsDefaultName(_ name: String, created: Date,
-                                           timeZone: TimeZone = .current) -> Bool {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
+                                           timeZone: TimeZone = .current,
+                                           formatter: DateFormatter = screenshotDateFormatter()) -> Bool {
+        // A scan can span a system time zone change. Assigning even the same
+        // zone would invalidate the formatter's cached state on every file.
+        if formatter.timeZone != timeZone { formatter.timeZone = timeZone }
         guard name.contains(formatter.string(from: created)) else { return false }
 
         let base = strippingCaptureCopyIndex((name as NSString).deletingPathExtension)
