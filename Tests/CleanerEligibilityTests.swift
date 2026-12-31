@@ -79,6 +79,16 @@ enum CleanerEligibilityTests {
                      && !CleanerSupport.screenshotKeepsDefaultName("Screenshot 2026-03-01 at 09.00.00.png",
                                                                    created: taken, timeZone: utc),
                      "a renamed capture is no longer a default screenshot")
+        let formatter = CleanerSupport.screenshotDateFormatter()
+        let midnight = Date(timeIntervalSince1970: 1_767_225_600)
+        let west = TimeZone(secondsFromGMT: -3600)!
+        func matches(_ day: String, in zone: TimeZone) -> Bool {
+            CleanerSupport.screenshotKeepsDefaultName("Screenshot \(day) at 23.00.00.png",
+                                                      created: midnight, timeZone: zone, formatter: formatter)
+        }
+        suite.expect(matches("2026-01-01", in: utc) && !matches("2026-01-01", in: west)
+                     && matches("2025-12-31", in: west) && !matches("2025-12-31", in: utc),
+                     "a reused screenshot formatter follows time zone changes across midnight")
         // A rename that keeps the name macOS gave it and adds to it is still a
         // rename. Duplicating a capture in Finder is the everyday case, and the
         // day period on a twelve hour Mac has to survive the same check.
