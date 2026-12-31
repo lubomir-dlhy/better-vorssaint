@@ -477,9 +477,7 @@ private final class FanControlController {
             return
         }
         var controlIntact = false
-        if activeConfiguration?.mode == .curve,
-           let configuration = activeConfiguration,
-           let hardware {
+        if let configuration = activeConfiguration, let hardware {
             if let requested = try? hardware.coolingRequest(for: configuration) {
                 temperatureFailures = 0
                 if requested.level == coolingLevel

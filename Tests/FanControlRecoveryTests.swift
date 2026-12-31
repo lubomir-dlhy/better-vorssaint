@@ -26,7 +26,7 @@ enum FanControlRecoveryContract {
         var isManual = true
         var controlIntact = true
         var request: FanControlCoolingRequest? = .init(level: 50, targets: [3_500, 3_500])
-        private(set) var activeCoolingTargets: [Double] = []
+        var activeCoolingTargets: [Double] = []
         var failNextRPMRead = false
         var snapshotError: FanControlHardwareError?
         var writeError: FanControlHardwareError?
@@ -296,6 +296,17 @@ enum FanControlRecoveryContract {
                         && missingSensor.lastStopReason == .temperatureUnavailable,
                      "a sensor that stays unavailable returns the fans to firmware control")
 
+        let manualFloor = Controller()
+        manualFloor.activeConfiguration = .manual(level: 50)
+        manualFloor.coolingLevel = 25
+        manualFloor.watchdogTick()
+        suite.expect(manualFloor.hardware?.updates == [50] && manualFloor.coolingLevel == 50,
+                     "the watchdog re-evaluates a fixed speed, so the chip floor can move it")
+        manualFloor.hardware?.request = nil
+        for _ in 0..<FanControlPolicy.temperatureFailureLimit { manualFloor.watchdogTick() }
+        suite.expect(!manualFloor.isCooling && manualFloor.lastStopReason == .temperatureUnavailable,
+                     "a fixed speed returns to firmware control when chip readings stay unavailable")
+
         let recovering = Controller()
         recovering.hardware?.failUpdate = true
         recovering.hardware?.restoreResults = [false, false, true]
@@ -334,6 +345,8 @@ enum FanControlRecoveryContract {
         let markerFailure = Controller()
         markerFailure.hardware?.controlIntact = false
         markerFailure.activeConfiguration = .manual(level: 50)
+        markerFailure.coolingLevel = 50
+        markerFailure.hardware?.activeCoolingTargets = [3_500, 3_500]
         markerFailure.ownership.canRemoveMarker = false
         markerFailure.watchdogTick()
         markerFailure.watchdogTick()
@@ -349,6 +362,8 @@ enum FanControlRecoveryContract {
 
         let transientRead = Controller()
         transientRead.activeConfiguration = .manual(level: 50)
+        transientRead.coolingLevel = 50
+        transientRead.hardware?.activeCoolingTargets = [3_500, 3_500]
         transientRead.hardware?.controlIntact = false
         transientRead.watchdogTick()
         suite.expect(transientRead.isCooling && transientRead.verificationFailures == 1

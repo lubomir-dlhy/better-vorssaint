@@ -119,6 +119,19 @@ struct FanControlCardContent: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            if !systemControlUnconfirmed, let demand = snapshot.activeSafetyDemand {
+                Label {
+                    Text(String(format: strings.safetyOverrideFormat,
+                                MetricFormat.temperature(demand.celsius, unit: temperatureUnit),
+                                demand.coolingLevel))
+                } icon: {
+                    Image(systemName: "thermometer.high")
+                }
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(Color.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
             if canConfigure {
                 modePicker
                 switch mode {

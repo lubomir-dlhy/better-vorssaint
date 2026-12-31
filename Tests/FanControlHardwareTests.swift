@@ -39,7 +39,7 @@ enum FanControlHardwareContract {
 
     final class State {
         var modelIdentifier: String?
-        var values: [String: Double] = ["FNum": 2]
+        var values: [String: Double] = ["FNum": 2, "TC0P": 45]
         var bytes: [String: [UInt8]] = [:]
         var writes: [Write] = []
         var reads: [String: Int] = [:]
@@ -141,7 +141,61 @@ enum FanControlHardwareContract {
         }
     }
 
+    private static func checkSafetyFloor(_ suite: TestSuite) {
+        let wireless = FanControlConfiguration.curve([FanControlCurve(sensor: .wirelessProximity, points: [
+            FanControlCurvePoint(temperature: 50, coolingLevel: 0),
+            FanControlCurvePoint(temperature: 60, coolingLevel: 100),
+        ])])
+        func request(_ hardware: FanControlHardware,
+                     _ configuration: FanControlConfiguration) -> FanControlCoolingRequest? {
+            (try? hardware.coolingRequest(for: configuration)) ?? nil
+        }
+
+        let (hardware, state) = fresh()
+        state.values["TW0P"] = 40
+        state.values["TC0P"] = 74
+        suite.expect(request(hardware, wireless) == .init(level: 0, targets: [1_200, 1_200]),
+                     "a cool chip leaves the sensor curve unchanged")
+        for (celsius, level, rpm) in [(75.0, 25, 2_350.0), (85, 50, 3_500), (95, 100, 5_800)] {
+            state.values["TC0P"] = celsius
+            suite.expect(request(hardware, wireless) == .init(level: level, targets: [rpm, rpm]),
+                         "a \(celsius) degree chip raises the fans although the curve sensor is cool")
+        }
+        state.values["TC0P"] = 75
+        _ = request(hardware, wireless)
+        state.values["TC0P"] = 73.5
+        suite.expect(request(hardware, wireless)?.level == 25,
+                     "the floor holds just below its threshold instead of hunting")
+        state.values["TC0P"] = 72.9
+        suite.expect(request(hardware, wireless) == .init(level: 0, targets: [1_200, 1_200]),
+                     "the floor lets go once the chip has cooled past the hysteresis")
+
+        let (above, aboveState) = fresh()
+        aboveState.values["TW0P"] = 60
+        aboveState.values["TC0P"] = 85
+        suite.expect(request(above, wireless) == .init(level: 100, targets: [5_800, 5_800]),
+                     "a curve already above the floor is never lowered")
+
+        let (manual, manualState) = fresh()
+        manualState.values["TC0P"] = 85
+        suite.expect(request(manual, .manual(level: 20)) == .init(level: 50, targets: [3_500, 3_500])
+                        && request(manual, .manual(level: 80)) == .init(level: 80, targets: [4_880, 4_880]),
+                     "a hot chip raises a low fixed speed and leaves a higher one alone")
+
+        for reading: Double? in [nil, .nan, 0, 130] {
+            let (blind, blindState) = fresh()
+            blindState.values["TW0P"] = 55
+            blindState.readValue = { key, _, value in key == "TC0P" ? reading : value }
+            suite.expect(request(blind, wireless) == nil && request(blind, .manual(level: 50)) == nil
+                            && blindState.writes.isEmpty,
+                         "a missing or implausible chip reading counts as a temperature failure")
+            suite.expect(request(blind, .manual(level: 100))?.targets == [5_800, 5_800],
+                         "full speed needs no chip reading")
+        }
+    }
+
     static func run(_ suite: TestSuite) {
+        checkSafetyFloor(suite)
         let (healthy, healthyState) = fresh()
         let started = try? start(healthy, level: 50)
         suite.expect(started?.count == 2 && started?.allSatisfy(\.isManuallyControlled) == true
